@@ -43,6 +43,7 @@ export type Payload =
       cache_read: number;
       cache_write: number;
     }
+  | { kind: "usage"; message_id: string; input: number; output: number; cache_read: number; cache_write: number }
   | { kind: "summary"; text: string; category?: string; needs_action?: string }
   | { kind: "stderr"; text: string }
   | { kind: "exit"; code: number | null }
@@ -139,6 +140,7 @@ export const api = {
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Partial<Settings>) => invoke<void>("save_settings", { settings }),
   engineInfo: () => invoke<EngineInfo>("engine_info"),
+  activity: (days: number) => invoke<{ day: number; sessions: number; tools: number; files: number }[]>("activity", { days }),
   planLimits: () => invoke<{ ts: number; limits: PlanLimits } | null>("plan_limits"),
   brainReindex: () => invoke<number>("brain_reindex"),
   brainSearch: (query: string) => invoke<{ count: number; hits: BrainHit[] }>("brain_search", { query }),

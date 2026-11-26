@@ -56,81 +56,61 @@ export function Brain({ onStarted, sessions }: { onStarted: (id: string) => void
 
   return (
     <div className="brain">
-      <div className="col">
-        <div className="head">
-          <div className="caps">Second brain · {count} notes indexed</div>
-          <h2>Search your brain</h2>
-          <input
-            className="input"
-            style={{ width: "100%" }}
-            placeholder="pixel art, three.js, dashboard…"
-            value={q}
-            autoFocus
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <div className="row" style={{ marginTop: 8 }}>
+      <div className="card">
+        <div className="card-h" style={{ flexDirection: "column", alignItems: "stretch", gap: 10, paddingBottom: 14 }}>
+          <div style={{ display: "flex", alignItems: "center" }}>
+            <h3>Search your brain</h3>
+            <span className="sub" style={{ marginLeft: "auto", fontSize: 12.5 }}>{count} notes indexed</span>
+          </div>
+          <input className="input" placeholder="pixel art, three.js, dashboard…" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <button className="btn sm" onClick={reindex}>Reindex local notes</button>
-            <span className="mono faint">{msg}</span>
+            <span className="mute" style={{ fontSize: 12 }}>{msg}</span>
           </div>
         </div>
-        <div className="hits">
+        <div className="hits" style={{ maxHeight: "calc(100vh - 250px)", overflowY: "auto" }}>
           {hits.map((h) => (
             <div key={h.path} className={`hit ${sel === h.path ? "on" : ""}`} onClick={() => setSel(h.path)}>
-              <div className="ht">
-                {h.title} {h.kind && <span className="chip" style={{ marginLeft: 6 }}>{h.kind}</span>}
-              </div>
+              <div className="ht">{h.title}{h.kind && <span className="tag">{h.kind}</span>}</div>
               <div className="hs">{highlight(h.snippet)}</div>
             </div>
           ))}
           {!count && (
-            <div className="hit mute" style={{ cursor: "default" }}>
-              Point Settings → Brain folder at your local second-brain repo, then hit Reindex. Capture and brief below
-              work without it, through your Second Brain connector.
+            <div className="hit sub" style={{ cursor: "default" }}>
+              Set Settings → Brain folder to your local second-brain repo, then Reindex. Capture and briefing work without it, through your Second Brain connector.
             </div>
           )}
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div className="stack">
         <div className="brain-actions">
-          <div>
-            <span className="caps">Capture to brain</span>
-            <textarea
-              className="input"
-              placeholder="A link, idea, tool or thought…"
-              value={capture}
-              onChange={(e) => setCapture(e.target.value)}
-            />
-            <button className="btn primary" onClick={() => act("capture", capture)} disabled={!capture.trim()}>
-              File it
-            </button>
+          <div className="card">
+            <div className="card-h"><h3>Capture</h3><span className="sub">file it in your brain</span></div>
+            <div className="card-b">
+              <textarea className="input" placeholder="A link, idea, tool or thought…" value={capture} onChange={(e) => setCapture(e.target.value)} />
+              <button className="btn primary" style={{ alignSelf: "flex-start" }} onClick={() => act("capture", capture)} disabled={!capture.trim()}>File it</button>
+            </div>
           </div>
-          <div>
-            <span className="caps">Brief me before I build</span>
-            <textarea
-              className="input"
-              placeholder="e.g. a pixel-art cricket browser game in three.js"
-              value={about}
-              onChange={(e) => setAbout(e.target.value)}
-            />
-            <button className="btn" onClick={() => act("brief", about)} disabled={!about.trim()}>
-              Get briefing
-            </button>
+          <div className="card">
+            <div className="card-h"><h3>Brief me</h3><span className="sub">before you build</span></div>
+            <div className="card-b">
+              <textarea className="input" placeholder="e.g. a pixel-art cricket browser game in three.js" value={about} onChange={(e) => setAbout(e.target.value)} />
+              <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => act("brief", about)} disabled={!about.trim()}>Get briefing</button>
+            </div>
           </div>
         </div>
-        <div className="note sel">
+        <div className="card sel">
           {sel ? (
-            <div className="msg-text">
-              <div className="caps" style={{ marginBottom: 10 }}>{sel}</div>
+            <div className="card-b msg-text">
+              <div className="mute" style={{ fontSize: 12, marginBottom: 10 }}>{sel}</div>
               <Markdown>{stripFrontmatter(body)}</Markdown>
             </div>
           ) : (
-            <div className="empty" style={{ marginTop: 80 }}>
+            <div className="empty">
               <h3>Your taste, on tap</h3>
-              <div className="mono">
-                Search notes on the left. Capture and brief run as Claude sessions with your
-                <br />
-                Second Brain connector, so they show up under Runs ({brainRuns} so far).
-              </div>
+              Search notes on the left. Capture and briefing run as Claude sessions with your Second Brain
+              <br />
+              connector, so they show up under Runs ({brainRuns} so far).
             </div>
           )}
         </div>

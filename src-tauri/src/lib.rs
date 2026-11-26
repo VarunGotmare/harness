@@ -119,6 +119,28 @@ fn daily(state: State<AppState>, days: i64) -> Res<Vec<Value>> {
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
+/// Per-day activity for the heatmap: sessions started, tool calls and files touched.
+#[tauri::command]
+fn activity(state: State<AppState>, days: i64) -> Res<Vec<Value>> {
+    let c = state.db.lock().unwrap();
+    let since = db::now_ms() - days * 86_400_000;
+    let mut st = c
+        .prepare(
+            "SELECT d, SUM(s), SUM(t), SUM(f) FROM (
+                SELECT created_at / 86400000 AS d, 1 AS s, 0 AS t, 0 AS f FROM sessions WHERE created_at >= ?1
+                UNION ALL SELECT ts / 86400000, 0, 1, 0 FROM events WHERE kind = 'tool_use' AND ts >= ?1
+                UNION ALL SELECT ts / 86400000, 0, 0, 1 FROM file_touches WHERE ts >= ?1
+             ) GROUP BY d ORDER BY d",
+        )
+        .map_err(e)?;
+    let rows = st
+        .query_map([since], |r| {
+            Ok(json!({ "day": r.get::<_, i64>(0)?, "sessions": r.get::<_, i64>(1)?, "tools": r.get::<_, i64>(2)?, "files": r.get::<_, i64>(3)? }))
+        })
+        .map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
 const SETTING_KEYS: &[&str] = &[
     "claude_path",
     "codex_path",
@@ -260,6 +282,7 @@ pub fn run() {
             recent_hooks,
             totals,
             daily,
+            activity,
             get_settings,
             save_settings,
             engine_info,
@@ -270,5 +293,5 @@ pub fn run() {
             brain_action
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Harness");
+        .expect("error while running VZN");
 }

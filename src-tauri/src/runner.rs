@@ -189,8 +189,9 @@ impl Runner {
                                 lcr += cache_read;
                                 lcw += cache_write;
                                 me.set_tokens(&sid, &base, li, lo, lcr, lcw, None, None, None);
+                            } else {
+                                continue; // one usage row per message is enough (feeds the context view)
                             }
-                            continue; // live counter only, not stored as an event
                         }
                         NormEvent::RateLimit { .. } => {
                             let v = serde_json::to_value(&ev).unwrap_or(Value::Null);

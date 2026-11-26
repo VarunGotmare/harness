@@ -2,37 +2,66 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { api, on, fmt, type HEvent, type Session, type Hook } from "../api";
 import { Observatory } from "./Observatory";
+import { Icon } from "./Icon";
 
-type ToolPair = { use: Extract<HEvent["payload"], { kind: "tool_use" }>; result?: Extract<HEvent["payload"], { kind: "tool_result" }> };
+type P<K extends HEvent["payload"]["kind"]> = Extract<HEvent["payload"], { kind: K }>;
 
-const READS = new Set(["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "NotebookRead"]);
-const WRITES = new Set(["Write"]);
+const LANES = [
+  { id: "model", name: "Model", color: "#34405a" },
+  { id: "read", name: "Read", color: "#6aa6ff" },
+  { id: "edit", name: "Edit", color: "#3ecf8e" },
+  { id: "shell", name: "Shell", color: "#f0a33a" },
+  { id: "other", name: "Tools", color: "#c084fc" },
+] as const;
+type LaneId = (typeof LANES)[number]["id"];
 
-function toolArg(name: string, input: any): string {
-  if (!input || typeof input !== "object") return "";
-  return (
-    input.file_path ??
-    input.notebook_path ??
-    input.command ??
-    input.pattern ??
-    input.url ??
-    input.query ??
-    input.description ??
-    input.prompt ??
-    JSON.stringify(input)
-  )
-    .toString()
-    .split("\n")[0];
+function laneOf(name: string): LaneId {
+  if (["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "NotebookRead"].includes(name)) return "read";
+  if (["Edit", "MultiEdit", "Write", "NotebookEdit"].includes(name)) return "edit";
+  if (["Bash", "BashOutput", "KillShell"].includes(name)) return "shell";
+  return "other";
 }
+const ICON: Record<LaneId, string> = { model: "spark", read: "file", edit: "edit", shell: "term", other: "plug" };
+
+function toolArg(input: any): string {
+  if (!input || typeof input !== "object") return "";
+  return String(
+    input.file_path ?? input.notebook_path ?? input.command ?? input.pattern ?? input.url ?? input.query ??
+      input.description ?? input.prompt ?? JSON.stringify(input),
+  ).split("\n")[0];
+}
+const short = (p: string, cwd: string) => (p.startsWith(cwd) ? p.slice(cwd.length).replace(/^\//, "") : fmt.short(p));
+const STATUS: Record<string, [string, string]> = {
+  running: ["blue", "Running"],
+  done: ["green", "Completed"],
+  error: ["red", "Failed"],
+  stopped: ["", "Stopped"],
+};
+
+interface Step {
+  id: string;
+  name: string;
+  input: any;
+  lane: LaneId;
+  start: number;
+  end: number | null;
+  result?: P<"tool_result">;
+}
+interface Bar { lane: LaneId; label: string; start: number; end: number; open: boolean; err: boolean; step?: Step }
 
 export function SessionView({ session }: { session: Session }) {
   const [events, setEvents] = useState<HEvent[]>([]);
   const [hooks, setHooks] = useState<Hook[]>([]);
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [tab, setTab] = useState<"steps" | "messages" | "raw">("messages");
+  const [openSteps, setOpenSteps] = useState<Set<string>>(new Set());
+  const [tip, setTip] = useState<{ x: number; y: number; bar: Bar } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [replay, setReplay] = useState<number | null>(null);
+  const [speed, setSpeed] = useState(1);
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const running = session.status === "running";
 
   useEffect(() => {
     api.events(session.id).then(setEvents);
@@ -42,31 +71,87 @@ export function SessionView({ session }: { session: Session }) {
         if (e.session_id === session.id) setEvents((p) => (p.some((x) => x.id === e.id) ? p : [...p, e]));
       }),
       on.hook((h) => {
-        if (h.session_id === session.id) setHooks((p) => [h, ...p].slice(0, 60));
+        if (h.session_id === session.id) setHooks((p) => [h, ...p].slice(0, 80));
       }),
     ];
     return () => subs.forEach((s) => s.then((u) => u()));
   }, [session.id]);
 
   useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [running]);
 
-  // Pair tool calls with their results so each renders as one row.
-  const items = useMemo(() => {
-    const results = new Map<string, ToolPair["result"]>();
-    for (const e of events) if (e.payload.kind === "tool_result") results.set(e.payload.tool_use_id, e.payload);
-    return events.filter((e) => !["tool_result", "init", "raw", "usage"].includes(e.kind)).map((e) => ({
-      e,
-      result: e.payload.kind === "tool_use" ? results.get(e.payload.id) : undefined,
-    }));
-  }, [events]);
+  useEffect(() => {
+    if (tab === "messages" && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [events.length, tab]);
 
-  const running = session.status === "running";
-  const summary = [...events].reverse().find((e) => e.payload.kind === "summary")?.payload as
-    | { text: string; needs_action?: string }
-    | undefined;
+  // ----- derive steps, timeline bars, usage -----
+  const { steps, bars, t0, t1, lastUsage, summary, model } = useMemo(() => {
+    const results = new Map<string, HEvent>();
+    for (const e of events) if (e.payload.kind === "tool_result") results.set(e.payload.tool_use_id, e);
+    const steps: Step[] = [];
+    const bars: Bar[] = [];
+    let modelStart: number | null = null;
+    let lastUsage: P<"usage"> | null = null;
+    let summary: P<"summary"> | null = null;
+    let model: string | null = null;
+    for (const e of events) {
+      const p = e.payload;
+      if (p.kind === "user_prompt" || p.kind === "tool_result") modelStart ??= e.ts;
+      if (p.kind === "init" && p.model) model = p.model;
+      if (p.kind === "usage") lastUsage = p;
+      if (p.kind === "summary") summary = p;
+      if ((p.kind === "text" || p.kind === "tool_use" || p.kind === "thinking") && modelStart != null) {
+        if (e.ts - modelStart > 150) bars.push({ lane: "model", label: "Thinking", start: modelStart, end: e.ts, open: false, err: false });
+        modelStart = null;
+      }
+      if (p.kind === "tool_use") {
+        const r = results.get(p.id);
+        const st: Step = { id: p.id, name: p.name, input: p.input, lane: laneOf(p.name), start: e.ts, end: r ? r.ts : null, result: r?.payload as P<"tool_result"> | undefined };
+        steps.push(st);
+        bars.push({ lane: st.lane, label: p.name.replace(/^mcp__[^_]+(_[^_]+)*__/, ""), start: e.ts, end: r ? Math.max(r.ts, e.ts + 200) : running ? now : e.ts + 400, open: !r, err: !!st.result?.is_error, step: st });
+      }
+      if (p.kind === "result" || p.kind === "exit") modelStart = null;
+    }
+    if (running && modelStart != null) bars.push({ lane: "model", label: "Thinking", start: modelStart, end: now, open: true, err: false });
+    const t0 = events[0]?.ts ?? now;
+    const t1 = Math.max(t0 + 1000, running ? now : events[events.length - 1]?.ts ?? now);
+    return { steps, bars, t0, t1, lastUsage: lastUsage as P<"usage"> | null, summary: summary as P<"summary"> | null, model };
+  }, [events, running, now]);
+
+  // Replay: a playhead sweeps the run at 0.5x / 1x / 2x (compressed so any run replays in ~10 s at 1x).
+  useEffect(() => {
+    if (replay == null) return;
+    let raf = 0;
+    let last = performance.now();
+    const span = t1 - t0;
+    const tick = (n: number) => {
+      const dt = n - last;
+      last = n;
+      setReplay((r) => {
+        if (r == null) return null;
+        const next = r + (dt / 10000) * span * speed;
+        return next >= t1 ? null : next;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [replay != null, speed, t0, t1]);
+
+  const span = t1 - t0;
+  const pos = (t: number) => `${((t - t0) / span) * 100}%`;
+  const ticks = useMemo(() => {
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+    const sec = span / 1000;
+    const step = steps.find((s) => sec / s <= 6) ?? 3600;
+    const out: number[] = [];
+    for (let s = step; s < sec; s += step) out.push(s);
+    return out;
+  }, [span]);
+  const playhead = replay ?? (running ? now : null);
 
   const send = async () => {
     if (!draft.trim()) return;
@@ -74,7 +159,7 @@ export function SessionView({ session }: { session: Session }) {
     try {
       await api.followUp(session.id, draft);
       setDraft("");
-      stick.current = true;
+      setTab("messages");
     } catch (e) {
       setErr(String(e));
     }
@@ -89,211 +174,318 @@ export function SessionView({ session }: { session: Session }) {
     }
   };
 
-  const totalTok = session.input_tokens + session.output_tokens + session.cache_read_tokens + session.cache_write_tokens || 1;
-  const toolCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of events) if (e.payload.kind === "tool_use") m.set(e.payload.name, (m.get(e.payload.name) ?? 0) + 1);
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-  }, [events]);
-  const maxTool = Math.max(1, ...toolCounts.map((t) => t[1]));
+  const [pillCls, pillLabel] = STATUS[session.status] ?? ["", session.status];
+  const ctxUsed = lastUsage ? lastUsage.input + lastUsage.cache_read + lastUsage.cache_write : 0;
+  const CTX = 200_000;
+  const ctxCells = useMemo(() => {
+    const cell = CTX / 200;
+    const cached = Math.round((lastUsage?.cache_read ?? 0) / cell);
+    const fresh = Math.round(((lastUsage?.input ?? 0) + (lastUsage?.cache_write ?? 0)) / cell);
+    const out = Math.round((lastUsage?.output ?? 0) / cell);
+    return Array.from({ length: 200 }, (_, i) =>
+      i < cached ? "var(--violet)" : i < cached + fresh ? "var(--blue)" : i < cached + fresh + out ? "#8e8e93" : "",
+    );
+  }, [lastUsage]);
+
+  const tokAll = session.input_tokens + session.cache_read_tokens + session.cache_write_tokens + session.output_tokens || 1;
 
   return (
-    <div className="session">
-      <div className="convo">
-        <div className="shead">
-          <div className="meta" style={{ marginBottom: 8 }}>
-            <span className={`st ${session.status}`} />
-            <span className="caps">{session.status}</span>
-            <span className="chip lime">{session.engine}</span>
-            {session.model && <span className="chip">{session.model}</span>}
-            {session.permission_mode && <span className="chip">{session.permission_mode}</span>}
-            <span className="mono faint" title={session.cwd}>{fmt.short(session.cwd)}</span>
+    <div className="pad">
+      <div className="s-head">
+        <div style={{ minWidth: 0 }}>
+          <div className="s-title">
+            <h1>{session.title}</h1>
+            <span className={`pill ${pillCls}`}>
+              {session.status === "done" ? <Icon name="check" size={13} /> : <span className="d" />}
+              {pillLabel}
+            </span>
           </div>
-          <h2>{session.title}</h2>
           {summary?.text && (
-            <div className="summary">
+            <div className="s-summary">
               {summary.text}
-              {summary.needs_action && <span className="lime"> · needs you: {summary.needs_action}</span>}
+              {summary.needs_action && <span className="amber"> · needs you: {summary.needs_action}</span>}
             </div>
           )}
-          <div className="meta mono mute">
-            <span>{fmt.usd(session.cost_usd)}</span>
-            <span>{fmt.tok(session.input_tokens + session.output_tokens)} tok</span>
-            <span>{session.turns} turns</span>
-            {session.duration_ms > 0 && <span>{fmt.dur(session.duration_ms)}</span>}
-            {session.engine_session_id && <span className="faint">{session.engine_session_id.slice(0, 8)}</span>}
+          <div className="s-meta">
+            <span><Icon name="clock" /> {new Date(session.created_at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
+            <span><Icon name="folder" /> {fmt.short(session.cwd)}</span>
+            <span><Icon name="turns" /> {session.turns} turns</span>
+            <span><Icon name="coins" /> {fmt.tok(session.input_tokens + session.output_tokens + session.cache_read_tokens)} tokens</span>
           </div>
         </div>
-
-        <div
-          className="stream sel"
-          ref={scroller}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          }}
-        >
-          {items.map(({ e, result }) => {
-            const p = e.payload;
-            switch (p.kind) {
-              case "user_prompt":
-                return <div key={e.id} className="msg-user">{p.text}</div>;
-              case "text":
-                return (
-                  <div key={e.id} className="msg-text">
-                    <Markdown>{p.text}</Markdown>
-                  </div>
-                );
-              case "thinking":
-                return p.text ? <div key={e.id} className="thinking">{p.text}</div> : null;
-              case "tool_use": {
-                const isOpen = open.has(p.id);
-                const cls = READS.has(p.name) ? "read" : WRITES.has(p.name) ? "write" : "";
-                return (
-                  <div key={e.id} className="tool">
-                    <div
-                      className="tool-head"
-                      onClick={() =>
-                        setOpen((s) => {
-                          const n = new Set(s);
-                          n.has(p.id) ? n.delete(p.id) : n.add(p.id);
-                          return n;
-                        })
-                      }
-                    >
-                      <span className={`nm ${cls}`}>{p.name.replace(/^mcp__/, "⌁ ")}</span>
-                      <span className="arg">{toolArg(p.name, p.input)}</span>
-                      {result ? (
-                        result.is_error ? <span className="bad">✕ error</span> : <span className="ok">✓</span>
-                      ) : running ? (
-                        <span className="st running" />
-                      ) : null}
-                    </div>
-                    {isOpen && (
-                      <div className="tool-body">
-                        {JSON.stringify(p.input, null, 2)}
-                        {result && "\n\n── result ──\n" + result.content.slice(0, 8000)}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-              case "result":
-                return (
-                  <div key={e.id} className="result-line">
-                    <span className={p.ok ? "lime" : ""} style={!p.ok ? { color: "var(--red)" } : undefined}>
-                      {p.ok ? "■ turn complete" : "■ failed"}
-                    </span>
-                    {p.cost_usd != null && <span><b>{fmt.usd(p.cost_usd)}</b></span>}
-                    {p.duration_ms != null && <span>{fmt.dur(p.duration_ms)}</span>}
-                    <span>{fmt.tok(p.input)} in · {fmt.tok(p.output)} out · {fmt.tok(p.cache_read)} cached</span>
-                    {!p.ok && p.text && <span>{p.text}</span>}
-                  </div>
-                );
-              case "stderr":
-                return <div key={e.id} className="stderr">{p.text}</div>;
-              case "exit":
-                return p.code && p.code !== 0 ? (
-                  <div key={e.id} className="stderr">process exited with code {p.code}</div>
-                ) : null;
-              default:
-                return null;
-            }
-          })}
-          {running && (
-            <div className="mono mute" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span className="st running" /> working…
-            </div>
-          )}
-        </div>
-
-        <div className="composer">
-          <textarea
-            placeholder={running ? "Running… stop it or wait to follow up" : "Follow up in this session. ⌘↵ to send"}
-            value={draft}
-            disabled={running}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
-            }}
-          />
+        <div className="right">
+          <button className="btn" disabled={running || session.engine !== "claude"} onClick={logToBrain}>
+            <Icon name="brain" /> Log to brain
+          </button>
           {running ? (
-            <button className="btn danger" onClick={() => api.stop(session.id)}>Stop</button>
+            <button className="btn danger" onClick={() => api.stop(session.id)}><Icon name="stop" /> Stop</button>
           ) : (
-            <button className="btn primary" disabled={!draft.trim()} onClick={send}>Send</button>
+            <button
+              className="btn icon ghost"
+              title="Delete from VZN (Claude's own transcript stays)"
+              onClick={async () => {
+                if (confirm("Delete this run from VZN? Claude's own transcript stays.")) {
+                  await api.remove(session.id);
+                  location.reload();
+                }
+              }}
+            >
+              <Icon name="trash" />
+            </button>
           )}
         </div>
-        {err && <div className="err" style={{ padding: "0 18px 10px" }}>{err}</div>}
       </div>
 
-      <div className="rail">
-        <section>
-          <h4 className="caps">Tokens</h4>
-          <Bar label="input" v={session.input_tokens} total={totalTok} />
-          <Bar label="output" v={session.output_tokens} total={totalTok} cls="orange" />
-          <Bar label="cache read" v={session.cache_read_tokens} total={totalTok} cls="peri" />
-          <Bar label="cache write" v={session.cache_write_tokens} total={totalTok} cls="peri" />
-        </section>
-        <section>
-          <h4 className="caps">Files touched</h4>
-          <Observatory sessionId={session.id} compact />
-        </section>
-        <section>
-          <h4 className="caps">Tools</h4>
-          {toolCounts.length ? (
-            toolCounts.map(([n, c]) => <Bar key={n} label={n.replace(/^mcp__/, "⌁ ")} v={c} total={maxTool} raw />)
-          ) : (
-            <div className="mono faint">No tool calls yet</div>
-          )}
-        </section>
-        <section>
-          <h4 className="caps">Hooks</h4>
-          <div className="ticker">
-            {hooks.slice(0, 14).map((h) => (
-              <div key={h.id}>
-                <span className="e">{h.event_name}</span>
-                <span className="mute">{h.tool_name ?? ""}</span>
-                <span className="faint" style={{ marginLeft: "auto" }}>{fmt.ago(h.ts)}</span>
+      {/* ---------- timeline ---------- */}
+      <div className="card">
+        <div className="card-h">
+          <h3>Timeline</h3>
+          <span className="sub">{fmt.dur(span)}</span>
+          <div className="right">
+            <div className="legend">
+              {LANES.map((l) => <span key={l.id}><i style={{ background: l.color }} />{l.name}</span>)}
+            </div>
+            <button className="btn sm" disabled={running || !events.length} onClick={() => setReplay(replay == null ? t0 : null)}>
+              {replay == null ? "▷ Replay" : "■ Stop"}
+            </button>
+            <div className="seg">
+              {[0.5, 1, 2].map((s) => (
+                <button key={s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>{s}x</button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="card-b">
+          <div className="tl-wrap">
+            {LANES.map((l) => (
+              <div className="tl-lane" key={l.id}>
+                <span className="name">{l.name}</span>
+                <div className="tl-track">
+                  {bars.filter((b) => b.lane === l.id).map((b, i) => (
+                    <div
+                      key={i}
+                      className={`tl-bar ${b.err ? "err" : ""} ${b.open ? "open" : ""}`}
+                      style={{
+                        left: pos(b.start),
+                        width: `max(${b.lane === "model" ? 4 : 26}px, ${((b.end - b.start) / span) * 100}%)`,
+                        background: l.color,
+                        color: l.id === "model" ? "#c7d2fe" : "#0b0b0c",
+                        opacity: replay != null && b.start > replay ? 0.12 : 1,
+                      }}
+                      onMouseMove={(e) => setTip({ x: e.clientX + 14, y: e.clientY + 14, bar: b })}
+                      onMouseLeave={() => setTip(null)}
+                      onClick={() => b.step && (setTab("steps"), setOpenSteps(new Set([b.step.id])))}
+                    >
+                      {b.err ? "✕ " : ""}{b.label}
+                    </div>
+                  ))}
+                </div>
               </div>
             ))}
-            {!hooks.length && <div className="faint">Waiting for hook events</div>}
+            <div style={{ position: "absolute", left: 100, right: 0, top: 0, bottom: 0, pointerEvents: "none" }}>
+              {ticks.map((s) => <div key={s} className="tl-grid" style={{ left: pos(t0 + s * 1000) }} />)}
+              {playhead != null && (
+                <div className="tl-now" style={{ left: pos(playhead) }}>
+                  <span>{fmt.dur(playhead - t0)}</span>
+                </div>
+              )}
+            </div>
+            <div className="tl-axis">
+              {ticks.map((s) => <span key={s} style={{ left: pos(t0 + s * 1000) }}>{s >= 60 ? `${Math.round(s / 60)}m` : `${s}s`}</span>)}
+            </div>
           </div>
-        </section>
-        <section>
-          <h4 className="caps">Second brain</h4>
-          <button className="btn" style={{ width: "100%" }} disabled={running || session.engine !== "claude"} onClick={logToBrain}>
-            Log this session to my brain
-          </button>
-          <div className="mono faint" style={{ marginTop: 8 }}>Resumes this session and asks Claude to file it with log_project.</div>
-        </section>
-        <section>
-          <button
-            className="btn sm danger"
-            disabled={running}
-            onClick={async () => {
-              if (confirm("Delete this session from the harness? (Claude's own transcript stays.)")) {
-                await api.remove(session.id);
-                location.reload();
-              }
-            }}
-          >
-            Delete session
-          </button>
-        </section>
+        </div>
       </div>
-    </div>
-  );
-}
+      {tip && (
+        <div className="tl-tip" style={{ left: Math.min(tip.x, window.innerWidth - 340), top: tip.y }}>
+          <h4>{tip.bar.step?.name ?? tip.bar.label}</h4>
+          {tip.bar.step && <p>{short(toolArg(tip.bar.step.input), session.cwd)}</p>}
+          {tip.bar.step?.result && <p style={{ color: tip.bar.err ? "var(--red)" : undefined }}>{tip.bar.step.result.content.slice(0, 160) || "(no output)"}</p>}
+          <div className="f">
+            <span>{fmt.dur(tip.bar.end - tip.bar.start)}</span>
+            <span>{tip.bar.open ? "in progress" : tip.bar.err ? "failed" : "ok"}</span>
+            <span>at {fmt.dur(tip.bar.start - t0)}</span>
+          </div>
+        </div>
+      )}
 
-function Bar({ label, v, total, cls, raw }: { label: string; v: number; total: number; cls?: string; raw?: boolean }) {
-  return (
-    <div>
-      <div className="kv">
-        <span className="mute">{label}</span>
-        <span>{raw ? v : fmt.tok(v)}</span>
-      </div>
-      <div className={`bar ${cls ?? ""}`}>
-        <i style={{ width: `${Math.min(100, (v / total) * 100)}%` }} />
+      <div className="cols">
+        {/* ---------- left: steps / messages / raw ---------- */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 150px)", minHeight: 420 }}>
+          <div className="card-h" style={{ paddingBottom: 12 }}>
+            <h3>{tab === "steps" ? `${steps.length} steps` : tab === "messages" ? "Conversation" : `${events.length} events`}</h3>
+            <div className="right">
+              <div className="seg">
+                {(["steps", "messages", "raw"] as const).map((t) => (
+                  <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+                    {t[0].toUpperCase() + t.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div ref={scroller} className="sel" style={{ overflowY: "auto", flex: 1, minHeight: 0 }}>
+            {tab === "steps" && (
+              <div>
+                {steps.map((st) => {
+                  const isOpen = openSteps.has(st.id);
+                  return (
+                    <div key={st.id} className={`step ${isOpen ? "open" : ""}`}>
+                      <div
+                        className="step-h"
+                        onClick={() => setOpenSteps((s) => { const n = new Set(s); n.has(st.id) ? n.delete(st.id) : n.add(st.id); return n; })}
+                      >
+                        <span className="ic" style={{ color: LANES.find((l) => l.id === st.lane)!.color }}><Icon name={ICON[st.lane]} size={14} /></span>
+                        <span className="nm">{st.name.replace(/^mcp__/, "")}</span>
+                        <span className="arg">{short(toolArg(st.input), session.cwd)}</span>
+                        <span className={`meta ${st.result?.is_error ? "red" : ""}`}>
+                          {st.end ? `${fmt.dur(st.end - st.start)}${st.result?.is_error ? " · failed" : ""}` : running ? "running…" : "no result"}
+                        </span>
+                        <span className="chev"><Icon name="chev" /></span>
+                      </div>
+                      {isOpen && (
+                        <div className="step-b">
+                          <div className="code">{JSON.stringify(st.input, null, 2)}</div>
+                          {st.result && <div className="code" style={{ marginTop: 8 }}>{st.result.content.slice(0, 12000) || "(no output)"}</div>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {!steps.length && <div className="empty">No tool calls yet</div>}
+              </div>
+            )}
+
+            {tab === "messages" && (
+              <div className="msgs">
+                {events.map((e) => {
+                  const p = e.payload;
+                  switch (p.kind) {
+                    case "user_prompt":
+                      return <div key={e.id} className="msg-user">{p.text}</div>;
+                    case "text":
+                      return <div key={e.id} className="msg-text"><Markdown>{p.text}</Markdown></div>;
+                    case "thinking":
+                      return p.text ? <div key={e.id} className="msg-think">{p.text}</div> : null;
+                    case "tool_use":
+                      return (
+                        <div key={e.id} className="msg-tool">
+                          <span style={{ color: LANES.find((l) => l.id === laneOf(p.name))!.color, display: "flex" }}><Icon name={ICON[laneOf(p.name)]} size={13} /></span>
+                          <b>{p.name.replace(/^mcp__/, "")}</b>
+                          <span>{short(toolArg(p.input), session.cwd)}</span>
+                        </div>
+                      );
+                    case "result":
+                      return (
+                        <div key={e.id} className="msg-tool" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+                          <span className={p.ok ? "green" : "red"} style={{ display: "flex" }}><Icon name={p.ok ? "check" : "x"} size={13} /></span>
+                          <b>{p.ok ? "Turn complete" : "Turn failed"}</b>
+                          <span>
+                            {p.cost_usd != null && `${fmt.usd(p.cost_usd)} · `}
+                            {p.duration_ms != null && `${fmt.dur(p.duration_ms)} · `}
+                            {fmt.tok(p.output)} out · {fmt.tok(p.cache_read)} cached
+                            {!p.ok && p.text ? ` · ${p.text}` : ""}
+                          </span>
+                        </div>
+                      );
+                    case "stderr":
+                      return <div key={e.id} className="msg-err">{p.text}</div>;
+                    case "exit":
+                      return p.code ? <div key={e.id} className="msg-err">process exited with code {p.code}</div> : null;
+                    default:
+                      return null;
+                  }
+                })}
+                {running && <div className="msg-tool"><span className="dot running" /> working…</div>}
+              </div>
+            )}
+
+            {tab === "raw" && (
+              <div style={{ padding: "0 20px 20px" }}>
+                <div className="code" style={{ maxHeight: "none" }}>
+                  {events.map((e) => JSON.stringify({ t: e.ts - t0, ...e.payload })).join("\n")}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="composer" style={{ borderTop: "1px solid var(--line)" }}>
+            <textarea
+              placeholder={running ? "Running… stop it or wait to follow up" : "Follow up in this session  ⌘↵"}
+              value={draft}
+              disabled={running}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}
+            />
+            <button className="btn primary" disabled={running || !draft.trim()} onClick={send}>
+              <Icon name="send" size={14} /> Send
+            </button>
+          </div>
+          {err && <div className="err" style={{ padding: "0 16px 12px" }}>{err}</div>}
+        </div>
+
+        {/* ---------- right rail ---------- */}
+        <div className="stack">
+          <div className="card">
+            <div className="card-h">
+              <span style={{ color: "var(--orange)", display: "flex" }}><Icon name="spark" size={17} /></span>
+              <h3>{model ?? session.model ?? session.engine}</h3>
+              <div className="right sub" style={{ fontSize: 12.5 }}>{running ? "Running" : "Final answer"}</div>
+            </div>
+            <div className="card-b">
+              <div className="model-stats">
+                <div><div className="l">Duration</div><div className="v">{session.duration_ms ? fmt.dur(session.duration_ms) : "—"}</div></div>
+                <div><div className="l">Turns</div><div className="v">{session.turns}</div></div>
+                <div><div className="l">Output</div><div className="v">{fmt.tok(session.output_tokens)}</div></div>
+                <div><div className="l">Cost</div><div className="v">{fmt.usd(session.cost_usd)}</div></div>
+              </div>
+              <div className="meter" style={{ height: 6, marginTop: 18 }}>
+                <i style={{ width: `${(session.input_tokens + session.cache_write_tokens) / tokAll * 100}%`, background: "var(--blue)" }} />
+                <i style={{ width: `${session.cache_read_tokens / tokAll * 100}%`, background: "var(--violet)" }} />
+                <i style={{ width: `${session.output_tokens / tokAll * 100}%`, background: "#8e8e93" }} />
+              </div>
+              <div className="legend" style={{ marginTop: 4 }}>
+                <span><i style={{ background: "var(--blue)" }} />Input {fmt.tok(session.input_tokens + session.cache_write_tokens)}</span>
+                <span><i style={{ background: "var(--violet)" }} />Cached {fmt.tok(session.cache_read_tokens)}</span>
+                <span><i style={{ background: "#8e8e93" }} />Output {fmt.tok(session.output_tokens)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-h">
+              <h3>Context window</h3>
+              <div className="right sub">{fmt.tok(ctxUsed)} of 200k</div>
+            </div>
+            <div className="card-b ctx">
+              <div className="ctx-grid">{ctxCells.map((c, i) => <i key={i} style={c ? { background: c } : undefined} />)}</div>
+              <div className="ctx-leg">
+                <div><i style={{ background: "var(--violet)" }} />Cached<b>{fmt.tok(lastUsage?.cache_read ?? 0)}</b></div>
+                <div><i style={{ background: "var(--blue)" }} />New<b>{fmt.tok((lastUsage?.input ?? 0) + (lastUsage?.cache_write ?? 0))}</b></div>
+                <div><i style={{ background: "#8e8e93" }} />Output<b>{fmt.tok(lastUsage?.output ?? 0)}</b></div>
+                <div><i style={{ background: "#1f1f21", boxShadow: "inset 0 0 0 1px var(--line-2)" }} />Free<b>{fmt.tok(Math.max(0, CTX - ctxUsed))}</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-h"><h3>Files touched</h3></div>
+            <div className="card-b"><Observatory sessionId={session.id} compact /></div>
+          </div>
+
+          <div className="card">
+            <div className="card-h"><h3>Hooks</h3><div className="right sub">{hooks.length}</div></div>
+            <div className="card-b hooks">
+              {hooks.slice(0, 12).map((h) => (
+                <div key={h.id}>
+                  <span className="e">{h.event_name}</span>
+                  <span className="sub">{h.tool_name ?? ""}</span>
+                  <span className="mute" style={{ marginLeft: "auto" }}>{fmt.ago(h.ts)}</span>
+                </div>
+              ))}
+              {!hooks.length && <div className="mute">Waiting for hook events</div>}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

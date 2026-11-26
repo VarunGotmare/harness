@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fmt } from "../api";
+import { Icon } from "./Icon";
 
 const MODES = [
   { id: "default", label: "Ask (read-only)" },
@@ -57,67 +58,47 @@ export function NewSession({ onStarted }: { onStarted: (id: string) => void }) {
   };
 
   return (
-    <div className="compose-page">
-      <div className="caps">New session</div>
-      <h2>
-        What are we <em>building</em>?
-      </h2>
-      <textarea
-        ref={ref}
-        className="big-input"
-        placeholder="Describe the task. ⌘↵ to launch."
-        value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start();
-        }}
-      />
-      <div className="row">
-        <div className="seg">
-          <button className={engine === "claude" ? "on" : ""} onClick={() => setEngine("claude")}>
-            Claude Code
-          </button>
-          <button className={engine === "codex" ? "on" : ""} onClick={() => setEngine("codex")}>
-            Codex <span className="caps" style={{ fontSize: 8 }}>exp</span>
-          </button>
-        </div>
-        <button className="btn" onClick={pick} title={cwd}>
-          ▢ {cwd ? fmt.short(cwd) : "Pick folder"}
-        </button>
-        <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
-          {MODES.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-        <input
-          className="input"
-          style={{ width: 150 }}
-          placeholder="model (default)"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
+    <div className="compose">
+      <h1>What are we building?</h1>
+      <div className="sub">Runs the official Claude Code CLI on your machine, under your own login.</div>
+      <div className="card">
+        <textarea
+          ref={ref}
+          placeholder="Describe the task…  ⌘↵ to launch"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start();
+          }}
         />
-      </div>
-      <div className="row">
-        <div
-          className={`toggle ${taste && engine === "claude" ? "on" : ""}`}
-          onClick={() => setTaste(!taste)}
-          title="Tells Claude to read your Second Brain taste profile and briefing before design work"
-        >
-          <span className="box" />
-          Use my taste <span className="caps">second brain</span>
+        <div className="bar">
+          <div className="seg">
+            <button className={engine === "claude" ? "on" : ""} onClick={() => setEngine("claude")}>Claude Code</button>
+            <button className={engine === "codex" ? "on" : ""} onClick={() => setEngine("codex")}>Codex <span className="mute">beta</span></button>
+          </div>
+          <button className="btn" onClick={pick} title={cwd}>
+            <Icon name="folder" /> {cwd ? fmt.short(cwd) : "Pick folder"}
+          </button>
+          <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
+            {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+          <input className="input" style={{ width: 140 }} placeholder="Model (default)" value={model} onChange={(e) => setModel(e.target.value)} />
+          <div style={{ flex: 1 }} />
+          <div
+            className={`toggle ${taste && engine === "claude" ? "on" : ""}`}
+            onClick={() => setTaste(!taste)}
+            title="Tells Claude to read your Second Brain taste profile and briefing before design work"
+          >
+            <span className="sw" /> Use my taste
+          </div>
+          <button className="btn primary" disabled={busy || !prompt.trim() || !cwd} onClick={start}>
+            {busy ? "Launching…" : "Launch"}
+          </button>
         </div>
-        <div style={{ flex: 1 }} />
-        <button className="btn primary" disabled={busy || !prompt.trim() || !cwd} onClick={start}>
-          {busy ? "Launching…" : "Launch ↵"}
-        </button>
       </div>
       {err && <div className="err">{err}</div>}
       <div className="hint">
-        Runs the official CLI on your machine (claude -p, stream-json) under your own login.
-        <br />
-        Every message, tool call, hook and OTel metric lands in a local SQLite file.
+        Every message, tool call, hook and OpenTelemetry metric is saved to a local SQLite file. Nothing leaves your machine except what Claude Code itself sends.
       </div>
     </div>
   );

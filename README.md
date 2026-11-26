@@ -1,12 +1,17 @@
-# Harness
+# VZN
 
-A personal desktop app for running coding agents: launch Claude Code (and later Codex) sessions, watch them live, and keep every message, tool call, hook and telemetry point in one local SQLite file. It looks like the rest of PXLVZN: near-black, hairline strokes, one lime accent, serif headings over mono stats.
+VZN (repo: harness) is a personal desktop app for running coding agents: launch Claude Code (and later Codex) sessions, watch them live, and keep every message, tool call, hook and telemetry point in one local SQLite file. Its look is a neutral near-black product UI: cards with hairline borders, stat tiles, tinted status pills, an agent timeline, a context-window grid and an activity heatmap.
 
 ![session](docs/session.png)
 
+![overview](docs/overview.png)
+
 ## What v1 does
 
-- **Launch sessions.** You pick a folder, engine, permission mode and model, then type a prompt. Harness runs the official `claude -p --output-format stream-json --verbose` and streams it live.
+- **Launch sessions.** You pick a folder, engine, permission mode and model, then type a prompt. VZN runs the official `claude -p --output-format stream-json --verbose` and streams it live.
+- **Overview.** Stat tiles (spend, tokens, runs, files, plan 5h/7d), an activity heatmap, top runs by cost and the build observatory.
+- **Timeline.** Every run gets lanes for model thinking, reads, edits, shell and other tools, with hover details and a 0.5x/1x/2x replay.
+- **Context window.** A 200-square grid of the last turn's context (cached, new, output, free).
 - **Live session view.** You see messages rendered as markdown, and tool calls as rows you can expand to see input and result. Claude's own one-line turn summary appears under the title. Follow-ups resume the same session with `--resume`. Stop kills the whole process group.
 - **Hooks into SQLite.** Every run gets a `--settings` file that registers all hook events (SessionStart, PreToolUse, PostToolUse, Stop, …). Each hook `curl`s its payload to a local collector on `127.0.0.1:47821`.
 - **Telemetry into SQLite.** Claude Code's own OpenTelemetry exporter is pointed at the same collector. It records tokens, cost, lines changed, edit decisions, API requests and tool results.
@@ -26,7 +31,7 @@ A personal desktop app for running coding agents: launch Claude Code (and later 
 
 ## Staying within the terms
 
-Harness never calls a model API and never reads, stores or proxies an OAuth token. It only launches the unmodified `claude` (or `codex`) binary, which is already signed in on your machine, and reads the JSON it prints. Usage counts against whatever that CLI is logged into.
+VZN never calls a model API and never reads, stores or proxies an OAuth token. It only launches the unmodified `claude` (or `codex`) binary, which is already signed in on your machine, and reads the JSON it prints. Usage counts against whatever that CLI is logged into.
 
 > Heads-up: since mid-2026, Anthropic meters `claude -p` (headless) usage against a separate programmatic/Agent SDK allowance on subscription plans, not the same pool as interactive use. Check your plan's usage page if the numbers look different from what you expect.
 
@@ -57,7 +62,7 @@ Shortcuts:
 
 ## Track your terminal sessions too
 
-Add this to your shell profile and every interactive `claude` you run sends telemetry to Harness while it's open:
+Add this to your shell profile and every interactive `claude` you run sends telemetry to VZN while it's open:
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1
@@ -90,9 +95,9 @@ src/
 Adding an engine means one file that implements `Engine` (`command` + `parse_line`). The UI only renders `NormEvent`s, so it doesn't change.
 
 Data lives in your app-data folder (`harness.db`):
-- macOS: `~/Library/Application Support/in.pxlvzn.harness/`
-- Windows: `%APPDATA%\in.pxlvzn.harness\`
-- Linux: `~/.local/share/in.pxlvzn.harness/`
+- macOS: `~/Library/Application Support/in.pxlvzn.vzn/`
+- Windows: `%APPDATA%\in.pxlvzn.vzn\`
+- Linux: `~/.local/share/in.pxlvzn.vzn/`
 
 ## Tests
 
