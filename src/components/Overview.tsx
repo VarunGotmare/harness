@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, fmt, type PlanLimits, type Session, type Totals } from "../api";
+import { motion } from "motion/react";
 import { Observatory } from "./Observatory";
+import { SpendCard } from "./Charts";
+import { Num, pageV, itemV } from "./ui";
 
 const WEEKS = 26;
-const HEAT = ["#1d1d1f", "#1c3a2c", "#21573d", "#2a8a5c", "#3ecf8e"];
+const HEAT = ["var(--card-2)", "#1c3a2c", "#21573d", "#2a8a5c", "#3ecf8e"];
 
 export function Overview({
   sessions,
@@ -51,16 +54,16 @@ export function Overview({
   const pct = (v?: number) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 
   return (
-    <div className="pad">
-      <div className="tiles">
+    <motion.div className="pad" variants={pageV} initial="hidden" animate="show">
+      <motion.div className="tiles" variants={itemV}>
         <div className="tile on">
           <div className="l">Spend today</div>
-          <div className="v">{fmt.usd(totals?.cost_today_usd ?? 0)}</div>
+          <div className="v"><Num value={totals?.cost_today_usd ?? 0} format={fmt.usd} /></div>
           <div className="c">{fmt.usd(totals?.cost_usd ?? 0)} all time</div>
         </div>
         <div className="tile">
           <div className="l">Tokens</div>
-          <div className="v">{fmt.tok(tokIn + tokOut)}</div>
+          <div className="v"><Num value={tokIn + tokOut} format={fmt.tok} /></div>
           <div className="meter">
             <i style={{ width: `${(tokIn / tokAll) * 100}%`, background: "var(--blue)" }} />
             <i style={{ width: `${(tokCache / tokAll) * 100}%`, background: "var(--violet)" }} />
@@ -70,12 +73,12 @@ export function Overview({
         </div>
         <div className="tile">
           <div className="l">Runs</div>
-          <div className="v">{totals?.sessions ?? 0}</div>
+          <div className="v"><Num value={totals?.sessions ?? 0} /></div>
           <div className="c">{totals?.running ? <span style={{ color: "var(--blue)" }}>{totals.running} running now</span> : "none running"}</div>
         </div>
         <div className="tile">
           <div className="l">Files touched</div>
-          <div className="v">{totals?.files_touched ?? 0}</div>
+          <div className="v"><Num value={totals?.files_touched ?? 0} /></div>
           <div className="c">{totals?.hook_events ?? 0} hooks · {totals?.otel_points ?? 0} OTel</div>
         </div>
         <div className="tile">
@@ -90,9 +93,11 @@ export function Overview({
           <div className="meter"><i style={{ width: pct(limits?.seven_day ?? 0), background: (limits?.seven_day ?? 0) > 0.8 ? "var(--amber)" : "var(--green)" }} /></div>
           <div className="c">{limits?.seven_day_resets ? `resets in ${fmt.until(limits.seven_day_resets)}` : "after first run"}</div>
         </div>
-      </div>
+      </motion.div>
 
-      <div className="cols" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)" }}>
+      <motion.div variants={itemV}><SpendCard sessions={sessions} /></motion.div>
+
+      <motion.div variants={itemV} className="cols" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)" }}>
         <div className="card">
           <div className="card-h">
             <div>
@@ -118,8 +123,11 @@ export function Overview({
             <div className="heat-wrap">
               <div className="heat-days"><span>Mon</span><span /><span>Wed</span><span /><span>Fri</span><span /><span /></div>
               <div className="heat">
-                {heat.cells.map((c) => (
-                  <i
+                {heat.cells.map((c, i) => (
+                  <motion.i
+                    initial={{ opacity: 0, scale: 0.4 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: Math.floor(i / 7) * 0.012, duration: 0.3 }}
                     key={c.day}
                     title={c.v >= 0 ? `${new Date(c.day * 86400000).toDateString()} · ${c.v}` : ""}
                     style={{ background: c.v < 0 ? "transparent" : HEAT[level(c.v, heat.max)] }}
@@ -157,7 +165,7 @@ export function Overview({
                 <span style={{ width: 70, textAlign: "right" }}>{fmt.usd(s.cost_usd)}</span>
                 <span style={{ width: 110, display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="meter" style={{ flex: 1, margin: 0 }}>
-                    <i style={{ width: `${(s.cost_usd / topMax) * 100}%`, background: "var(--blue)" }} />
+                    <motion.i initial={{ width: 0 }} animate={{ width: `${(s.cost_usd / topMax) * 100}%` }} transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }} style={{ background: "var(--accent)" }} />
                   </span>
                 </span>
               </div>
@@ -165,9 +173,9 @@ export function Overview({
             {!top.length && <div className="empty"><h3>No runs yet</h3>Start one with ⌘N.</div>}
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      <div className="card">
+      <motion.div variants={itemV} className="card">
         <div className="card-h">
           <h3>Build observatory</h3>
           <span className="sub">every file your agents touched</span>
@@ -180,7 +188,7 @@ export function Overview({
         <div className="card-b">
           <Observatory sessions={sessions} />
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

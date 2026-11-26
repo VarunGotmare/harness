@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, type EngineInfo, type Settings } from "../api";
+import { ThemeCard } from "./ThemeCard";
 
 const FIELDS: { key: keyof Settings; label: string; hint: string; dir?: boolean }[] = [
   { key: "default_cwd", label: "Default project folder", hint: "Where new sessions start", dir: true },
@@ -31,6 +32,7 @@ export function SettingsView({ info, onSaved }: { info: EngineInfo | null; onSav
 
   return (
     <div className="pad" style={{ maxWidth: 1000 }}>
+      <ThemeCard />
       <div className="card">
         <div className="card-h"><h3>Wiring</h3><span className="sub">folders, binaries and defaults</span></div>
         <div className="card-b form">

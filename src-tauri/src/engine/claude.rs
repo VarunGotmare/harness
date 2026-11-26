@@ -50,6 +50,12 @@ impl Engine for Claude {
         if !sys.trim().is_empty() {
             c.arg("--append-system-prompt").arg(sys.trim());
         }
+        for d in &req.plugin_dirs {
+            c.arg("--plugin-dir").arg(d);
+        }
+        if let Some(m) = req.mcp_config.as_deref() {
+            c.arg("--mcp-config").arg(m);
+        }
         if !req.allowed_tools.is_empty() {
             c.arg("--allowedTools").arg(req.allowed_tools.join(","));
         }
@@ -88,6 +94,13 @@ impl Engine for Claude {
                         .and_then(|t| t.as_array())
                         .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
                         .unwrap_or_default(),
+                    extras: serde_json::json!({
+                        "mcp_servers": v.get("mcp_servers"),
+                        "plugins": v.get("plugins"),
+                        "skills": v.get("skills"),
+                        "agents": v.get("agents"),
+                        "version": v.get("claude_code_version"),
+                    }),
                 });
             }
             "assistant" => {

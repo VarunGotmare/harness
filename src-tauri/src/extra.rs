@@ -1,0 +1,440 @@
+//! v0.4 features: projects, file viewer, integrations (plugins + MCP),
+//! the mistake ledger, the Brain map and dictation.
+
+use crate::db::{self, Db};
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+type R<T> = anyhow::Result<T>;
+
+// ---------------------------------------------------------------- projects
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub cwd: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub color: String,
+    /// Brain note paths (relative to the brain folder) pinned to this project.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+pub fn list_projects(db: &Db) -> R<Vec<Project>> {
+    let c = db.lock().unwrap();
+    let mut st = c.prepare("SELECT id, name, cwd, instructions, color, notes, created_at FROM projects ORDER BY created_at")?;
+    let rows = st.query_map([], |r| {
+        let notes: String = r.get(5)?;
+        Ok(Project {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            cwd: r.get(2)?,
+            instructions: r.get(3)?,
+            color: r.get(4)?,
+            notes: serde_json::from_str(&notes).unwrap_or_default(),
+            created_at: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+pub fn get_project(db: &Db, id: &str) -> Option<Project> {
+    list_projects(db).ok()?.into_iter().find(|p| p.id == id)
+}
+
+pub fn save_project(db: &Db, mut p: Project) -> R<Project> {
+    if p.id.is_empty() {
+        p.id = uuid::Uuid::new_v4().to_string();
+    }
+    if p.created_at == 0 {
+        p.created_at = db::now_ms();
+    }
+    db.lock().unwrap().execute(
+        "INSERT INTO projects (id, name, cwd, instructions, color, notes, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)
+         ON CONFLICT(id) DO UPDATE SET name=?2, cwd=?3, instructions=?4, color=?5, notes=?6",
+        rusqlite::params![p.id, p.name, p.cwd, p.instructions, p.color, serde_json::to_string(&p.notes)?, p.created_at],
+    )?;
+    Ok(p)
+}
+
+pub fn delete_project(db: &Db, id: &str) -> R<()> {
+    let c = db.lock().unwrap();
+    c.execute("UPDATE sessions SET project_id = NULL WHERE project_id = ?1", [id])?;
+    c.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// The system-prompt block a project adds to each run: its instructions and pinned brain notes.
+pub fn project_prompt(db: &Db, p: &Project) -> String {
+    let mut s = String::new();
+    if !p.instructions.trim().is_empty() {
+        s.push_str(&format!("Project \"{}\" instructions from the user:\n{}\n", p.name, p.instructions.trim()));
+    }
+    let mut notes = vec![];
+    for path in &p.notes {
+        if let Ok(body) = crate::brain::note(db, path) {
+            let body: String = body.chars().take(6000).collect();
+            notes.push(format!("--- {path} ---\n{body}"));
+        }
+    }
+    if !notes.is_empty() {
+        s.push_str("\nNotes from the user's Second Brain pinned to this project:\n");
+        s.push_str(&notes.join("\n\n"));
+    }
+    s
+}
+
+// ---------------------------------------------------------------- files
+
+const HIDDEN: &[&str] = &[".git", ".DS_Store", "Thumbs.db"];
+
+pub fn list_dir(path: &str) -> R<Vec<Value>> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(path)? {
+        let Ok(e) = e else { continue };
+        let name = e.file_name().to_string_lossy().into_owned();
+        if HIDDEN.contains(&name.as_str()) {
+            continue;
+        }
+        let md = e.metadata().ok();
+        let dir = md.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let heavy = ["node_modules", "target", "dist", "build", ".next", ".venv", "__pycache__"].contains(&name.as_str());
+        out.push(json!({
+            "name": name,
+            "path": e.path().to_string_lossy(),
+            "dir": dir,
+            "size": md.as_ref().map(|m| m.len()).unwrap_or(0),
+            "modified": md.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0),
+            "heavy": heavy,
+        }));
+    }
+    out.sort_by(|a, b| {
+        let (ad, bd) = (a["dir"].as_bool().unwrap_or(false), b["dir"].as_bool().unwrap_or(false));
+        bd.cmp(&ad).then_with(|| {
+            a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase())
+        })
+    });
+    Ok(out)
+}
+
+pub fn read_file(path: &str) -> R<Value> {
+    let p = Path::new(path);
+    let size = std::fs::metadata(p)?.len();
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let mime = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "svg" => Some("image/svg+xml"),
+        "ico" => Some("image/x-icon"),
+        _ => None,
+    };
+    if let Some(m) = mime {
+        if size > 15_000_000 {
+            return Ok(json!({ "kind": "binary", "size": size }));
+        }
+        let b = std::fs::read(p)?;
+        return Ok(json!({ "kind": "image", "size": size, "data": format!("data:{m};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)) }));
+    }
+    const MAX: u64 = 2_000_000;
+    let mut f = std::fs::File::open(p)?;
+    let mut buf = vec![];
+    use std::io::Read;
+    (&mut f).take(MAX).read_to_end(&mut buf)?;
+    if buf.iter().take(8000).any(|b| *b == 0) {
+        return Ok(json!({ "kind": "binary", "size": size }));
+    }
+    Ok(json!({ "kind": "text", "size": size, "truncated": size > MAX, "text": String::from_utf8_lossy(&buf) }))
+}
+
+// ---------------------------------------------------------------- integrations
+
+fn claude_bin(db: &Db) -> R<String> {
+    crate::paths::resolve_binary(db, "claude").ok_or_else(|| anyhow::anyhow!("claude CLI not found"))
+}
+
+fn run_claude(db: &Db, args: &[&str]) -> R<String> {
+    let bin = claude_bin(db)?;
+    let mut c = crate::engine::base_command(&bin);
+    c.args(args).stdin(std::process::Stdio::null());
+    let out = c.output()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.status.success() && text.trim().is_empty() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(text)
+}
+
+/// Installed Claude Code plugins (`claude plugin list --json`).
+pub fn plugin_list(db: &Db) -> R<Value> {
+    let text = run_claude(db, &["plugin", "list", "--json"])?;
+    Ok(serde_json::from_str(&text).unwrap_or(Value::Array(vec![])))
+}
+
+pub fn plugin_toggle(db: &Db, id: &str, enable: bool) -> R<String> {
+    run_claude(db, &["plugin", if enable { "enable" } else { "disable" }, id])
+}
+
+/// `claude mcp list` health check (plain text, slow because it connects to each server).
+pub fn mcp_health(db: &Db, cwd: Option<String>) -> R<Vec<Value>> {
+    let bin = claude_bin(db)?;
+    let mut c = crate::engine::base_command(&bin);
+    c.args(["mcp", "list"]).stdin(std::process::Stdio::null());
+    if let Some(d) = cwd.filter(|d| Path::new(d).is_dir()) {
+        c.current_dir(d);
+    }
+    let out = c.output()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(text
+        .lines()
+        .filter_map(|l| {
+            let (name, rest) = l.split_once(": ")?;
+            if name.contains(' ') && !name.starts_with("plugin:") {
+                return None;
+            }
+            let (target, status) = rest.rsplit_once(" - ").unwrap_or((rest, ""));
+            let ok = status.contains('✓') || status.to_lowercase().contains("connected") && !status.to_lowercase().contains("fail");
+            Some(json!({ "name": name.trim(), "target": target.trim(), "status": status.trim(), "ok": ok }))
+        })
+        .collect())
+}
+
+/// What the most recent Claude run loaded: MCP servers, plugins, skills, agents.
+pub fn last_loadout(db: &Db) -> R<Value> {
+    let c = db.lock().unwrap();
+    let v: Option<String> = c
+        .query_row(
+            "SELECT payload FROM events WHERE kind = 'init' AND payload LIKE '%\"extras\"%' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    Ok(v.and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("extras").cloned())
+        .unwrap_or(Value::Null))
+}
+
+// ---------------------------------------------------------------- mistake ledger
+
+/// Everything that went wrong in agent runs: failed tool calls, permission
+/// denials and failed turns, newest first.
+pub fn ledger(db: &Db, limit: i64) -> R<Vec<Value>> {
+    let c = db.lock().unwrap();
+    let mut out = vec![];
+    let mut st = c.prepare(
+        "SELECT r.session_id, r.ts, json_extract(u.payload, '$.name'), json_extract(u.payload, '$.input'),
+                json_extract(r.payload, '$.content'), s.title, s.cwd, s.project_id
+         FROM events r
+         JOIN events u ON u.session_id = r.session_id AND u.kind = 'tool_use'
+              AND json_extract(u.payload, '$.id') = json_extract(r.payload, '$.tool_use_id')
+         JOIN sessions s ON s.id = r.session_id
+         WHERE r.kind = 'tool_result' AND json_extract(r.payload, '$.is_error') = 1
+         ORDER BY r.ts DESC LIMIT ?1",
+    )?;
+    let rows = st.query_map([limit], |r| {
+        Ok(json!({
+            "kind": "tool_error",
+            "session_id": r.get::<_, String>(0)?,
+            "ts": r.get::<_, i64>(1)?,
+            "tool": r.get::<_, Option<String>>(2)?,
+            "input": r.get::<_, Option<String>>(3)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+            "error": r.get::<_, Option<String>>(4)?.unwrap_or_default().chars().take(600).collect::<String>(),
+            "title": r.get::<_, String>(5)?,
+            "cwd": r.get::<_, String>(6)?,
+            "project_id": r.get::<_, Option<String>>(7)?,
+        }))
+    })?;
+    for r in rows.flatten() {
+        out.push(r);
+    }
+    let mut st = c.prepare(
+        "SELECT r.session_id, r.ts, r.payload, s.title, s.cwd, s.project_id FROM events r JOIN sessions s ON s.id = r.session_id
+         WHERE r.kind = 'result' AND (json_extract(r.payload, '$.ok') = 0 OR json_array_length(json_extract(r.payload, '$.denials')) > 0)
+         ORDER BY r.ts DESC LIMIT ?1",
+    )?;
+    let rows = st.query_map([limit], |r| {
+        let p: Value = serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or(Value::Null);
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, p, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?))
+    })?;
+    for (sid, ts, p, title, cwd, pid) in rows.flatten() {
+        if let Some(d) = p.get("denials").and_then(|d| d.as_array()).filter(|d| !d.is_empty()) {
+            let names: HashSet<&str> = d.iter().filter_map(|x| x.as_str()).collect();
+            for n in names {
+                out.push(json!({ "kind": "denied", "session_id": sid, "ts": ts, "tool": n, "error": format!("{n} was blocked by the permission mode"), "title": title, "cwd": cwd, "project_id": pid }));
+            }
+        }
+        if p.get("ok").and_then(|o| o.as_bool()) == Some(false) {
+            out.push(json!({ "kind": "turn_failed", "session_id": sid, "ts": ts, "tool": null, "error": p.get("text").and_then(|t| t.as_str()).unwrap_or("Turn failed"), "title": title, "cwd": cwd, "project_id": pid }));
+        }
+    }
+    out.sort_by_key(|v| -v["ts"].as_i64().unwrap_or(0));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- brain map
+
+fn stem(p: &str) -> String {
+    Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Notes and the links between them ([[wikilinks]], relative .md links and `#/n/<id>` links).
+pub fn brain_graph(db: &Db) -> R<Value> {
+    let c = db.lock().unwrap();
+    let mut st = c.prepare("SELECT path, title, kind, tags, body FROM brain_notes")?;
+    let rows: Vec<(String, String, String, String, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        .flatten()
+        .collect();
+    let by_stem: HashMap<String, String> = rows.iter().map(|r| (stem(&r.0), r.0.clone())).collect();
+    let mut edges = HashSet::new();
+    let mut nodes = vec![];
+    for (path, title, kind, tags, body) in &rows {
+        let topic = path.split('/').rev().nth(1).unwrap_or("").to_string();
+        nodes.push(json!({ "id": path, "slug": stem(path), "title": title, "kind": kind, "tags": tags, "topic": topic }));
+        let mut targets = vec![];
+        for part in body.split("[[").skip(1) {
+            if let Some(t) = part.split("]]").next() {
+                targets.push(t.split('|').next().unwrap_or("").trim().to_string());
+            }
+        }
+        for part in body.split("#/n/").skip(1) {
+            targets.push(part.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '-' || *ch == '_').collect());
+        }
+        for part in body.split("](").skip(1) {
+            let t = part.split(')').next().unwrap_or("");
+            if t.ends_with(".md") && !t.starts_with("http") {
+                targets.push(stem(t));
+            }
+        }
+        for t in targets {
+            if let Some(to) = by_stem.get(&t) {
+                if to != path {
+                    let (a, b) = if path < to { (path.clone(), to.clone()) } else { (to.clone(), path.clone()) };
+                    edges.insert((a, b));
+                }
+            }
+        }
+    }
+    let edges: Vec<Value> = edges.into_iter().map(|(a, b)| json!([a, b])).collect();
+    Ok(json!({ "nodes": nodes, "edges": edges }))
+}
+
+/// Every Second Brain tool call agents made, so the map can light up what each run used.
+pub fn brain_usage(db: &Db) -> R<Vec<Value>> {
+    let server = db::get_setting(&db.lock().unwrap(), "brain_mcp_server").filter(|s| !s.trim().is_empty());
+    let c = db.lock().unwrap();
+    let mut st = c.prepare(
+        "SELECT e.session_id, e.ts, json_extract(e.payload, '$.name'), json_extract(e.payload, '$.input'), s.title
+         FROM events e JOIN sessions s ON s.id = e.session_id
+         WHERE e.kind = 'tool_use' AND (json_extract(e.payload, '$.name') LIKE '%Second_Brain%' OR json_extract(e.payload, '$.name') LIKE ?1)
+         ORDER BY e.ts DESC LIMIT 2000",
+    )?;
+    let like = format!("mcp__{}__%", server.unwrap_or_else(|| "claude_ai_Second_Brain".into()));
+    let rows = st.query_map([like], |r| {
+        Ok(json!({
+            "session_id": r.get::<_, String>(0)?,
+            "ts": r.get::<_, i64>(1)?,
+            "tool": r.get::<_, String>(2)?.rsplit("__").next().unwrap_or("").to_string(),
+            "input": r.get::<_, Option<String>>(3)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+            "title": r.get::<_, String>(4)?,
+        }))
+    })?;
+    Ok(rows.flatten().collect())
+}
+
+// ---------------------------------------------------------------- dictation
+
+/// Starts macOS system dictation into the focused text field (Edit → Start Dictation).
+/// It's on-device and private; it needs Dictation turned on in System Settings → Keyboard.
+#[cfg(target_os = "macos")]
+pub fn start_dictation(app: &tauri::AppHandle) -> R<()> {
+    app.run_on_main_thread(|| unsafe {
+        use objc2::runtime::{AnyClass, AnyObject, Sel};
+        use objc2::{msg_send, sel};
+        let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+        let ns_app: *mut AnyObject = msg_send![cls, sharedApplication];
+        let action: Sel = sel!(startDictation:);
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let _: bool = msg_send![ns_app, sendAction: action, to: nil, from: nil];
+    })?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn start_dictation(_app: &tauri::AppHandle) -> R<()> {
+    anyhow::bail!("System dictation is only wired up on macOS. On Windows press Win+H.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db() -> Db {
+        let dir = std::env::temp_dir().join(format!("vzn-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        db::open(&dir.join("t.db")).unwrap()
+    }
+
+    #[test]
+    fn ledger_finds_failed_tools_and_denials() {
+        let d = temp_db();
+        {
+            let c = d.lock().unwrap();
+            c.execute("INSERT INTO sessions (id, engine, title, cwd, status, created_at, updated_at) VALUES ('s1','claude','t','/tmp','done',1,1)", []).unwrap();
+            db::insert_event(&c, "s1", "tool_use", &json!({"kind":"tool_use","id":"u1","name":"Edit","input":{"file_path":"/tmp/a"}})).unwrap();
+            db::insert_event(&c, "s1", "tool_result", &json!({"kind":"tool_result","tool_use_id":"u1","content":"File has not been read yet","is_error":true})).unwrap();
+            db::insert_event(&c, "s1", "tool_use", &json!({"kind":"tool_use","id":"u2","name":"Read","input":{}})).unwrap();
+            db::insert_event(&c, "s1", "tool_result", &json!({"kind":"tool_result","tool_use_id":"u2","content":"ok","is_error":false})).unwrap();
+            db::insert_event(&c, "s1", "result", &json!({"kind":"result","ok":true,"denials":["Bash","Bash"],"input":0,"output":0,"cache_read":0,"cache_write":0})).unwrap();
+        }
+        let l = ledger(&d, 50).unwrap();
+        assert_eq!(l.len(), 2, "{l:?}");
+        assert!(l.iter().any(|m| m["tool"] == "Edit" && m["kind"] == "tool_error"));
+        assert!(l.iter().any(|m| m["tool"] == "Bash" && m["kind"] == "denied"));
+    }
+
+    #[test]
+    fn brain_graph_links_notes() {
+        let d = temp_db();
+        {
+            let c = d.lock().unwrap();
+            for (p, body) in [("design/a.md", "see [[b]] and https://x/#/n/c"), ("ai/b.md", "plain"), ("ai/c.md", "[link](../design/a.md)")] {
+                c.execute("INSERT INTO brain_notes (path, title, kind, tags, body) VALUES (?1, ?1, 'tool', '', ?2)", [p, body]).unwrap();
+            }
+        }
+        let g = brain_graph(&d).unwrap();
+        assert_eq!(g["nodes"].as_array().unwrap().len(), 3);
+        assert_eq!(g["edges"].as_array().unwrap().len(), 2, "{g}");
+    }
+
+    #[test]
+    fn projects_roundtrip_and_prompt() {
+        let d = temp_db();
+        let p = save_project(&d, Project { id: String::new(), name: "Site".into(), cwd: "/tmp".into(), instructions: "Use Astro".into(), color: String::new(), notes: vec![], created_at: 0 }).unwrap();
+        assert_eq!(list_projects(&d).unwrap().len(), 1);
+        assert!(project_prompt(&d, &p).contains("Use Astro"));
+        delete_project(&d, &p.id).unwrap();
+        assert!(list_projects(&d).unwrap().is_empty());
+    }
+
+    #[test]
+    fn reads_files_and_dirs() {
+        let dir = std::env::temp_dir().join(format!("vzn-fs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello").unwrap();
+        std::fs::write(dir.join("b.bin"), [0u8, 1, 2]).unwrap();
+        let l = list_dir(dir.to_str().unwrap()).unwrap();
+        assert_eq!(l[0]["name"], "sub");
+        assert_eq!(read_file(dir.join("a.txt").to_str().unwrap()).unwrap()["text"], "hello");
+        assert_eq!(read_file(dir.join("b.bin").to_str().unwrap()).unwrap()["kind"], "binary");
+    }
+}

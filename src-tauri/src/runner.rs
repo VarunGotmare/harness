@@ -65,6 +65,7 @@ impl Runner {
             cache_write_tokens: 0,
             turns: 0,
             duration_ms: 0,
+            project_id: None,
         };
         db::insert_session(&self.db.lock().unwrap(), &row)?;
         self.emit_session(&id);
@@ -102,6 +103,8 @@ impl Runner {
             allowed_tools,
             effort: effort.filter(|e| !e.is_empty()),
             tasks,
+            plugin_dirs: vec![],
+            mcp_config: None,
         };
         self.spawn_run(session_id, eng, prompt, req)
     }
@@ -145,6 +148,8 @@ impl Runner {
             collector_port: self.port,
             hooks_settings_path: self.hooks_path.clone(),
         };
+        let mut req = req;
+        self.apply_integrations(&mut req);
         let mut cmd = eng.command(&binary, &req, &ctx);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
@@ -256,6 +261,33 @@ impl Runner {
             me.set_status(&sid, status);
         });
         Ok(())
+    }
+
+    /// Plugin folders and extra MCP servers from Integrations apply to every Claude run.
+    fn apply_integrations(&self, req: &mut RunRequest) {
+        let (dirs, mcp) = {
+            let c = self.db.lock().unwrap();
+            (db::get_setting(&c, "plugin_dirs"), db::get_setting(&c, "mcp_extra"))
+        };
+        if let Some(list) = dirs.and_then(|d| serde_json::from_str::<Vec<Value>>(&d).ok()) {
+            for d in list {
+                if d.get("on").and_then(|o| o.as_bool()).unwrap_or(true) {
+                    if let Some(p) = d.get("path").and_then(|p| p.as_str()).filter(|p| Path::new(p).exists()) {
+                        req.plugin_dirs.push(p.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(m) = mcp.filter(|m| !m.trim().is_empty()) {
+            if serde_json::from_str::<Value>(&m).is_ok() {
+                if let Some(dir) = self.hooks_path.parent() {
+                    let f = dir.join("mcp.extra.json");
+                    if std::fs::write(&f, &m).is_ok() {
+                        req.mcp_config = Some(f.to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
     }
 
     fn record(&self, session_id: &str, ev: &NormEvent) {

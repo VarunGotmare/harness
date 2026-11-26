@@ -15,7 +15,15 @@ use std::process::Command;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NormEvent {
     UserPrompt { text: String },
-    Init { engine_session_id: String, model: Option<String>, cwd: Option<String>, tools: Vec<String> },
+    Init {
+        engine_session_id: String,
+        model: Option<String>,
+        cwd: Option<String>,
+        tools: Vec<String>,
+        /// MCP servers, plugins, skills and agents the CLI loaded (Claude only).
+        #[serde(skip_serializing_if = "Value::is_null")]
+        extras: Value,
+    },
     Text { text: String },
     Thinking { text: String },
     ToolUse { id: String, name: String, input: Value },
@@ -78,6 +86,9 @@ pub struct RunRequest {
     pub effort: Option<String>,
     /// Turn on the agent's task-list tools so the UI can show live to-dos.
     pub tasks: bool,
+    /// Extra plugin folders (`--plugin-dir`) and an MCP config file (`--mcp-config`).
+    pub plugin_dirs: Vec<String>,
+    pub mcp_config: Option<String>,
 }
 
 /// Things the harness provides to every run.

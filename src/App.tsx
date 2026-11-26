@@ -1,34 +1,67 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, on, fmt, type Session, type Totals, type EngineInfo, type PlanLimits } from "./api";
+import { AnimatePresence, motion, LayoutGroup } from "motion/react";
+import { api, on, fmt, type Session, type Totals, type EngineInfo, type PlanLimits, type Project } from "./api";
 import { NewSession } from "./components/NewSession";
 import { SessionView } from "./components/SessionView";
 import { Overview } from "./components/Overview";
-import { Brain } from "./components/Brain";
+import { BrainHome } from "./components/BrainHome";
 import { SettingsView } from "./components/Settings";
+import { Terminal } from "./components/Terminal";
+import { Files } from "./components/Files";
+import { Preview } from "./components/Preview";
+import { Ledger } from "./components/Ledger";
+import { Integrations } from "./components/Integrations";
+import { ProjectView } from "./components/ProjectView";
 import { Icon } from "./components/Icon";
+import { Num, spring } from "./components/ui";
+import { applyTheme, loadTheme } from "./theme";
 
-type View = "new" | "session" | "overview" | "brain" | "settings";
+export type View = "new" | "session" | "overview" | "terminal" | "files" | "preview" | "brain" | "ledger" | "integrations" | "settings" | "project";
+
+const NAV: { id: View; label: string; icon: string; key?: string; group: string }[] = [
+  { id: "new", label: "New session", icon: "plus", key: "⌘N", group: "" },
+  { id: "overview", label: "Overview", icon: "overview", group: "" },
+  { id: "terminal", label: "Terminal", icon: "term", group: "Workspace" },
+  { id: "files", label: "Files", icon: "folder", group: "Workspace" },
+  { id: "preview", label: "Preview", icon: "globe", group: "Workspace" },
+  { id: "brain", label: "Second brain", icon: "brain", group: "Insight" },
+  { id: "ledger", label: "Mistake ledger", icon: "alert", group: "Insight" },
+  { id: "integrations", label: "Plugins & MCP", icon: "plug", group: "Setup" },
+  { id: "settings", label: "Settings", icon: "settings", group: "Setup" },
+];
 
 export default function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>("new");
   const [totals, setTotals] = useState<Totals | null>(null);
   const [info, setInfo] = useState<EngineInfo | null>(null);
   const [limits, setLimits] = useState<PlanLimits | null>(null);
   const [filter, setFilter] = useState("");
+  const [wsDir, setWsDir] = useState("");
+  const [termSeed, setTermSeed] = useState<{ cwd: string; n: number } | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [mistakes, setMistakes] = useState(0);
+  const [termOpened, setTermOpened] = useState(false);
 
   const refreshTotals = useCallback(() => {
     api.totals().then(setTotals).catch(() => {});
   }, []);
+  const refreshProjects = useCallback(() => api.projects().then(setProjects).catch(() => {}), []);
 
   useEffect(() => {
-    api.sessions().then((s) => {
-      setSessions(s);
-      if (!s.length) setView("new");
+    loadTheme().then(applyTheme);
+    api.sessions().then(setSessions);
+    api.engineInfo().then((i) => {
+      setInfo(i);
+      setWsDir((d) => d || i.home);
     });
-    api.engineInfo().then(setInfo);
+    api.settings().then((s) => s.default_cwd && setWsDir(s.default_cwd));
     api.planLimits().then((l) => l && setLimits(l.limits));
+    api.ledger().then((l) => setMistakes(l.filter((m) => Date.now() - m.ts < 7 * 864e5).length)).catch(() => {});
+    refreshProjects();
     refreshTotals();
     const subs = [
       on.session((s) => {
@@ -44,30 +77,51 @@ export default function App() {
       clearInterval(t);
       subs.forEach((p) => p.then((u) => u()));
     };
-  }, [refreshTotals]);
+  }, [refreshTotals, refreshProjects]);
+
+  const go = (v: View) => {
+    if (v === "terminal") setTermOpened(true);
+    setView(v);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key === "n") { e.preventDefault(); setView("new"); }
+      if (e.key === "n") { e.preventDefault(); go("new"); }
       if (e.key === "k") { e.preventDefault(); document.getElementById("run-filter")?.focus(); }
-      if (e.key === "1") setView("overview");
-      if (e.key === "2") setView("brain");
-      if (e.key === "3") setView("settings");
+      if (e.key === "j") { e.preventDefault(); go("terminal"); }
+      const n = Number(e.key);
+      if (n >= 1 && n <= 9 && NAV[n - 1]) { e.preventDefault(); go(NAV[n - 1].id); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    document.querySelector(".view")?.scrollTo(0, 0);
+  }, [view, selected, projectId]);
+
   const open = (id: string) => {
     setSelected(id);
+    const s = sessions.find((x) => x.id === id);
+    if (s) setWsDir(s.cwd);
     setView("session");
   };
 
+  const pickProject = (id: string | null) => {
+    setProjectId(id);
+    const p = projects.find((x) => x.id === id);
+    if (p) setWsDir(p.cwd);
+  };
+
   const current = useMemo(() => sessions.find((s) => s.id === selected) ?? null, [sessions, selected]);
+  const project = projects.find((p) => p.id === projectId) ?? null;
   const shown = useMemo(
-    () => sessions.filter((s) => !filter || (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase())),
-    [sessions, filter],
+    () =>
+      sessions.filter(
+        (s) => (!projectId || s.project_id === projectId) && (!filter || (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase())),
+      ),
+    [sessions, filter, projectId],
   );
   const running = sessions.filter((s) => s.status === "running").length;
 
@@ -75,16 +129,32 @@ export default function App() {
     view === "session" && current
       ? ["Runs", current.title]
       : view === "new"
-        ? ["Runs", "New session"]
-        : [view === "brain" ? "Second brain" : view[0].toUpperCase() + view.slice(1)];
+        ? [project?.name ?? "Runs", "New session"]
+        : view === "project" && project
+          ? ["Projects", project.name]
+          : [NAV.find((n) => n.id === view)?.label ?? view];
 
+  const openTerminal = (cwd: string) => {
+    setTermSeed({ cwd, n: Date.now() });
+    go("terminal");
+  };
+  const openFiles = (cwd: string) => {
+    setWsDir(cwd);
+    go("files");
+  };
+  const openPreview = (url: string) => {
+    setPreviewUrl(url);
+    go("preview");
+  };
+
+  let lastGroup = "";
   return (
     <div className="app">
       <aside className="side">
         <div className="brand">
           <div className="logo"><i /></div>
           <b>VZN</b>
-          <span className="v">v0.3</span>
+          <span className="v">v0.4</span>
         </div>
         <label className="search">
           <Icon name="search" />
@@ -97,18 +167,45 @@ export default function App() {
           />
           <kbd>⌘K</kbd>
         </label>
-        <button className={`nav-item ${view === "new" ? "on" : ""}`} onClick={() => setView("new")}>
-          <Icon name="plus" /> New session <span className="count">⌘N</span>
-        </button>
-        <button className={`nav-item ${view === "overview" ? "on" : ""}`} onClick={() => setView("overview")}>
-          <Icon name="overview" /> Overview
-        </button>
-        <button className={`nav-item ${view === "brain" ? "on" : ""}`} onClick={() => setView("brain")}>
-          <Icon name="brain" /> Second brain
-        </button>
-        <button className={`nav-item ${view === "settings" ? "on" : ""}`} onClick={() => setView("settings")}>
-          <Icon name="settings" /> Settings
-        </button>
+        <LayoutGroup id="nav">
+          {NAV.map((n) => {
+            const header = n.group && n.group !== lastGroup ? <div className="side-div" key={`g-${n.group}`} /> : null;
+            lastGroup = n.group;
+            return (
+              <div key={n.id} style={{ display: "contents" }}>
+                {header}
+                <button className={`nav-item ${view === n.id ? "on" : ""}`} onClick={() => go(n.id)}>
+                  {view === n.id && <motion.span layoutId="nav-on" className="nav-on" transition={spring} />}
+                  <Icon name={n.icon} /> <span>{n.label}</span>
+                  {n.key && <span className="count">{n.key}</span>}
+                  {n.id === "ledger" && mistakes > 0 && <span className="count" style={{ color: "var(--red)" }}>{mistakes}</span>}
+                </button>
+              </div>
+            );
+          })}
+        </LayoutGroup>
+
+        <div className="side-section">
+          Projects
+          <button className="btn ghost sm" title="New project" onClick={() => { setProjectId(null); go("project"); }}>
+            <Icon name="plus" size={13} />
+          </button>
+        </div>
+        <div className={`proj ${!projectId ? "on" : ""}`} onClick={() => pickProject(null)}>
+          <span className="proj-dot" style={{ background: "var(--line-2)" }} /> All runs <span className="n">{sessions.length}</span>
+        </div>
+        {projects.map((p) => (
+          <div
+            key={p.id}
+            className={`proj ${projectId === p.id ? "on" : ""}`}
+            onClick={() => pickProject(p.id)}
+            onDoubleClick={() => { pickProject(p.id); go("project"); }}
+            title="Double-click to edit"
+          >
+            <span className="proj-dot" style={{ background: p.color || "var(--accent)" }} /> {p.name}
+            <span className="n">{sessions.filter((s) => s.project_id === p.id).length}</span>
+          </div>
+        ))}
 
         <div className="side-label">
           Runs
@@ -120,23 +217,33 @@ export default function App() {
           ) : null}
         </div>
         <div className="runs">
-          {shown.map((s) => (
-            <div key={s.id} className={`run ${s.id === selected && view === "session" ? "on" : ""}`} onClick={() => open(s.id)}>
-              <span className={`dot ${s.status}`} />
-              <div style={{ minWidth: 0 }}>
-                <div className="t">{s.title}</div>
-                <div className="s">
-                  {fmt.short(s.cwd).split("/").slice(-1)[0] || "~"} · {fmt.ago(s.updated_at)}
+          <AnimatePresence initial={false}>
+            {shown.map((s) => (
+              <motion.div
+                key={s.id}
+                layout="position"
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={spring}
+                className={`run ${s.id === selected && view === "session" ? "on" : ""}`}
+                onClick={() => open(s.id)}
+              >
+                <span className={`dot ${s.status}`} />
+                <div style={{ minWidth: 0 }}>
+                  <div className="t">{s.title}</div>
+                  <div className="s">
+                    {fmt.base(s.cwd) || "~"} · {fmt.ago(s.updated_at)}
+                  </div>
                 </div>
-              </div>
-              <span className="c">{s.cost_usd ? fmt.usd(s.cost_usd) : ""}</span>
-            </div>
-          ))}
-          {!sessions.length && <div className="side-label">No runs yet</div>}
+                <span className="c">{s.cost_usd ? fmt.usd(s.cost_usd) : ""}</span>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          {!shown.length && <div className="side-label">No runs yet</div>}
         </div>
         <div className="side-foot">
           <span>claude <b>{info?.claude.version?.split(" ")[0] ?? "not found"}</b></span>
-          <span>codex <b>{info?.codex.version?.split(" ").slice(-1)[0] ?? "not found"}</b></span>
           <span>collector <b>:{info?.collectorPort ?? "…"}</b></span>
         </div>
       </aside>
@@ -158,20 +265,66 @@ export default function App() {
                 Plan 5h {Math.round(limits.five_hour * 100)}% · 7d {Math.round((limits.seven_day ?? 0) * 100)}%
               </span>
             )}
-            <span className="pill">Today {fmt.usd(totals?.cost_today_usd ?? 0)}</span>
-            <button className="btn primary sm" onClick={() => setView("new")}>
+            <span className="pill">Today <Num value={totals?.cost_today_usd ?? 0} format={fmt.usd} /></span>
+            <button className="btn primary sm" onClick={() => go("new")}>
               <Icon name="plus" size={13} /> New
             </button>
           </div>
         </div>
 
-        <div className="view">
-          {view === "new" && <NewSession onStarted={open} />}
-          {view === "session" && current && <SessionView key={current.id} session={current} />}
-          {view === "session" && !current && <NewSession onStarted={open} />}
-          {view === "overview" && <Overview sessions={sessions} totals={totals} limits={limits} onOpen={open} />}
-          {view === "brain" && <Brain onStarted={open} sessions={sessions} />}
-          {view === "settings" && <SettingsView onSaved={() => api.engineInfo().then(setInfo)} info={info} />}
+        <div className="view" style={{ position: "relative" }}>
+          {termOpened && (
+            <div style={{ display: view === "terminal" ? "block" : "none", height: "100%" }}>
+              <Terminal cwd={wsDir} seed={termSeed} visible={view === "terminal"} />
+            </div>
+          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {view !== "terminal" && (
+              <motion.div
+                key={view === "session" ? `s-${selected}` : view === "project" ? `p-${projectId}` : view}
+                className="view-anim"
+                style={{ height: ["files", "preview", "brain"].includes(view) ? "100%" : undefined }}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {view === "new" && (
+                  <NewSession onStarted={open} projects={projects} projectId={projectId} setProjectId={pickProject} sessions={sessions} onOpen={open} />
+                )}
+                {view === "session" && current && (
+                  <SessionView
+                    session={current}
+                    projects={projects}
+                    onTerminal={() => openTerminal(current.cwd)}
+                    onFiles={() => openFiles(current.cwd)}
+                    onPreview={openPreview}
+                    onDeleted={() => { setSessions((s) => s.filter((x) => x.id !== current.id)); go("new"); }}
+                  />
+                )}
+                {view === "session" && !current && (
+                  <NewSession onStarted={open} projects={projects} projectId={projectId} setProjectId={pickProject} sessions={sessions} onOpen={open} />
+                )}
+                {view === "overview" && <Overview sessions={sessions} totals={totals} limits={limits} onOpen={open} />}
+                {view === "files" && <Files root={wsDir} setRoot={setWsDir} sessionId={view === "files" ? selected : null} />}
+                {view === "preview" && <Preview initial={previewUrl} sessions={sessions} />}
+                {view === "brain" && <BrainHome onStarted={open} sessions={sessions} />}
+                {view === "ledger" && <Ledger sessions={sessions} projects={projects} onOpen={open} onStarted={open} />}
+                {view === "integrations" && <Integrations cwd={wsDir} />}
+                {view === "settings" && <SettingsView onSaved={() => api.engineInfo().then(setInfo)} info={info} />}
+                {view === "project" && (
+                  <ProjectView
+                    project={project}
+                    sessions={sessions}
+                    onSaved={(p) => { refreshProjects(); setProjectId(p.id); setWsDir(p.cwd); }}
+                    onDeleted={() => { refreshProjects(); setProjectId(null); go("new"); }}
+                    onOpen={open}
+                    onNew={() => go("new")}
+                  />
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </main>
     </div>

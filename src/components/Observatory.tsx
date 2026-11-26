@@ -70,7 +70,8 @@ export function Observatory({ sessions, sessionId, compact }: { sessions?: Sessi
 
     const layout = () => {
       const dpr = window.devicePixelRatio || 1;
-      const w = wrap.current!.clientWidth;
+      if (!wrap.current) return null;
+      const w = wrap.current.clientWidth;
       const groups = new Map<string, FileStat[]>();
       for (const f of stats) {
         const parts = f.path.split("/").filter(Boolean);
@@ -101,11 +102,14 @@ export function Observatory({ sessions, sessionId, compact }: { sessions?: Sessi
       labels.current = lb;
     };
 
+    const css = getComputedStyle(document.documentElement);
+    const tok = (n: string, d: string) => css.getPropertyValue(n).trim() || d;
+    const T = { sub: tok("--sub", "#a1a1a6"), off: tok("--line", "#242427"), text: tok("--text", "#ededed"), mute: tok("--mute", "#6e6e73") };
     const draw = () => {
       const now = performance.now();
       ctx.clearRect(0, 0, c.width, c.height);
       ctx.font = `500 ${compact ? 11 : 12}px "Inter Variable", system-ui, sans-serif`;
-      ctx.fillStyle = "#a1a1a6";
+      ctx.fillStyle = T.sub;
       for (const l of labels.current) ctx.fillText(l.text, l.x, l.y);
       let anyPulse = false;
       for (const g of glyphs.current) {
@@ -128,7 +132,7 @@ export function Observatory({ sessions, sessionId, compact }: { sessions?: Sessi
             ctx.shadowColor = color;
             ctx.shadowBlur = glow * 14;
           } else {
-            ctx.fillStyle = "#242427";
+            ctx.fillStyle = T.off;
             ctx.globalAlpha = 1;
             ctx.shadowBlur = 0;
           }
@@ -139,9 +143,9 @@ export function Observatory({ sessions, sessionId, compact }: { sessions?: Sessi
         if (!compact) {
           const name = f.path.split("/").pop() ?? f.path;
           ctx.font = '12px "Inter Variable", system-ui, sans-serif';
-          ctx.fillStyle = glow > 0 ? color : "#ededed";
+          ctx.fillStyle = glow > 0 ? color : T.text;
           ctx.fillText(name.length > 15 ? name.slice(0, 14) + "…" : name, g.x, g.y + g.size + 18);
-          ctx.fillStyle = "#6e6e73";
+          ctx.fillStyle = T.mute;
           ctx.fillText(`${total}×`, g.x + g.size + 8, g.y + 11);
         }
       }

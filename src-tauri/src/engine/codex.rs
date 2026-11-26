@@ -57,6 +57,7 @@ impl Engine for Codex {
                 model: None,
                 cwd: None,
                 tools: vec![],
+                extras: Value::Null,
             }],
             ("item.completed", "agent_message") => vec![NormEvent::Text {
                 text: str_of(&item, "text").unwrap_or_default(),

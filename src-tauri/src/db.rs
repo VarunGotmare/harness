@@ -95,11 +95,28 @@ pub fn open(path: &Path) -> anyhow::Result<Db> {
             value TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            cwd TEXT NOT NULL,
+            instructions TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '[]',
+            created_at INTEGER NOT NULL
+        );
+
         CREATE VIRTUAL TABLE IF NOT EXISTS brain_notes USING fts5(
             path UNINDEXED, title, kind, tags, body
         );
         "#,
     )?;
+    // v0.4: runs can belong to a project.
+    let has_project: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'project_id'")?
+        .exists([])?;
+    if !has_project {
+        conn.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT", [])?;
+    }
     Ok(Arc::new(Mutex::new(conn)))
 }
 
@@ -122,9 +139,10 @@ pub struct SessionRow {
     pub cache_write_tokens: i64,
     pub turns: i64,
     pub duration_ms: i64,
+    pub project_id: Option<String>,
 }
 
-const SESSION_COLS: &str = "id, engine, engine_session_id, title, cwd, model, permission_mode, status, created_at, updated_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turns, duration_ms";
+const SESSION_COLS: &str = "id, engine, engine_session_id, title, cwd, model, permission_mode, status, created_at, updated_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turns, duration_ms, project_id";
 
 fn row_to_session(r: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
     Ok(SessionRow {
@@ -145,16 +163,17 @@ fn row_to_session(r: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
         cache_write_tokens: r.get(14)?,
         turns: r.get(15)?,
         duration_ms: r.get(16)?,
+        project_id: r.get(17)?,
     })
 }
 
 pub fn insert_session(c: &Connection, s: &SessionRow) -> rusqlite::Result<()> {
     c.execute(
-        &format!("INSERT INTO sessions ({SESSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)"),
+        &format!("INSERT INTO sessions ({SESSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
         params![
             s.id, s.engine, s.engine_session_id, s.title, s.cwd, s.model, s.permission_mode, s.status,
             s.created_at, s.updated_at, s.cost_usd, s.input_tokens, s.output_tokens,
-            s.cache_read_tokens, s.cache_write_tokens, s.turns, s.duration_ms
+            s.cache_read_tokens, s.cache_write_tokens, s.turns, s.duration_ms, s.project_id
         ],
     )?;
     Ok(())

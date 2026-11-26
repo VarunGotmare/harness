@@ -1,44 +1,71 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, fmt } from "../api";
+import { motion, AnimatePresence } from "motion/react";
+import { api, fmt, type Project, type Session } from "../api";
 import { Icon } from "./Icon";
-import { ModelPicker, EffortPicker } from "./ModelPicker";
+import { ModelEffortPicker } from "./ModelPicker";
+import { Composer } from "./Composer";
+import { Popover, Switch, itemV, pageV } from "./ui";
 
-const MODES = [
-  { id: "auto", label: "Auto mode" },
-  { id: "acceptEdits", label: "Accept edits" },
-  { id: "plan", label: "Plan only" },
-  { id: "dontAsk", label: "Don't ask (deny prompts)" },
-  { id: "default", label: "CLI default" },
-  { id: "bypassPermissions", label: "Bypass all (careful)" },
+export const MODES = [
+  { id: "auto", label: "Auto", note: "Claude decides what's safe to run" },
+  { id: "acceptEdits", label: "Accept edits", note: "Edits files without asking" },
+  { id: "plan", label: "Plan only", note: "Reads and plans, changes nothing" },
+  { id: "dontAsk", label: "Don't ask", note: "Anything that needs approval is denied" },
+  { id: "default", label: "CLI default", note: "Whatever your Claude Code settings say" },
+  { id: "bypassPermissions", label: "Bypass all", note: "No checks at all. Careful" },
 ];
 
-export function NewSession({ onStarted }: { onStarted: (id: string) => void }) {
+interface Prefs { engine: "claude" | "codex"; model: string; effort: string; mode: string; tasks: boolean; taste: boolean }
+const DEF: Prefs = { engine: "claude", model: "", effort: "", mode: "auto", tasks: true, taste: true };
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? "Up late?" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+export function NewSession({
+  onStarted,
+  projects,
+  projectId,
+  setProjectId,
+  sessions,
+  onOpen,
+}: {
+  onStarted: (id: string) => void;
+  projects: Project[];
+  projectId: string | null;
+  setProjectId: (id: string | null) => void;
+  sessions: Session[];
+  onOpen: (id: string) => void;
+}) {
   const [prompt, setPrompt] = useState("");
   const [cwd, setCwd] = useState("");
-  const [engine, setEngine] = useState<"claude" | "codex">("claude");
-  const [model, setModel] = useState("");
-  const [mode, setMode] = useState("auto");
-  const [taste, setTaste] = useState(true);
-  const [tasks, setTasks] = useState(true);
-  const [effort, setEffort] = useState("");
+  const [p, setP] = useState<Prefs>(DEF);
   const [claudeOk, setClaudeOk] = useState(true);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const project = projects.find((x) => x.id === projectId) ?? null;
 
   useEffect(() => {
-    ref.current?.focus();
-    api.settings().then((s) => {
-      if (s.default_model) setModel(s.default_model);
-      if (s.default_permission_mode) setMode(s.default_permission_mode);
-      if (s.default_cwd) setCwd(s.default_cwd);
-    });
-    api.engineInfo().then((i) => {
+    Promise.all([api.settings(), api.uiGet("composer_prefs").catch(() => null), api.engineInfo()]).then(([s, raw, i]) => {
+      const saved = raw ? JSON.parse(raw) : {};
+      setP({ ...DEF, model: s.default_model || "", mode: s.default_permission_mode || "auto", ...saved });
+      setCwd((c) => c || s.default_cwd || i.home);
       setClaudeOk(!!i.claude.version);
-      setCwd((c) => c || i.home);
     });
   }, []);
+  useEffect(() => {
+    if (project) setCwd(project.cwd);
+  }, [project?.id]);
+
+  const set = (patch: Partial<Prefs>) => {
+    setP((old) => {
+      const next = { ...old, ...patch };
+      api.uiSet("composer_prefs", JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
 
   const pick = async () => {
     const dir = await open({ directory: true, multiple: false, defaultPath: cwd || undefined });
@@ -51,14 +78,15 @@ export function NewSession({ onStarted }: { onStarted: (id: string) => void }) {
     setErr("");
     try {
       const id = await api.startSession({
-        engine,
+        engine: p.engine,
         prompt,
         cwd,
-        model: model || undefined,
-        permissionMode: mode === "default" ? undefined : mode,
-        useTaste: taste,
-        effort: effort || undefined,
-        useTasks: tasks,
+        model: p.model || undefined,
+        permissionMode: p.mode === "default" ? undefined : p.mode,
+        useTaste: p.taste,
+        effort: p.effort || undefined,
+        useTasks: p.tasks,
+        projectId: project?.id,
       });
       onStarted(id);
     } catch (e) {
@@ -68,63 +96,127 @@ export function NewSession({ onStarted }: { onStarted: (id: string) => void }) {
     }
   };
 
+  const mode = MODES.find((m) => m.id === p.mode) ?? MODES[0];
+  const recent = sessions.filter((s) => !project || s.project_id === project.id).slice(0, 3);
+
   return (
-    <div className="compose">
-      <h1>What are we building?</h1>
-      <div className="sub">Runs the official Claude Code CLI on your machine, under your own login.</div>
-      {!claudeOk && (
-        <div className="card" style={{ padding: "12px 16px", borderColor: "rgba(240,163,58,0.4)", background: "var(--amber-bg)", marginTop: 18 }}>
-          <b className="amber">Claude Code isn't installed or VZN can't find it.</b>
-          <div className="sub" style={{ marginTop: 4 }}>
-            Install it with <span className="mono sel">curl -fsSL https://claude.ai/install.sh | bash</span>, run <span className="mono">claude</span> once to sign in, then restart VZN. Or set its path in Settings.
-          </div>
-        </div>
-      )}
-      <div className="card">
-        <textarea
-          ref={ref}
-          placeholder="Describe the task…  ⌘↵ to launch"
+    <motion.div className="home" variants={pageV} initial="hidden" animate="show">
+      <motion.div className="home-glow" initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }} />
+      <motion.h1 variants={itemV}>
+        {project ? <><span className="mute">{greeting()}.</span> {project.name}?</> : <>{greeting()}<span className="mute">. What are we building?</span></>}
+      </motion.h1>
+
+      <AnimatePresence>
+        {!claudeOk && (
+          <motion.div className="banner amber" variants={itemV} exit={{ opacity: 0, height: 0 }}>
+            <Icon name="alert" />
+            <div>
+              <b>VZN can't find Claude Code.</b> Install it with <span className="mono sel">curl -fsSL https://claude.ai/install.sh | bash</span>, run <span className="mono">claude</span> once to sign in, then restart VZN.
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <motion.div variants={itemV} style={{ width: "100%" }}>
+        <Composer
+          big
+          autoFocus
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start();
-          }}
+          onChange={setPrompt}
+          onSubmit={start}
+          busy={busy}
+          placeholder="Describe the task…"
+          left={
+            <>
+              <Popover
+                width={290}
+                trigger={(o, t) => (
+                  <button className={`icon-btn ${o ? "on" : ""}`} onClick={t} title="Options">
+                    <Icon name="plus" size={16} className={o ? "rot45" : ""} />
+                  </button>
+                )}
+              >
+                <div className="menu">
+                  <div className="menu-label">This run</div>
+                  <label className="menu-item">
+                    <div><div>Live to-dos</div><div className="menu-note">Show the agent's plan beside the run</div></div>
+                    <Switch on={p.tasks} onChange={(v) => set({ tasks: v })} />
+                  </label>
+                  <label className={`menu-item ${p.engine !== "claude" ? "dim" : ""}`}>
+                    <div><div>Use my taste</div><div className="menu-note">Reads your Second Brain taste before design work</div></div>
+                    <Switch on={p.taste} onChange={(v) => set({ taste: v })} />
+                  </label>
+                  <div className="menu-label">Project</div>
+                  <button className={`menu-item ${!project ? "on" : ""}`} onClick={() => setProjectId(null)}>
+                    <div>No project</div>
+                    {!project && <Icon name="check" size={14} />}
+                  </button>
+                  {projects.map((pr) => (
+                    <button key={pr.id} className={`menu-item ${project?.id === pr.id ? "on" : ""}`} onClick={() => setProjectId(pr.id)}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <span className="proj-dot" style={{ background: pr.color || "var(--accent)" }} />
+                        {pr.name}
+                      </div>
+                      {project?.id === pr.id && <Icon name="check" size={14} />}
+                    </button>
+                  ))}
+                </div>
+              </Popover>
+              <button className="chip" onClick={pick} title={cwd}>
+                <Icon name="folder" size={13} />
+                <span>{cwd ? fmt.base(cwd) : "Pick folder"}</span>
+              </button>
+              <Popover
+                width={280}
+                trigger={(o, t) => (
+                  <button className={`chip ${o ? "on" : ""} ${p.mode === "bypassPermissions" ? "warn" : ""}`} onClick={t} title="Permission mode">
+                    <Icon name="bolt" size={13} />
+                    <span>{mode.label}</span>
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <div className="menu">
+                    <div className="menu-label">Permissions</div>
+                    {MODES.map((m) => (
+                      <button key={m.id} className={`menu-item ${p.mode === m.id ? "on" : ""}`} onClick={() => { set({ mode: m.id }); close(); }}>
+                        <div><div>{m.label}</div><div className="menu-note">{m.note}</div></div>
+                        {p.mode === m.id && <Icon name="check" size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            </>
+          }
+          right={
+            <ModelEffortPicker
+              engine={p.engine}
+              model={p.model}
+              effort={p.effort}
+              onModel={(model) => set({ model })}
+              onEffort={(effort) => set({ effort })}
+              onEngine={(engine) => set({ engine, model: "", effort: "" })}
+            />
+          }
         />
-        <div className="bar">
-          <div className="seg">
-            <button className={engine === "claude" ? "on" : ""} onClick={() => { setEngine("claude"); setModel(""); setEffort(""); }}>Claude Code</button>
-            <button className={engine === "codex" ? "on" : ""} onClick={() => { setEngine("codex"); setModel(""); setEffort(""); }}>Codex <span className="mute">beta</span></button>
-          </div>
-          <button className="btn" onClick={pick} title={cwd}>
-            <Icon name="folder" /> {cwd ? fmt.short(cwd) : "Pick folder"}
-          </button>
-          <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
-            {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-          <ModelPicker key={engine} engine={engine} value={model} onChange={setModel} />
-          <EffortPicker engine={engine} value={effort} onChange={setEffort} />
-        </div>
-        <div className="bar" style={{ borderTop: 0, paddingTop: 0 }}>
-          <div className={`toggle ${tasks ? "on" : ""}`} onClick={() => setTasks(!tasks)} title="Shows the agent's to-do list live beside the run">
-            <span className="sw" /> Live to-dos
-          </div>
-          <div
-            className={`toggle ${taste && engine === "claude" ? "on" : ""}`}
-            onClick={() => setTaste(!taste)}
-            title="Tells Claude to read your Second Brain taste profile and briefing before design work"
-          >
-            <span className="sw" /> Use my taste
-          </div>
-          <div style={{ flex: 1 }} />
-          <button className="btn primary" disabled={busy || !prompt.trim() || !cwd} onClick={start}>
-            {busy ? "Launching…" : "Launch"}
-          </button>
-        </div>
-      </div>
+      </motion.div>
       {err && <div className="err">{err}</div>}
-      <div className="hint">
-        Every message, tool call, hook and OpenTelemetry metric is saved to a local SQLite file. Nothing leaves your machine except what Claude Code itself sends.
-      </div>
-    </div>
+
+      {recent.length > 0 && (
+        <motion.div className="home-recent" variants={itemV}>
+          <div className="home-recent-h">Jump back in</div>
+          <div className="home-recent-list">
+            {recent.map((s) => (
+              <motion.button key={s.id} className="recent" onClick={() => onOpen(s.id)} whileHover={{ y: -2 }} transition={{ duration: 0.15 }}>
+                <span className={`dot ${s.status}`} />
+                <span className="t">{s.title}</span>
+                <span className="mute">{fmt.base(s.cwd)} · {fmt.ago(s.updated_at)}</span>
+              </motion.button>
+            ))}
+          </div>
+        </motion.div>
+      )}
+    </motion.div>
   );
 }

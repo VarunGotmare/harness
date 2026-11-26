@@ -23,6 +23,17 @@ VZN (repo: harness) is a personal desktop app for running coding agents: launch 
   - *Capture* and *Brief me*: run as normal Claude sessions through your Second Brain connector, so they follow its rules (search first, one note per item) and show up under Runs.
   - *Log this session to my brain*: resumes any finished session and asks Claude to file it with `log_project`. That Claude has the full context of the work.
 
+## New in v0.4
+
+- **Simpler composer.** One picker for engine, model and effort; folder and permission chips; a + menu for to-dos, taste and project; dictation (the webview's speech engine, or macOS's own on-device dictation).
+- **Workspace.** Terminal tabs (real login shells in a PTY, xterm.js), a file viewer with syntax colours and touched-file dots, and a browser preview that picks up the localhost URLs your runs print.
+- **Projects.** A folder, standing instructions and pinned Second Brain notes that every run in the project gets, plus its runs and the files they made.
+- **Plugins & MCP.** Turn installed Claude Code plugins on and off, add plugin folders (`--plugin-dir`) and extra MCP servers (`--mcp-config`), and health-check servers. Each run shows what it loaded.
+- **Brain living map.** Notes as constellations by kind; notes agents looked up glow, and light up live during a run. Each run gets a brain receipt.
+- **Mistake ledger.** Failed tool calls, permission denials and failed turns grouped into repeat patterns. Save them to your brain, or hand them to Claude to turn into checks.
+- **Spend and streak.** 30-day burn chart, model mix ring and your coding streak. Context breakdown per run.
+- **Themes and motion.** Midnight, OLED, Graphite, PXL and Paper, any accent, per-token tweaks. Animations use Motion (MIT) and respect reduced motion.
+
 ## Why Rust (Tauri) and not Electron
 
 - **Small and light.** The app is ~10 MB instead of ~150 MB, because it uses the system webview instead of shipping Chromium. It idles at a fraction of Electron's memory, which matters for an app you leave open all day.

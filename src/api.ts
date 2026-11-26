@@ -22,11 +22,12 @@ export interface Session {
   cache_write_tokens: number;
   turns: number;
   duration_ms: number;
+  project_id: string | null;
 }
 
 export type Payload =
   | { kind: "user_prompt"; text: string }
-  | { kind: "init"; engine_session_id: string; model?: string; cwd?: string; tools: string[] }
+  | { kind: "init"; engine_session_id: string; model?: string; cwd?: string; tools: string[]; extras?: Loadout }
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool_use"; id: string; name: string; input: any }
@@ -120,6 +121,50 @@ export interface BrainHit {
   snippet: string;
 }
 
+export interface Loadout {
+  mcp_servers?: { name: string; status: string; source?: string }[] | null;
+  plugins?: { name: string; path?: string; source?: string; version?: string }[] | null;
+  skills?: string[] | null;
+  agents?: string[] | null;
+  version?: string | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  cwd: string;
+  instructions: string;
+  color: string;
+  notes: string[];
+  created_at: number;
+}
+
+export interface DirEntry { name: string; path: string; dir: boolean; size: number; modified: number; heavy: boolean }
+export type FileBody =
+  | { kind: "text"; size: number; truncated: boolean; text: string }
+  | { kind: "image"; size: number; data: string }
+  | { kind: "binary"; size: number };
+
+export interface PluginInfo { id: string; version?: string; scope?: string; enabled: boolean; installPath?: string }
+export interface McpHealth { name: string; target: string; status: string; ok: boolean }
+
+export interface Mistake {
+  kind: "tool_error" | "denied" | "turn_failed";
+  session_id: string;
+  ts: number;
+  tool: string | null;
+  input?: any;
+  error: string;
+  title: string;
+  cwd: string;
+  project_id: string | null;
+}
+
+export interface BrainNode { id: string; slug: string; title: string; kind: string; tags: string; topic: string }
+export interface BrainUse { session_id: string; ts: number; tool: string; input: any; title: string }
+
+export type UiKey = "theme" | "plugin_dirs" | "mcp_extra" | "ledger_dismissed" | "composer_prefs" | "browser_url";
+
 export const api = {
   startSession: (args: {
     engine: string;
@@ -130,7 +175,29 @@ export const api = {
     useTaste?: boolean;
     effort?: string;
     useTasks?: boolean;
+    projectId?: string;
   }) => invoke<string>("start_session", { args }),
+  setSessionProject: (sessionId: string, projectId: string | null) => invoke<void>("set_session_project", { sessionId, projectId }),
+  projects: () => invoke<Project[]>("list_projects"),
+  saveProject: (project: Partial<Project>) =>
+    invoke<Project>("save_project", { project: { id: "", instructions: "", color: "", notes: [], created_at: 0, ...project } }),
+  deleteProject: (id: string) => invoke<void>("delete_project", { id }),
+  listDir: (path: string) => invoke<DirEntry[]>("list_dir", { path }),
+  readFile: (path: string) => invoke<FileBody>("read_file", { path }),
+  ptyOpen: (cwd: string, cols: number, rows: number) => invoke<string>("pty_open", { cwd, cols, rows }),
+  ptyWrite: (id: string, data: string) => invoke<void>("pty_write", { id, data }),
+  ptyResize: (id: string, cols: number, rows: number) => invoke<void>("pty_resize", { id, cols, rows }),
+  ptyClose: (id: string) => invoke<void>("pty_close", { id }),
+  plugins: () => invoke<PluginInfo[]>("plugin_list"),
+  pluginToggle: (id: string, enable: boolean) => invoke<string>("plugin_toggle", { id, enable }),
+  mcpHealth: (cwd?: string) => invoke<McpHealth[]>("mcp_health", { cwd: cwd ?? null }),
+  lastLoadout: () => invoke<Loadout | null>("last_loadout"),
+  ledger: () => invoke<Mistake[]>("ledger"),
+  brainGraph: () => invoke<{ nodes: BrainNode[]; edges: [string, string][] }>("brain_graph"),
+  brainUsage: () => invoke<BrainUse[]>("brain_usage"),
+  startDictation: () => invoke<void>("start_dictation"),
+  uiGet: (key: UiKey) => invoke<string | null>("ui_get", { key }),
+  uiSet: (key: UiKey, value: string) => invoke<void>("ui_set", { key, value }),
   followUp: (sessionId: string, prompt: string, model?: string, effort?: string) =>
     invoke<void>("follow_up", { sessionId, prompt, model: model || null, effort: effort || null }),
   stop: (sessionId: string) => invoke<void>("stop_session", { sessionId }),
@@ -161,6 +228,8 @@ export const on = {
   hook: (cb: (h: Hook) => void): Promise<UnlistenFn> => listen<Hook>("harness://hook", (e) => cb(e.payload)),
   limits: (cb: (l: PlanLimits) => void): Promise<UnlistenFn> => listen<PlanLimits>("harness://limits", (e) => cb(e.payload)),
   otel: (cb: () => void): Promise<UnlistenFn> => listen("harness://otel", () => cb()),
+  pty: (cb: (p: { id: string; data?: string; exit?: boolean }) => void): Promise<UnlistenFn> =>
+    listen("harness://pty", (e) => cb(e.payload as any)),
 };
 
 export const fmt = {
@@ -180,4 +249,6 @@ export const fmt = {
     return m < 60 ? `${Math.round(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
   },
   short: (p: string) => p.replace(/^\/(Users|home)\/[^/]+/, "~"),
+  base: (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p,
+  bytes: (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} kB` : `${n} B`),
 };

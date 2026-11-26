@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { api, on, fmt, type HEvent, type Session, type Hook } from "../api";
+import { motion, AnimatePresence } from "motion/react";
+import { api, on, fmt, type HEvent, type Session, type Hook, type Project, type Loadout } from "../api";
 import { Observatory } from "./Observatory";
 import { Icon } from "./Icon";
-import { ModelPicker, EffortPicker } from "./ModelPicker";
+import { ModelEffortPicker, modelLabel } from "./ModelPicker";
+import { Composer } from "./Composer";
+import { Popover, Num, Shimmer, spring } from "./ui";
+
+const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?[^\s'"`)<>\]]*/g;
 
 type P<K extends HEvent["payload"]["kind"]> = Extract<HEvent["payload"], { kind: K }>;
 
@@ -50,7 +55,21 @@ interface Step {
 }
 interface Bar { lane: LaneId; label: string; start: number; end: number; open: boolean; err: boolean; step?: Step }
 
-export function SessionView({ session }: { session: Session }) {
+export function SessionView({
+  session,
+  projects,
+  onTerminal,
+  onFiles,
+  onPreview,
+  onDeleted,
+}: {
+  session: Session;
+  projects: Project[];
+  onTerminal: () => void;
+  onFiles: () => void;
+  onPreview: (url: string) => void;
+  onDeleted: () => void;
+}) {
   const [events, setEvents] = useState<HEvent[]>([]);
   const [hooks, setHooks] = useState<Hook[]>([]);
   const [draft, setDraft] = useState("");
@@ -89,7 +108,7 @@ export function SessionView({ session }: { session: Session }) {
   }, [events.length, tab]);
 
   // ----- derive steps, timeline bars, usage -----
-  const { steps, bars, t0, t1, lastUsage, summary, model } = useMemo(() => {
+  const { steps, bars, t0, t1, lastUsage, summary, model, loadout } = useMemo(() => {
     const results = new Map<string, HEvent>();
     for (const e of events) if (e.payload.kind === "tool_result") results.set(e.payload.tool_use_id, e);
     const steps: Step[] = [];
@@ -98,8 +117,10 @@ export function SessionView({ session }: { session: Session }) {
     let lastUsage: P<"usage"> | null = null;
     let summary: P<"summary"> | null = null;
     let model: string | null = null;
+    let loadout: Loadout | null = null;
     for (const e of events) {
       const p = e.payload;
+      if (p.kind === "init" && p.extras) loadout = p.extras;
       if (p.kind === "user_prompt" || p.kind === "tool_result") modelStart ??= e.ts;
       if (p.kind === "init" && p.model) model = p.model;
       if (p.kind === "usage") lastUsage = p;
@@ -119,7 +140,7 @@ export function SessionView({ session }: { session: Session }) {
     if (running && modelStart != null) bars.push({ lane: "model", label: "Thinking", start: modelStart, end: now, open: true, err: false });
     const t0 = events[0]?.ts ?? now;
     const t1 = Math.max(t0 + 1000, running ? now : events[events.length - 1]?.ts ?? now);
-    return { steps, bars, t0, t1, lastUsage: lastUsage as P<"usage"> | null, summary: summary as P<"summary"> | null, model };
+    return { steps, bars, t0, t1, lastUsage: lastUsage as P<"usage"> | null, summary: summary as P<"summary"> | null, model, loadout: loadout as Loadout | null };
   }, [events, running, now]);
 
   // Replay: a playhead sweeps the run at 0.5x / 1x / 2x (compressed so any run replays in ~10 s at 1x).
@@ -222,6 +243,69 @@ export function SessionView({ session }: { session: Session }) {
     );
   }, [lastUsage]);
 
+  // What's filling the context: the first request's size is the fixed part (system
+  // prompt, tools, CLAUDE.md, skills); the rest is estimated from text sizes (~4 chars a token).
+  const breakdown = useMemo(() => {
+    const firstUsage = events.find((e) => e.payload.kind === "usage")?.payload as P<"usage"> | undefined;
+    const base = firstUsage ? firstUsage.input + firstUsage.cache_read + firstUsage.cache_write : 0;
+    const firstPrompt = events.find((e) => e.payload.kind === "user_prompt")?.payload as P<"user_prompt"> | undefined;
+    const sys = Math.max(0, base - Math.round((firstPrompt?.text.length ?? 0) / 4));
+    const names = new Map<string, string>();
+    for (const e of events) if (e.payload.kind === "tool_use") names.set(e.payload.id, e.payload.name);
+    const cat = { files: 0, shell: 0, search: 0, mcp: 0, chat: 0 };
+    for (const e of events) {
+      const p = e.payload;
+      if (p.kind === "tool_result") {
+        const n = names.get(p.tool_use_id) ?? "";
+        const t = Math.round(p.content.length / 4);
+        if (n.startsWith("mcp__")) cat.mcp += t;
+        else if (["Read", "NotebookRead"].includes(n)) cat.files += t;
+        else if (["Bash", "BashOutput"].includes(n)) cat.shell += t;
+        else if (["Grep", "Glob", "LS", "WebFetch", "WebSearch"].includes(n)) cat.search += t;
+        else cat.chat += t;
+      } else if (p.kind === "text" || p.kind === "user_prompt" || p.kind === "thinking") cat.chat += Math.round(p.text.length / 4);
+      else if (p.kind === "tool_use") cat.chat += Math.round(JSON.stringify(p.input ?? "").length / 4);
+    }
+    const used = ctxUsed || 1;
+    const dyn = cat.files + cat.shell + cat.search + cat.mcp + cat.chat;
+    const room = Math.max(0, used - sys);
+    const k = dyn > room && dyn > 0 ? room / dyn : 1;
+    const rows = [
+      { label: "System, tools, CLAUDE.md, skills", v: Math.min(sys, used), c: "var(--slate)" },
+      { label: "Files read", v: cat.files * k, c: "var(--blue)" },
+      { label: "Shell output", v: cat.shell * k, c: "var(--amber)" },
+      { label: "Search and web", v: cat.search * k, c: "var(--teal)" },
+      { label: "MCP tools", v: cat.mcp * k, c: "var(--violet)" },
+      { label: "Messages and tool calls", v: cat.chat * k, c: "#8e8e93" },
+    ];
+    const known = rows.reduce((a, r) => a + r.v, 0);
+    if (used - known > used * 0.04) rows.push({ label: "Other", v: used - known, c: "var(--line-2)" });
+    return rows.filter((r) => r.v > 0);
+  }, [events, ctxUsed]);
+
+  const brainCalls = useMemo(
+    () =>
+      events
+        .filter((e) => e.payload.kind === "tool_use" && /Second_Brain|brain/i.test((e.payload as P<"tool_use">).name) && (e.payload as P<"tool_use">).name.startsWith("mcp__"))
+        .map((e) => {
+          const p = e.payload as P<"tool_use">;
+          const i = p.input ?? {};
+          return { id: p.id, tool: p.name.split("__").pop() ?? p.name, arg: String(i.id ?? i.query ?? i.project ?? i.about ?? i.title ?? "") };
+        }),
+    [events],
+  );
+
+  const urls = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of events) {
+      const p: any = e.payload;
+      const text = p.kind === "tool_result" ? p.content : p.kind === "text" ? p.text : "";
+      for (const m of String(text).matchAll(URL_RE)) set.add(m[0].replace(/[.,;:]+$/, "").replace("0.0.0.0", "localhost"));
+    }
+    return [...set];
+  }, [events]);
+  const project = projects.find((p) => p.id === session.project_id) ?? null;
+
   const tokAll = session.input_tokens + session.cache_read_tokens + session.cache_write_tokens + session.output_tokens || 1;
 
   return (
@@ -249,6 +333,42 @@ export function SessionView({ session }: { session: Session }) {
           </div>
         </div>
         <div className="right">
+          <Popover
+            place="down"
+            align="right"
+            width={240}
+            trigger={(o, t) => (
+              <button className={`chip ${o ? "on" : ""}`} onClick={t} title="Project">
+                <span className="proj-dot" style={{ background: project?.color || "var(--line-2)" }} />
+                <span>{project?.name ?? "No project"}</span>
+              </button>
+            )}
+          >
+            {(close) => (
+              <div className="menu">
+                <div className="menu-label">Move to project</div>
+                {[null, ...projects].map((p) => (
+                  <button
+                    key={p?.id ?? "none"}
+                    className={`menu-item ${session.project_id === (p?.id ?? null) ? "on" : ""}`}
+                    onClick={async () => { await api.setSessionProject(session.id, p?.id ?? null); close(); }}
+                  >
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <span className="proj-dot" style={{ background: p?.color || (p ? "var(--accent)" : "var(--line-2)") }} />
+                      {p?.name ?? "No project"}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
+          <button className="icon-btn" title="Terminal in this folder" onClick={onTerminal}><Icon name="term" size={14} /></button>
+          <button className="icon-btn" title="Browse this folder" onClick={onFiles}><Icon name="folder" size={14} /></button>
+          {urls.length > 0 && (
+            <button className="chip" title="Open the preview" onClick={() => onPreview(urls[urls.length - 1])}>
+              <Icon name="globe" size={13} /> <span>{urls[urls.length - 1].replace(/^https?:\/\//, "")}</span>
+            </button>
+          )}
           <button className="btn" disabled={running || session.engine !== "claude"} onClick={logToBrain}>
             <Icon name="brain" /> Log to brain
           </button>
@@ -261,7 +381,7 @@ export function SessionView({ session }: { session: Session }) {
               onClick={async () => {
                 if (confirm("Delete this run from VZN? Claude's own transcript stays.")) {
                   await api.remove(session.id);
-                  location.reload();
+                  onDeleted();
                 }
               }}
             >
@@ -431,7 +551,7 @@ export function SessionView({ session }: { session: Session }) {
                       return null;
                   }
                 })}
-                {running && <div className="msg-tool"><span className="dot running" /> working…</div>}
+                {running && <div className="msg-tool"><span className="dot running" /> <Shimmer>{summary?.text ? "Working" : "Thinking"}…</Shimmer></div>}
               </div>
             )}
 
@@ -448,23 +568,19 @@ export function SessionView({ session }: { session: Session }) {
               Blocked by permission mode: {[...new Set(lastResult.denials)].join(", ")}. Start a run with "Accept edits" or "Bypass all" if it needs these.
             </div>
           )}
-          {session.engine === "claude" && !running && (
-            <div style={{ display: "flex", gap: 6, padding: "10px 12px 0", borderTop: "1px solid var(--line)", marginTop: 10 }}>
-              <ModelPicker engine={session.engine} value={fuModel} onChange={setFuModel} compact />
-              <EffortPicker engine={session.engine} value={fuEffort} onChange={setFuEffort} />
-            </div>
-          )}
-          <div className="composer" style={session.engine === "claude" && !running ? undefined : { borderTop: "1px solid var(--line)" }}>
-            <textarea
-              placeholder={running ? "Running… stop it or wait to follow up" : "Follow up in this session  ⌘↵"}
+          <div style={{ padding: "10px 12px 12px", borderTop: "1px solid var(--line)" }}>
+            <Composer
               value={draft}
+              onChange={setDraft}
+              onSubmit={send}
               disabled={running}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}
+              placeholder={running ? "Running… stop it or wait to follow up" : session.engine === "claude" ? "Follow up in this session  ⌘↵" : "Codex runs can't be continued yet"}
+              right={
+                session.engine === "claude" ? (
+                  <ModelEffortPicker engine={session.engine} model={fuModel} effort={fuEffort} onModel={setFuModel} onEffort={setFuEffort} />
+                ) : null
+              }
             />
-            <button className="btn primary" disabled={running || !draft.trim()} onClick={send}>
-              <Icon name="send" size={14} /> Send
-            </button>
           </div>
           {err && <div className="err" style={{ padding: "0 16px 12px" }}>{err}</div>}
         </div>
@@ -479,14 +595,22 @@ export function SessionView({ session }: { session: Session }) {
               </div>
               <div className="card-b" style={{ paddingTop: 10 }}>
                 <div className="meter" style={{ marginTop: 0 }}>
-                  <i style={{ width: `${(doneCount / todos.length) * 100}%`, background: "var(--green)" }} />
+                  <motion.i animate={{ width: `${(doneCount / todos.length) * 100}%` }} transition={spring} style={{ background: "var(--green)" }} />
                 </div>
                 <div className="todos">
                   {todos.map((t) => (
-                    <div key={t.id} className={`todo ${t.status}`}>
-                      <span className="box">{t.status === "completed" ? <Icon name="check" size={11} /> : null}</span>
-                      <span>{t.status === "in_progress" && t.active ? t.active : t.text}</span>
-                    </div>
+                    <motion.div key={t.id} layout className={`todo ${t.status}`} transition={spring}>
+                      <span className="box">
+                        <AnimatePresence>
+                          {t.status === "completed" && (
+                            <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 600, damping: 20 }} style={{ display: "flex" }}>
+                              <Icon name="check" size={11} />
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </span>
+                      <span>{t.status === "in_progress" && t.active ? <Shimmer>{t.active}</Shimmer> : t.text}</span>
+                    </motion.div>
                   ))}
                 </div>
               </div>
@@ -495,15 +619,15 @@ export function SessionView({ session }: { session: Session }) {
           <div className="card">
             <div className="card-h">
               <span style={{ color: "var(--orange)", display: "flex" }}><Icon name="spark" size={17} /></span>
-              <h3>{model ?? session.model ?? session.engine}</h3>
+              <h3>{modelLabel(session.engine, (model ?? session.model ?? "").replace(/\[.*\]$/, "")) === "Default" ? session.engine : modelLabel(session.engine, (model ?? session.model ?? "").replace(/\[.*\]$/, ""))}</h3>
               <div className="right sub" style={{ fontSize: 12.5 }}>{running ? "Running" : "Final answer"}</div>
             </div>
             <div className="card-b">
               <div className="model-stats">
                 <div><div className="l">Duration</div><div className="v">{session.duration_ms ? fmt.dur(session.duration_ms) : "—"}</div></div>
                 <div><div className="l">Turns</div><div className="v">{session.turns}</div></div>
-                <div><div className="l">Output</div><div className="v">{fmt.tok(session.output_tokens)}</div></div>
-                <div><div className="l">Cost</div><div className="v">{fmt.usd(session.cost_usd)}</div></div>
+                <div><div className="l">Output</div><div className="v"><Num value={session.output_tokens} format={fmt.tok} /></div></div>
+                <div><div className="l">Cost</div><div className="v"><Num value={session.cost_usd} format={fmt.usd} /></div></div>
               </div>
               <div className="meter" style={{ height: 6, marginTop: 18 }}>
                 <i style={{ width: `${(session.input_tokens + session.cache_write_tokens) / tokAll * 100}%`, background: "var(--blue)" }} />
@@ -529,10 +653,63 @@ export function SessionView({ session }: { session: Session }) {
                 <div><i style={{ background: "var(--violet)" }} />Cached<b>{fmt.tok(lastUsage?.cache_read ?? 0)}</b></div>
                 <div><i style={{ background: "var(--blue)" }} />New<b>{fmt.tok((lastUsage?.input ?? 0) + (lastUsage?.cache_write ?? 0))}</b></div>
                 <div><i style={{ background: "#8e8e93" }} />Output<b>{fmt.tok(lastUsage?.output ?? 0)}</b></div>
-                <div><i style={{ background: "#1f1f21", boxShadow: "inset 0 0 0 1px var(--line-2)" }} />Free<b>{fmt.tok(Math.max(0, CTX - ctxUsed))}</b></div>
+                <div><i style={{ background: "var(--line)", boxShadow: "inset 0 0 0 1px var(--line-2)" }} />Free<b>{fmt.tok(Math.max(0, CTX - ctxUsed))}</b></div>
               </div>
             </div>
+            {breakdown.length > 0 && (
+              <div className="card-b" style={{ paddingTop: 0 }}>
+                <div className="menu-label" style={{ padding: "0 0 8px" }}>What's using it (estimated)</div>
+                <div className="cbar">
+                  {breakdown.map((r) => <i key={r.label} style={{ width: `${(r.v / (ctxUsed || 1)) * 100}%`, background: r.c }} title={r.label} />)}
+                </div>
+                <div className="clist">
+                  {breakdown.map((r) => (
+                    <div key={r.label}><i style={{ background: r.c }} />{r.label}<b>{fmt.tok(Math.round(r.v))}</b></div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
+
+          {loadout && (loadout.mcp_servers?.length || loadout.plugins?.length || loadout.skills?.length) ? (
+            <div className="card">
+              <div className="card-h"><h3>Loaded for this run</h3></div>
+              <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {!!loadout.mcp_servers?.length && (
+                  <div>
+                    <div className="menu-label" style={{ padding: "0 0 6px" }}>MCP servers</div>
+                    <div className="loadout">
+                      {loadout.mcp_servers.map((m) => (
+                        <span key={m.name} className={`pill ${m.status === "connected" ? "green" : m.status === "failed" ? "red" : ""}`} title={m.status}>
+                          <span className="d" />{m.name.replace(/^plugin:[^:]+:/, "").replace(/^claude_ai_/, "")}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!!loadout.plugins?.length && (
+                  <div>
+                    <div className="menu-label" style={{ padding: "0 0 6px" }}>Plugins</div>
+                    <div className="loadout">{loadout.plugins.map((p) => <span key={p.name} className="pill">{p.name}</span>)}</div>
+                  </div>
+                )}
+                <div className="sub" style={{ fontSize: 12.5 }}>
+                  {loadout.skills?.length ?? 0} skills · {loadout.agents?.length ?? 0} agents{loadout.version ? ` · Claude Code ${loadout.version}` : ""}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {brainCalls.length > 0 && (
+            <div className="card">
+              <div className="card-h"><span style={{ color: "var(--violet)", display: "flex" }}><Icon name="brain" size={16} /></span><h3>Brain receipt</h3><div className="right sub">{brainCalls.length} lookups</div></div>
+              <div className="card-b receipt">
+                {brainCalls.map((b) => (
+                  <div key={b.id}><span className="k">{b.tool}</span><span className="sub">{b.arg || "—"}</span></div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="card-h"><h3>Files touched</h3></div>

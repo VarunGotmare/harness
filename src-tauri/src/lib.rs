@@ -2,7 +2,9 @@ mod brain;
 mod collector;
 mod db;
 mod engine;
+mod extra;
 mod paths;
+mod pty;
 mod runner;
 
 use db::Db;
@@ -16,6 +18,7 @@ use tauri::{Manager, State};
 pub struct AppState {
     db: Db,
     runner: Arc<Runner>,
+    ptys: pty::Ptys,
 }
 
 type Res<T> = Result<T, String>;
@@ -34,6 +37,7 @@ pub struct StartArgs {
     use_taste: Option<bool>,
     effort: Option<String>,
     use_tasks: Option<bool>,
+    project_id: Option<String>,
 }
 
 fn brain_tools(db: &Db) -> Vec<String> {
@@ -46,17 +50,135 @@ fn brain_tools(db: &Db) -> Vec<String> {
 #[tauri::command]
 fn start_session(state: State<AppState>, args: StartArgs) -> Res<String> {
     let taste = args.use_taste.unwrap_or(false) && args.engine == "claude";
+    let project = args.project_id.as_deref().and_then(|p| extra::get_project(&state.db, p));
+    let mut sys = vec![];
+    if taste {
+        sys.push(brain::TASTE_PROMPT.to_string());
+    }
+    if let Some(p) = &project {
+        let block = extra::project_prompt(&state.db, p);
+        if !block.trim().is_empty() {
+            sys.push(block);
+        }
+    }
     let req = RunRequest {
         cwd: args.cwd,
         model: args.model,
         permission_mode: args.permission_mode,
         resume: None,
-        append_system_prompt: taste.then(|| brain::TASTE_PROMPT.to_string()),
+        append_system_prompt: (!sys.is_empty()).then(|| sys.join("\n\n")),
         allowed_tools: if taste { brain_tools(&state.db) } else { vec![] },
         effort: args.effort,
         tasks: args.use_tasks.unwrap_or(true),
+        plugin_dirs: vec![],
+        mcp_config: None,
     };
-    state.runner.start(&args.engine, &args.prompt, None, req).map_err(e)
+    let id = state.runner.start(&args.engine, &args.prompt, None, req).map_err(e)?;
+    if let Some(p) = project {
+        let _ = state.db.lock().unwrap().execute("UPDATE sessions SET project_id = ?1 WHERE id = ?2", [&p.id, &id]);
+    }
+    Ok(id)
+}
+
+#[tauri::command]
+fn set_session_project(state: State<AppState>, session_id: String, project_id: Option<String>) -> Res<()> {
+    state.db.lock().unwrap().execute("UPDATE sessions SET project_id = ?1 WHERE id = ?2", rusqlite::params![project_id, session_id]).map_err(e)?;
+    Ok(())
+}
+
+// ----- projects
+#[tauri::command]
+fn list_projects(state: State<AppState>) -> Res<Vec<extra::Project>> {
+    extra::list_projects(&state.db).map_err(e)
+}
+#[tauri::command]
+fn save_project(state: State<AppState>, project: extra::Project) -> Res<extra::Project> {
+    extra::save_project(&state.db, project).map_err(e)
+}
+#[tauri::command]
+fn delete_project(state: State<AppState>, id: String) -> Res<()> {
+    extra::delete_project(&state.db, &id).map_err(e)
+}
+
+// ----- files
+#[tauri::command]
+fn list_dir(path: String) -> Res<Vec<Value>> {
+    extra::list_dir(&path).map_err(e)
+}
+#[tauri::command]
+fn read_file(path: String) -> Res<Value> {
+    extra::read_file(&path).map_err(e)
+}
+
+// ----- terminals
+#[tauri::command]
+fn pty_open(app: tauri::AppHandle, state: State<AppState>, cwd: String, cols: u16, rows: u16) -> Res<String> {
+    state.ptys.open(app, &cwd, cols, rows).map_err(e)
+}
+#[tauri::command]
+fn pty_write(state: State<AppState>, id: String, data: String) -> Res<()> {
+    state.ptys.write(&id, &data).map_err(e)
+}
+#[tauri::command]
+fn pty_resize(state: State<AppState>, id: String, cols: u16, rows: u16) -> Res<()> {
+    state.ptys.resize(&id, cols, rows).map_err(e)
+}
+#[tauri::command]
+fn pty_close(state: State<AppState>, id: String) {
+    state.ptys.close(&id)
+}
+
+// ----- integrations (blocking CLI calls run off the main thread)
+#[tauri::command]
+async fn plugin_list(state: State<'_, AppState>) -> Res<Value> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || extra::plugin_list(&db)).await.map_err(e)?.map_err(e)
+}
+#[tauri::command]
+async fn plugin_toggle(state: State<'_, AppState>, id: String, enable: bool) -> Res<String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || extra::plugin_toggle(&db, &id, enable)).await.map_err(e)?.map_err(e)
+}
+#[tauri::command]
+async fn mcp_health(state: State<'_, AppState>, cwd: Option<String>) -> Res<Vec<Value>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || extra::mcp_health(&db, cwd)).await.map_err(e)?.map_err(e)
+}
+#[tauri::command]
+fn last_loadout(state: State<AppState>) -> Res<Value> {
+    extra::last_loadout(&state.db).map_err(e)
+}
+
+// ----- ledger, brain map, dictation, generic UI settings
+#[tauri::command]
+fn ledger(state: State<AppState>) -> Res<Vec<Value>> {
+    extra::ledger(&state.db, 400).map_err(e)
+}
+#[tauri::command]
+fn brain_graph(state: State<AppState>) -> Res<Value> {
+    extra::brain_graph(&state.db).map_err(e)
+}
+#[tauri::command]
+fn brain_usage(state: State<AppState>) -> Res<Vec<Value>> {
+    extra::brain_usage(&state.db).map_err(e)
+}
+#[tauri::command]
+fn start_dictation(app: tauri::AppHandle) -> Res<()> {
+    extra::start_dictation(&app).map_err(e)
+}
+const UI_KEYS: &[&str] = &["theme", "plugin_dirs", "mcp_extra", "ledger_dismissed", "composer_prefs", "browser_url"];
+#[tauri::command]
+fn ui_get(state: State<AppState>, key: String) -> Res<Option<String>> {
+    if !UI_KEYS.contains(&key.as_str()) { return Err(format!("unknown key {key}")); }
+    Ok(db::get_setting(&state.db.lock().unwrap(), &key))
+}
+#[tauri::command]
+fn ui_set(state: State<AppState>, key: String, value: String) -> Res<()> {
+    if !UI_KEYS.contains(&key.as_str()) { return Err(format!("unknown key {key}")); }
+    if key == "mcp_extra" && !value.trim().is_empty() {
+        serde_json::from_str::<Value>(&value).map_err(|err| format!("That isn't valid JSON: {err}"))?;
+    }
+    db::set_setting(&state.db.lock().unwrap(), &key, &value).map_err(e)
 }
 
 #[tauri::command]
@@ -71,6 +193,7 @@ fn stop_session(state: State<AppState>, session_id: String) -> Res<()> {
 
 #[tauri::command]
 fn delete_session(state: State<AppState>, session_id: String) -> Res<()> {
+    let _ = state.runner.stop(&session_id);
     let c = state.db.lock().unwrap();
     for t in ["events", "hook_events", "file_touches"] {
         c.execute(&format!("DELETE FROM {t} WHERE session_id = ?1"), [&session_id]).map_err(e)?;
@@ -247,6 +370,8 @@ fn brain_action(state: State<AppState>, action: String, text: String, session_id
         allowed_tools: tools,
         effort: None,
         tasks: false,
+        plugin_dirs: vec![],
+        mcp_config: None,
     };
     state.runner.start("claude", &prompt, Some(title), req).map_err(e)
 }
@@ -256,6 +381,7 @@ pub fn run() {
     paths::adopt_login_shell_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -271,10 +397,10 @@ pub fn run() {
             // E2E smoke test hook (debug builds only): HARNESS_E2E_PROMPT + HARNESS_E2E_CWD
             #[cfg(debug_assertions)]
             if let (Ok(p), Ok(cwd)) = (std::env::var("HARNESS_E2E_PROMPT"), std::env::var("HARNESS_E2E_CWD")) {
-                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true };
+                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true, plugin_dirs: vec![], mcp_config: None };
                 let _ = runner.start("claude", &p, None, req);
             }
-            app.manage(AppState { db, runner });
+            app.manage(AppState { db, runner, ptys: pty::Ptys::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -296,7 +422,27 @@ pub fn run() {
             brain_reindex,
             brain_search,
             brain_note,
-            brain_action
+            brain_action,
+            set_session_project,
+            list_projects,
+            save_project,
+            delete_project,
+            list_dir,
+            read_file,
+            pty_open,
+            pty_write,
+            pty_resize,
+            pty_close,
+            plugin_list,
+            plugin_toggle,
+            mcp_health,
+            last_loadout,
+            ledger,
+            brain_graph,
+            brain_usage,
+            start_dictation,
+            ui_get,
+            ui_set
         ])
         .build(tauri::generate_context!())
         .expect("error while building VZN")
@@ -305,6 +451,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.runner.stop_all();
+                    state.ptys.close_all();
                 }
             }
         });
