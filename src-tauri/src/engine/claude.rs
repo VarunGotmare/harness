@@ -9,6 +9,8 @@ use std::process::Command;
 
 pub struct Claude;
 
+const TOOLS_WITH_TASKS: &str = "Task,Agent,Bash,BashOutput,KillShell,Edit,MultiEdit,Read,Write,NotebookEdit,Glob,Grep,LS,WebFetch,WebSearch,Skill,ToolSearch,TaskStop,Monitor,EnterWorktree,ExitWorktree,TaskCreate,TaskUpdate,TaskList,TaskGet,TodoWrite";
+
 impl Engine for Claude {
     fn id(&self) -> &'static str {
         "claude"
@@ -35,8 +37,18 @@ impl Engine for Claude {
         if let Some(r) = req.resume.as_deref() {
             c.arg("--resume").arg(r);
         }
-        if let Some(s) = req.append_system_prompt.as_deref().filter(|s| !s.is_empty()) {
-            c.arg("--append-system-prompt").arg(s);
+        if let Some(e) = req.effort.as_deref().filter(|s| !s.is_empty()) {
+            c.arg("--effort").arg(e);
+        }
+        let mut sys = req.append_system_prompt.clone().unwrap_or_default();
+        if req.tasks {
+            // `--tools default,X` would replace the default set with X only, so name the
+            // usual built-ins explicitly (unknown names are ignored by the CLI).
+            c.arg("--tools").arg(TOOLS_WITH_TASKS);
+            sys.push_str("\n\nFor any task with more than two steps, first lay out the steps with TaskCreate, then keep them current with TaskUpdate (in_progress when you start a step, completed when it's done). The user watches this list live.");
+        }
+        if !sys.trim().is_empty() {
+            c.arg("--append-system-prompt").arg(sys.trim());
         }
         if !req.allowed_tools.is_empty() {
             c.arg("--allowedTools").arg(req.allowed_tools.join(","));
@@ -133,6 +145,11 @@ impl Engine for Claude {
                     output: int_of(&u, "output_tokens"),
                     cache_read: int_of(&u, "cache_read_input_tokens"),
                     cache_write: int_of(&u, "cache_creation_input_tokens"),
+                    denials: v
+                        .get("permission_denials")
+                        .and_then(|d| d.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.get("tool_name").and_then(|n| n.as_str()).map(String::from)).collect())
+                        .unwrap_or_default(),
                 });
             }
             "rate_limit_event" => {

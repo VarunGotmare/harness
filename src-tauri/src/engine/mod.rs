@@ -31,6 +31,8 @@ pub enum NormEvent {
         output: i64,
         cache_read: i64,
         cache_write: i64,
+        /// Tools the CLI refused because of the permission mode.
+        denials: Vec<String>,
     },
     /// Plan usage windows from Claude Code's rate_limit_event.
     RateLimit { five_hour: Option<f64>, five_hour_resets: Option<i64>, seven_day: Option<f64>, seven_day_resets: Option<i64>, status: Option<String> },
@@ -72,6 +74,10 @@ pub struct RunRequest {
     pub append_system_prompt: Option<String>,
     /// Extra tools to pre-approve, e.g. `mcp__claude_ai_Second_Brain`.
     pub allowed_tools: Vec<String>,
+    /// Reasoning effort (claude: low|medium|high|xhigh|max; codex: model_reasoning_effort).
+    pub effort: Option<String>,
+    /// Turn on the agent's task-list tools so the UI can show live to-dos.
+    pub tasks: bool,
 }
 
 /// Things the harness provides to every run.

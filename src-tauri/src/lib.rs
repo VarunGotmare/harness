@@ -32,6 +32,8 @@ pub struct StartArgs {
     model: Option<String>,
     permission_mode: Option<String>,
     use_taste: Option<bool>,
+    effort: Option<String>,
+    use_tasks: Option<bool>,
 }
 
 fn brain_tools(db: &Db) -> Vec<String> {
@@ -51,13 +53,15 @@ fn start_session(state: State<AppState>, args: StartArgs) -> Res<String> {
         resume: None,
         append_system_prompt: taste.then(|| brain::TASTE_PROMPT.to_string()),
         allowed_tools: if taste { brain_tools(&state.db) } else { vec![] },
+        effort: args.effort,
+        tasks: args.use_tasks.unwrap_or(true),
     };
     state.runner.start(&args.engine, &args.prompt, None, req).map_err(e)
 }
 
 #[tauri::command]
-fn follow_up(state: State<AppState>, session_id: String, prompt: String) -> Res<()> {
-    state.runner.follow_up(&session_id, &prompt, vec![]).map_err(e)
+fn follow_up(state: State<AppState>, session_id: String, prompt: String, model: Option<String>, effort: Option<String>) -> Res<()> {
+    state.runner.follow_up(&session_id, &prompt, vec![], model, effort).map_err(e)
 }
 
 #[tauri::command]
@@ -217,7 +221,7 @@ fn brain_action(state: State<AppState>, action: String, text: String, session_id
     let tools = brain_tools(&state.db);
     if action == "log" {
         let sid = session_id.ok_or("pick a session to log")?;
-        state.runner.follow_up(&sid, brain::LOG_PROMPT, tools).map_err(e)?;
+        state.runner.follow_up(&sid, brain::LOG_PROMPT, tools, None, None).map_err(e)?;
         return Ok(sid);
     }
     let (prompt, title) = match action.as_str() {
@@ -241,6 +245,8 @@ fn brain_action(state: State<AppState>, action: String, text: String, session_id
         resume: None,
         append_system_prompt: None,
         allowed_tools: tools,
+        effort: None,
+        tasks: false,
     };
     state.runner.start("claude", &prompt, Some(title), req).map_err(e)
 }
@@ -265,7 +271,7 @@ pub fn run() {
             // E2E smoke test hook (debug builds only): HARNESS_E2E_PROMPT + HARNESS_E2E_CWD
             #[cfg(debug_assertions)]
             if let (Ok(p), Ok(cwd)) = (std::env::var("HARNESS_E2E_PROMPT"), std::env::var("HARNESS_E2E_CWD")) {
-                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![] };
+                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true };
                 let _ = runner.start("claude", &p, None, req);
             }
             app.manage(AppState { db, runner });
@@ -292,6 +298,14 @@ pub fn run() {
             brain_note,
             brain_action
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VZN");
+        .build(tauri::generate_context!())
+        .expect("error while building VZN")
+        .run(|app, event| {
+            // Don't leave agents running in the background after you quit.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.runner.stop_all();
+                }
+            }
+        });
 }

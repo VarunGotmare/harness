@@ -72,7 +72,7 @@ impl Runner {
         Ok(id)
     }
 
-    pub fn follow_up(self: &Arc<Self>, session_id: &str, prompt: &str, allowed_tools: Vec<String>) -> anyhow::Result<()> {
+    pub fn follow_up(self: &Arc<Self>, session_id: &str, prompt: &str, allowed_tools: Vec<String>, model: Option<String>, effort: Option<String>) -> anyhow::Result<()> {
         if self.children.lock().unwrap().contains_key(session_id) {
             anyhow::bail!("this session is still running");
         }
@@ -86,14 +86,22 @@ impl Runner {
             .engine_session_id
             .clone()
             .ok_or_else(|| anyhow::anyhow!("session never started, nothing to continue"))?;
+        let model = model.filter(|m| !m.is_empty()).or(row.model);
+        {
+            let c = self.db.lock().unwrap();
+            let _ = c.execute("UPDATE sessions SET model = ?1 WHERE id = ?2", rusqlite::params![model, session_id]);
+        }
         self.set_status(session_id, "running");
+        let tasks = db::get_setting(&self.db.lock().unwrap(), "tasks_off").as_deref() != Some("1");
         let req = RunRequest {
             cwd: row.cwd,
-            model: row.model,
+            model,
             permission_mode: row.permission_mode,
             resume: Some(resume),
             append_system_prompt: None,
             allowed_tools,
+            effort: effort.filter(|e| !e.is_empty()),
+            tasks,
         };
         self.spawn_run(session_id, eng, prompt, req)
     }
@@ -107,6 +115,16 @@ impl Runner {
             let _ = c.lock().unwrap().kill();
         }
         Ok(())
+    }
+
+    /// Kill every running agent (used when the app quits).
+    pub fn stop_all(&self) {
+        let all: Vec<_> = self.children.lock().unwrap().values().cloned().collect();
+        for c in all {
+            let pid = c.lock().unwrap().id();
+            kill_tree(pid);
+            let _ = c.lock().unwrap().kill();
+        }
     }
 
     pub fn running_count(&self) -> usize {

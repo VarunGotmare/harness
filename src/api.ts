@@ -42,6 +42,7 @@ export type Payload =
       output: number;
       cache_read: number;
       cache_write: number;
+      denials?: string[];
     }
   | { kind: "usage"; message_id: string; input: number; output: number; cache_read: number; cache_write: number }
   | { kind: "summary"; text: string; category?: string; needs_action?: string }
@@ -127,8 +128,11 @@ export const api = {
     model?: string;
     permissionMode?: string;
     useTaste?: boolean;
+    effort?: string;
+    useTasks?: boolean;
   }) => invoke<string>("start_session", { args }),
-  followUp: (sessionId: string, prompt: string) => invoke<void>("follow_up", { sessionId, prompt }),
+  followUp: (sessionId: string, prompt: string, model?: string, effort?: string) =>
+    invoke<void>("follow_up", { sessionId, prompt, model: model || null, effort: effort || null }),
   stop: (sessionId: string) => invoke<void>("stop_session", { sessionId }),
   remove: (sessionId: string) => invoke<void>("delete_session", { sessionId }),
   sessions: () => invoke<Session[]>("list_sessions"),

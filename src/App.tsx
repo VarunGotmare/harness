@@ -84,7 +84,7 @@ export default function App() {
         <div className="brand">
           <div className="logo"><i /></div>
           <b>VZN</b>
-          <span className="v">v0.2</span>
+          <span className="v">v0.3</span>
         </div>
         <label className="search">
           <Icon name="search" />

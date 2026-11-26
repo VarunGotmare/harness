@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import { api, on, fmt, type HEvent, type Session, type Hook } from "../api";
 import { Observatory } from "./Observatory";
 import { Icon } from "./Icon";
+import { ModelPicker, EffortPicker } from "./ModelPicker";
 
 type P<K extends HEvent["payload"]["kind"]> = Extract<HEvent["payload"], { kind: K }>;
 
@@ -157,7 +158,7 @@ export function SessionView({ session }: { session: Session }) {
     if (!draft.trim()) return;
     setErr("");
     try {
-      await api.followUp(session.id, draft);
+      await api.followUp(session.id, draft, fuModel !== (session.model ?? "") ? fuModel : undefined, fuEffort || undefined);
       setDraft("");
       setTab("messages");
     } catch (e) {
@@ -173,6 +174,40 @@ export function SessionView({ session }: { session: Session }) {
       setErr(String(e));
     }
   };
+
+  // Live to-dos: Claude's TaskCreate/TaskUpdate (or TodoWrite), Codex's plan (mapped to TodoWrite).
+  const todos = useMemo(() => {
+    type T = { id: string; text: string; active?: string; status: string };
+    let list: T[] = [];
+    let n = 0;
+    const results = new Map<string, string>();
+    for (const e of events) if (e.payload.kind === "tool_result") results.set(e.payload.tool_use_id, e.payload.content);
+    for (const e of events) {
+      const p = e.payload;
+      if (p.kind !== "tool_use") continue;
+      const i = p.input ?? {};
+      if (p.name === "TodoWrite" && Array.isArray(i.todos)) {
+        list = i.todos.map((t: any, k: number) => ({ id: String(k + 1), text: t.content ?? t.text ?? "", active: t.activeForm, status: t.status ?? "pending" }));
+      } else if (p.name === "TaskCreate") {
+        n++;
+        const m = /#?(\d+)/.exec(results.get(p.id) ?? "");
+        list.push({ id: m ? m[1] : String(n), text: i.subject ?? i.description ?? "Task", active: i.activeForm, status: "pending" });
+      } else if (p.name === "TaskUpdate" && i.taskId != null) {
+        const t = list.find((x) => x.id === String(i.taskId));
+        if (t) {
+          if (i.status) t.status = i.status;
+          if (i.subject) t.text = i.subject;
+          if (i.activeForm) t.active = i.activeForm;
+        }
+        if (i.status === "deleted") list = list.filter((x) => x.id !== String(i.taskId));
+      }
+    }
+    return list;
+  }, [events]);
+  const doneCount = todos.filter((t) => t.status === "completed").length;
+  const [fuModel, setFuModel] = useState(session.model ?? "");
+  const [fuEffort, setFuEffort] = useState("");
+  const lastResult = [...events].reverse().find((e) => e.payload.kind === "result")?.payload as P<"result"> | undefined;
 
   const [pillCls, pillLabel] = STATUS[session.status] ?? ["", session.status];
   const ctxUsed = lastUsage ? lastUsage.input + lastUsage.cache_read + lastUsage.cache_write : 0;
@@ -408,7 +443,18 @@ export function SessionView({ session }: { session: Session }) {
               </div>
             )}
           </div>
-          <div className="composer" style={{ borderTop: "1px solid var(--line)" }}>
+          {lastResult?.denials && lastResult.denials.length > 0 && (
+            <div style={{ margin: "0 12px", padding: "10px 12px", borderRadius: 10, background: "var(--amber-bg)", color: "var(--amber)", fontSize: 12.5 }}>
+              Blocked by permission mode: {[...new Set(lastResult.denials)].join(", ")}. Start a run with "Accept edits" or "Bypass all" if it needs these.
+            </div>
+          )}
+          {session.engine === "claude" && !running && (
+            <div style={{ display: "flex", gap: 6, padding: "10px 12px 0", borderTop: "1px solid var(--line)", marginTop: 10 }}>
+              <ModelPicker engine={session.engine} value={fuModel} onChange={setFuModel} compact />
+              <EffortPicker engine={session.engine} value={fuEffort} onChange={setFuEffort} />
+            </div>
+          )}
+          <div className="composer" style={session.engine === "claude" && !running ? undefined : { borderTop: "1px solid var(--line)" }}>
             <textarea
               placeholder={running ? "Running… stop it or wait to follow up" : "Follow up in this session  ⌘↵"}
               value={draft}
@@ -425,6 +471,27 @@ export function SessionView({ session }: { session: Session }) {
 
         {/* ---------- right rail ---------- */}
         <div className="stack">
+          {todos.length > 0 && (
+            <div className="card">
+              <div className="card-h">
+                <h3>To-dos</h3>
+                <div className="right sub">{doneCount} of {todos.length}</div>
+              </div>
+              <div className="card-b" style={{ paddingTop: 10 }}>
+                <div className="meter" style={{ marginTop: 0 }}>
+                  <i style={{ width: `${(doneCount / todos.length) * 100}%`, background: "var(--green)" }} />
+                </div>
+                <div className="todos">
+                  {todos.map((t) => (
+                    <div key={t.id} className={`todo ${t.status}`}>
+                      <span className="box">{t.status === "completed" ? <Icon name="check" size={11} /> : null}</span>
+                      <span>{t.status === "in_progress" && t.active ? t.active : t.text}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
           <div className="card">
             <div className="card-h">
               <span style={{ color: "var(--orange)", display: "flex" }}><Icon name="spark" size={17} /></span>

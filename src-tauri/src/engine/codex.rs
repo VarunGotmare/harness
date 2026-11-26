@@ -23,8 +23,12 @@ impl Engine for Codex {
         if let Some(m) = req.model.as_deref().filter(|s| !s.is_empty()) {
             c.arg("-m").arg(m);
         }
+        if let Some(e) = req.effort.as_deref().filter(|s| !s.is_empty()) {
+            let e = match e { "xhigh" | "max" => "high", other => other };
+            c.arg("-c").arg(format!("model_reasoning_effort=\"{e}\""));
+        }
         match req.permission_mode.as_deref() {
-            Some("acceptEdits") => {
+            Some("acceptEdits" | "auto") => {
                 c.arg("--full-auto");
             }
             Some("bypassPermissions") => {
@@ -86,6 +90,15 @@ impl Engine for Codex {
                 }
                 out
             }
+            // Codex's live plan: map it onto the same to-do shape Claude uses.
+            ("item.started" | "item.updated" | "item.completed", "todo_list") => vec![NormEvent::ToolUse {
+                id: format!("{item_id}-{}", crate::db::now_ms()),
+                name: "TodoWrite".into(),
+                input: json!({ "todos": item.get("items").and_then(|i| i.as_array()).map(|a| a.iter().map(|t| json!({
+                    "content": t.get("text"),
+                    "status": if t.get("completed").and_then(|c| c.as_bool()).unwrap_or(false) { "completed" } else { "pending" },
+                })).collect::<Vec<_>>()).unwrap_or_default() }),
+            }],
             ("item.completed", "mcp_tool_call") => vec![NormEvent::ToolUse {
                 id: item_id,
                 name: format!(
@@ -107,6 +120,7 @@ impl Engine for Codex {
                     output: int_of(&u, "output_tokens"),
                     cache_read: int_of(&u, "cached_input_tokens"),
                     cache_write: 0,
+                    denials: vec![],
                 }]
             }
             ("turn.failed", _) | ("error", _) => vec![NormEvent::Result {
@@ -123,6 +137,7 @@ impl Engine for Codex {
                 output: 0,
                 cache_read: 0,
                 cache_write: 0,
+                denials: vec![],
             }],
             _ => vec![NormEvent::Raw { value: v }],
         }
