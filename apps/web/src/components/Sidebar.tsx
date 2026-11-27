@@ -260,6 +260,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { VznSidebarNav } from "./vzn/VznSidebarNav";
+import { useScratchProject } from "../hooks/useScratchProject";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -3055,7 +3056,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     : null;
 
-  const handleNewThreadClick = (event?: ReactMouseEvent) => {
+  const { scratchEnvironmentId, startScratchThread } = useScratchProject();
+  const handleNewThreadClick = (event?: ReactMouseEvent, withoutPicker = false) => {
+    const openPicker = () => {
+      const scratchTarget = withoutPicker ? scratchEnvironmentId(primaryEnvironmentId) : null;
+      if (scratchTarget !== null) void startScratchThread(scratchTarget);
+      else openCommandPalette({ open: "new-thread-in" });
+    };
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3082,12 +3089,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         defaultProjectRef: newThreadContext.defaultProjectRef,
         handleNewThread,
       }).then((started) => {
-        if (!started) openCommandPalette({ open: "new-thread-in" });
+        if (!started) openPicker();
       });
       return;
     }
     if (isMobile) setOpenMobile(false);
-    openCommandPalette({ open: "new-thread-in" });
+    openPicker();
   };
 
   const newThreadShortcutLabel =
@@ -3100,7 +3107,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
       <VznSidebarNav
-        onNewChat={handleNewThreadClick}
+        // The New chat row opens a chat at once; its project is picked inside the chat.
+        onNewChat={(event) => handleNewThreadClick(event, true)}
         newChatShortcutLabel={newThreadShortcutLabel}
       />
       <SidebarContent
