@@ -467,8 +467,8 @@ export function AgentFace({
           ? ({ "--vzn-delay": delayFor(agent.name ?? agent.faceId) } as CSSProperties)
           : undefined
       }
-      // With an accessory the grid grows so hats and headphones stay inside the box.
-      viewBox={accessory ? "-3 -5 16 16" : "0 0 10 10"}
+      // Accessories draw outside the 10×10 box, so every face keeps its size.
+      viewBox="0 0 10 10"
       width={size}
     >
       <g className="vzn-body">
