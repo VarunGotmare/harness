@@ -36,9 +36,9 @@ const NAV: { id: View; label: string; icon: string; key?: string; group: string 
 function loadSide() {
   try {
     const v = JSON.parse(localStorage.getItem("vzn.side") ?? "{}");
-    return { open: v.open ?? true, width: Math.min(420, Math.max(200, v.width ?? 252)), fold: (v.fold ?? {}) as Record<string, boolean> };
+    return { open: v.open ?? true, width: Math.min(420, Math.max(200, v.width ?? 252)), fold: (v.fold ?? {}) as Record<string, boolean>, history: !!v.history };
   } catch {
-    return { open: true, width: 252, fold: {} as Record<string, boolean> };
+    return { open: true, width: 252, fold: {} as Record<string, boolean>, history: false };
   }
 }
 
@@ -158,9 +158,9 @@ export default function App() {
   const shown = useMemo(
     () =>
       sessions.filter(
-        (s) => (!projectId || s.project_id === projectId) && (!filter || (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase())),
+        (s) => (!projectId || s.project_id === projectId) && (filter ? (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase()) : side.history || s.kind !== "imported"),
       ),
-    [sessions, filter, projectId],
+    [sessions, filter, projectId, side.history],
   );
   // Threads sit under their main chat (unless you're searching).
   const { top, kids } = useMemo(() => {
@@ -269,12 +269,21 @@ export default function App() {
               {running} live
             </span>
           ) : null}
+          {sessions.some((x) => x.kind === "imported") && (
+            <button
+              className={`hist-toggle ${side.history ? "on" : ""}`}
+              title={side.history ? "Hide sessions brought in from Claude Code" : "Show sessions brought in from Claude Code"}
+              onClick={(e) => { e.stopPropagation(); setSide((x) => ({ ...x, history: !x.history })); }}
+            >
+              CLI {side.history ? "shown" : "hidden"}
+            </button>
+          )}
         </div>
         <div className="runs">
           <AnimatePresence initial={false}>
             {!side.fold.runs && top.map((s) => {
               const k = kids.get(s.id) ?? [];
-              const unfolded = openThreads[s.id] ?? (s.id === selected || k.some((x) => x.id === selected) || k.some((x) => x.status === "running"));
+              const unfolded = openThreads[s.id] ?? k.some((x) => x.id === selected);
               return (
                 <motion.div key={s.id} layout="position" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={spring}>
                   <RunRow s={s} on={s.id === selected && view === "session"} onClick={() => open(s.id)}
