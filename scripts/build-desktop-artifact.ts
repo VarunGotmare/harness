@@ -2737,7 +2737,7 @@ export function resolveDesktopRuntimeDependencies(
 }
 
 // The source repository is private; installed apps read releases from this public one.
-const VZN_DEFAULT_UPDATE_REPOSITORY = "YuvrajxGarg/vzn-releases";
+const VZN_DEFAULT_UPDATE_REPOSITORY = "YuvrajxGarg/vzn";
 
 export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
   updateChannel: "latest" | "nightly",

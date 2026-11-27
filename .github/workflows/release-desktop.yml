@@ -8,7 +8,7 @@ name: Release VZN desktop
 #
 # Settings (repository Settings > Secrets and variables > Actions):
 #   vars.VZN_RELEASE_REPO        owner/name of the public repository that hosts releases
-#                                (default YuvrajxGarg/vzn-releases)
+#                                (default YuvrajxGarg/vzn)
 #   secrets.VZN_RELEASE_TOKEN    token with Contents read/write on VZN_RELEASE_REPO; not
 #                                needed when releases go to this repository
 #   secrets.VZN_MAC_CERT_P12     base64 of the "VZN Local Signing" .p12 export
@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_REPO: ${{ vars.VZN_RELEASE_REPO || 'YuvrajxGarg/vzn-releases' }}
+  RELEASE_REPO: ${{ vars.VZN_RELEASE_REPO || 'YuvrajxGarg/vzn' }}
 
 jobs:
   version:
