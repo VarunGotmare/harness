@@ -1,29 +1,22 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ArrowUpIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
+import { claudeProjectNotes } from "../../state/claudeAgents";
+import { useEnvironmentQuery } from "../../state/query";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
+import { COORDINATOR_TAG, isCoordinatorThread } from "./agents";
 import { ProjectContext, ProjectThreadList } from "./ProjectPanels";
+import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { openProjectChat, useAgentWorkspace } from "./useAgentWorkspace";
 import { SectionTitle, VznPage } from "./VznParts";
-
-const COORDINATOR_TAG = "vzn:coordinator";
-
-/** Delegated threads inherit their lead's tags, so only a top-level thread is the coordinator. */
-function isCoordinatorThread(thread: EnvironmentThreadShell) {
-  return (
-    thread.lineage.parentThreadId === null && (thread.source.tags ?? []).includes(COORDINATOR_TAG)
-  );
-}
 
 /**
  * A project's home. Like a Claude project it is the coordinator chat, with the project's threads
@@ -39,9 +32,10 @@ export function VznProjectWorkspace({
   const gt = useGT();
   const navigate = useNavigate();
   const { agents, allThreads, projects, startTask } = useAgentWorkspace();
-  const groups = useSettingsProjectGroups();
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const notes = useEnvironmentQuery(claudeProjectNotes({ environmentId, input: { projectId } }));
   const project = projects.find(
     (candidate) => candidate.environmentId === environmentId && candidate.id === projectId,
   );
@@ -58,11 +52,6 @@ export function VznProjectWorkspace({
     if (coordinatorId !== null)
       openProjectChat(navigate, scopeThreadRef(environmentId, coordinatorId));
   }, [coordinatorId, environmentId, navigate]);
-  const group = groups.find((candidate) =>
-    candidate.memberProjects.some(
-      (member) => member.environmentId === environmentId && member.id === projectId,
-    ),
-  );
   const lead = agents.find((agent) => agent.lead) ?? agents[0];
 
   if (!project || coordinator) {
@@ -88,6 +77,7 @@ export function VznProjectWorkspace({
       tags: [COORDINATOR_TAG],
       worktree: false,
       open: "chat",
+      model: notes.data?.coordinatorModel ?? "",
     });
     setSending(false);
     if (ok) setMessage("");
@@ -98,16 +88,10 @@ export function VznProjectWorkspace({
     <VznPage
       title={project.title}
       actions={
-        group ? (
-          <Button
-            size="sm"
-            variant="outline"
-            render={<Link to="/projects/$projectKey" params={{ projectKey: group.projectKey }} />}
-          >
-            <SettingsIcon />
-            <T>Project settings</T>
-          </Button>
-        ) : null
+        <Button size="sm" variant="outline" onClick={() => setSettingsOpen(true)}>
+          <SettingsIcon />
+          <T>Project settings</T>
+        </Button>
       }
     >
       <section className="mx-auto grid w-full max-w-2xl gap-4 pt-10">
@@ -167,6 +151,13 @@ export function VznProjectWorkspace({
           }
         />
       </section>
+      {settingsOpen ? (
+        <ProjectSettingsDialog
+          environmentId={environmentId}
+          projectId={projectId}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
       <section className="mx-auto grid w-full max-w-2xl gap-3">
         <SectionTitle>
           <T>Context</T>

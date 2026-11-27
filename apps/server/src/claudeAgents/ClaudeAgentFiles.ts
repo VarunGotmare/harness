@@ -1,5 +1,6 @@
 import {
   ClaudeAgentsError,
+  ClaudeProjectPreferences,
   type ClaudeAgentDefinition,
   type ClaudeAgentFile,
   type ClaudeAgentsListResult,
@@ -10,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
@@ -231,18 +233,37 @@ const projectNotesDirectory = Effect.fnUntraced(function* (projectId: string) {
   return path.join(home, "vzn", "projects", projectId);
 });
 
+const PreferencesJson = Schema.fromJsonString(ClaudeProjectPreferences);
+const decodePreferences = Schema.decodeUnknownSync(PreferencesJson);
+const encodePreferences = Schema.encodeSync(PreferencesJson);
+const DEFAULT_PREFERENCES = decodePreferences("{}");
+
+function parsePreferences(contents: string | null | undefined) {
+  if (contents == null) return DEFAULT_PREFERENCES;
+  try {
+    return decodePreferences(contents);
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
+
 export const readProjectNotes = Effect.fn("ClaudeAgentFiles.readProjectNotes")(function* (
   projectId: string,
 ) {
-  if (!PROJECT_ID.test(projectId)) return { instructions: "", memory: "" };
+  if (!PROJECT_ID.test(projectId)) return { instructions: "", memory: "", ...DEFAULT_PREFERENCES };
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* projectNotesDirectory(projectId);
-  const [instructions, memory] = yield* Effect.all([
+  const [instructions, memory, preferences] = yield* Effect.all([
     readOptional(fileSystem, path.join(directory, "instructions.md")),
     readOptional(fileSystem, path.join(directory, "memory.md")),
+    readOptional(fileSystem, path.join(directory, "project.json")),
   ]);
-  return { instructions: instructions ?? "", memory: memory ?? "" };
+  return {
+    instructions: instructions ?? "",
+    memory: memory ?? "",
+    ...parsePreferences(preferences),
+  };
 });
 
 export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")(function* (
@@ -252,28 +273,42 @@ export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* projectNotesDirectory(input.projectId);
+  const { projectId: _projectId, instructions, memory, ...preferences } = input;
   yield* Effect.gen(function* () {
     yield* fileSystem.makeDirectory(directory, { recursive: true });
-    yield* fileSystem.writeFileString(path.join(directory, "instructions.md"), input.instructions);
-    yield* fileSystem.writeFileString(path.join(directory, "memory.md"), input.memory);
+    yield* fileSystem.writeFileString(path.join(directory, "instructions.md"), instructions);
+    yield* fileSystem.writeFileString(path.join(directory, "memory.md"), memory);
+    yield* fileSystem.writeFileString(
+      path.join(directory, "project.json"),
+      encodePreferences(preferences),
+    );
   }).pipe(Effect.mapError(() => fail("The project notes could not be saved.")));
-  return { instructions: input.instructions, memory: input.memory };
+  return { instructions, memory, ...preferences };
 });
 
 function projectNotesInstructions(notes: {
   readonly instructions: string;
   readonly memory: string;
+  readonly goal: string;
+  readonly autoMemory: boolean;
+  readonly threadModel: string;
   readonly memoryPath: string;
 }): string {
   return [
+    notes.goal.trim() === "" ? null : `The goal of this project:\n${notes.goal.trim()}`,
     notes.instructions.trim() === ""
       ? null
       : `Project instructions from the user. Follow them in this project:\n${notes.instructions.trim()}`,
     [
       `Project memory lives in ${notes.memoryPath}. It holds lasting facts about this project from earlier threads.`,
       notes.memory.trim() === "" ? "It is empty so far." : `It says:\n${notes.memory.trim()}`,
-      "When you learn something a later thread would otherwise have to ask the user again, such as a decision, a preference or where something lives, append it to that file as one short line. Keep it under 4 KB, and do not save secrets.",
+      notes.autoMemory
+        ? "When you learn something a later thread would otherwise have to ask the user again, such as a decision, a preference or where something lives, append it to that file as one short line. Keep it under 4 KB, and do not save secrets."
+        : "The user turned off auto memory for this project: read it, but do not change that file unless they ask.",
     ].join("\n"),
+    notes.threadModel.trim() === ""
+      ? null
+      : `Threads you start with delegate_task in this project run on ${notes.threadModel.trim()}: pass target {"model": "${notes.threadModel.trim()}"} unless the user names another model.`,
   ]
     .filter((part): part is string => part !== null)
     .join("\n\n");

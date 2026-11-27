@@ -123,12 +123,17 @@ export function useAgentWorkspace() {
       readonly tags?: ReadonlyArray<string>;
       /** False keeps the thread in the project folder, as a coordinator that only delegates. */
       readonly worktree?: boolean;
+      /** Overrides the agent's own model, as a project's coordinator model does. */
+      readonly model?: string;
     },
   ) => {
     const threadId = newThreadId();
     const createdAt = new Date().toISOString();
     const title = `[${agent.label}] ${options?.title ?? task.split("\n")[0]!.slice(0, 80)}`;
-    const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
+    const modelSelection = {
+      instanceId: CLAUDE_INSTANCE,
+      model: options?.model || agentModel(agent),
+    };
     const runtimeMode = agentRuntimeMode(agent);
     // Two agents editing one checkout overwrite each other, so a task that starts while another
     // runs in the same project gets its own worktree. A repository with a remote always does, so

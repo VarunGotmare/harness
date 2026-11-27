@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
@@ -63,10 +64,21 @@ export class ClaudeAgentsError extends Schema.TaggedError<ClaudeAgentsError>()(
   { message: Schema.String },
 ) {}
 
-/** A project's standing instructions and memory, which every agent in it reads. */
+const emptyText = Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("")));
+
+/** A project's settings outside its notes; an empty model means the agent's own. */
+export const ClaudeProjectPreferences = Schema.Struct({
+  goal: emptyText,
+  autoMemory: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  coordinatorModel: emptyText,
+  threadModel: emptyText,
+});
+
+/** A project's standing instructions, memory and settings, which every agent in it reads. */
 export const ClaudeProjectNotes = Schema.Struct({
   instructions: Schema.String,
   memory: Schema.String,
+  ...ClaudeProjectPreferences.fields,
 });
 export type ClaudeProjectNotes = typeof ClaudeProjectNotes.Type;
 

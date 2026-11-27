@@ -1,7 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ClaudeProjectNotes,
+  EnvironmentId,
+  ProjectId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, MessageSquareIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, MessageSquareIcon, SettingsIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -17,6 +22,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { agentForThread, modelLabel, taskState, taskTitle, type TaskState } from "./agents";
+import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { TaskStateLabel } from "./VznParts";
 
@@ -174,9 +180,9 @@ function ProjectNotesFields({
   const gt = useGT();
   const notes = useEnvironmentQuery(claudeProjectNotes({ environmentId, input: { projectId } }));
   const save = useAtomCommand(claudeProjectNotesSave);
-  const [draft, setDraft] = useState<{ instructions: string; memory: string } | null>(null);
+  const [draft, setDraft] = useState<ClaudeProjectNotes | null>(null);
   const [saving, setSaving] = useState(false);
-  const current = draft ?? notes.data ?? { instructions: "", memory: "" };
+  const current = draft ?? { ...EMPTY_NOTES, ...notes.data };
   const memoryLines = current.memory.split("\n").filter((line) => line.trim() !== "").length;
   const saveButton =
     draft === null ? null : (
@@ -232,12 +238,29 @@ export function ProjectContext({
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
 }) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const groups = useSettingsProjectGroups();
   const member = groups
     .flatMap((group) => group.memberProjects)
     .find((candidate) => candidate.environmentId === environmentId && candidate.id === projectId);
   return (
     <div className="grid content-start gap-4">
+      <Button
+        size="xs"
+        variant="outline"
+        className="justify-self-end"
+        onClick={() => setSettingsOpen(true)}
+      >
+        <SettingsIcon />
+        <T>Project settings</T>
+      </Button>
+      {settingsOpen ? (
+        <ProjectSettingsDialog
+          environmentId={environmentId}
+          projectId={projectId}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
       <ProjectNotesFields environmentId={environmentId} projectId={projectId} />
       <Section title={<T>Files</T>}>
         {member && !member.isScratch ? (

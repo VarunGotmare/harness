@@ -259,3 +259,12 @@ export const STARTER_CREW: ReadonlyArray<ClaudeAgentDefinition> = [
       "You are Ward, a security reviewer. Review changes for security issues, and explain each finding with its risk and a fix. Do not change files.",
   },
 ];
+
+export const COORDINATOR_TAG = "vzn:coordinator";
+
+/** Delegated threads inherit their lead's tags, so only a top-level thread is the coordinator. */
+export function isCoordinatorThread(thread: EnvironmentThreadShell) {
+  return (
+    thread.lineage.parentThreadId === null && (thread.source.tags ?? []).includes(COORDINATOR_TAG)
+  );
+}
