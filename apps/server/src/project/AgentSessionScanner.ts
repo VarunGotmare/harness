@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { unwrapAppPrompt } from "@t3tools/shared/appPromptEnvelope";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { isBareGitConfig, parseOriginUrlFromGitConfig } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -504,12 +505,24 @@ function claudeTitle(title: string | undefined): string | undefined {
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
 
 function deriveTitle(source: AgentSessionSource, text: string): string | undefined {
-  const request = (source === "codex" ? text.replace(CODEX_TITLE_PREAMBLE, "") : text).replace(
+  const prompt = (source === "codex" ? text.replace(CODEX_TITLE_PREAMBLE, "") : text).replace(
     WAKE_ENVELOPE,
     "$1",
   );
-  const line = request.trim().split("\n")[0] ?? "";
+  const request = unwrapAppPrompt(prompt) ?? prompt;
+  const line =
+    request
+      .split("\n")
+      .map((candidate) => candidate.replace(/\s+/g, " ").trim())
+      .find((candidate) => candidate.length > 0) ?? "";
   return line.slice(0, splitsSurrogatePair(line, 100) ? 99 : 100).trim() || undefined;
+}
+
+/** An imported thread titled with the markup of its first prompt, from before titles skipped it. */
+export function importedTitleRepair(title: string, firstPrompt: string): string | undefined {
+  if (!/^\s*(?:<[A-Za-z][\w-]*[\s>]|@")/.test(title)) return undefined;
+  const repaired = deriveTitle("claudeAgent", firstPrompt);
+  return repaired === undefined || repaired === title ? undefined : repaired;
 }
 
 // Pi keeps abandoned branches in the file; its active branch runs from the last entry to the root.

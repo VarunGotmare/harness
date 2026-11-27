@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./appPromptEnvelope": {
+      "types": "./src/appPromptEnvelope.ts",
+      "import": "./src/appPromptEnvelope.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"
