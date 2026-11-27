@@ -504,15 +504,6 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                         <Observatory sessionId={session.id} compact />
                       </section>
 
-                      <section>
-                        <h4>Hooks <span>{hooks.length}</span></h4>
-                        <div className="hooks">
-                          {hooks.slice(0, 8).map((h) => (
-                            <div key={h.id}><span className="e">{h.event_name}</span><span className="sub">{h.tool_name ?? ""}</span><span className="mute" style={{ marginLeft: "auto" }}>{fmt.ago(h.ts)}</span></div>
-                          ))}
-                          {!hooks.length && <div className="mute">Waiting for hook events</div>}
-                        </div>
-                      </section>
 
                       <section>
                         <h4>Raw events <button className="btn sm ghost" onClick={() => setShowRaw(!showRaw)}>{showRaw ? "Hide" : `Show ${events.length}`}</button></h4>
