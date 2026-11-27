@@ -181,6 +181,7 @@ pub fn run(runner: &Arc<Runner>, on_progress: impl Fn(usize, usize)) -> anyhow::
             if existing.is_some() {
                 let _ = c.execute("DELETE FROM sessions WHERE id = ?1", [&id]);
                 let _ = c.execute("DELETE FROM events WHERE session_id = ?1", [&id]);
+                let _ = c.execute("DELETE FROM file_touches WHERE session_id = ?1", [&id]);
             }
             db::insert_session(&c, &row)?;
         }
@@ -189,12 +190,45 @@ pub fn run(runner: &Arc<Runner>, on_progress: impl Fn(usize, usize)) -> anyhow::
         }
         if existing.is_some() { rep.updated += 1 } else { rep.imported += 1 }
     }
+    backfill_touches(&runner.db.lock().unwrap());
     on_progress(total, total);
     Ok(rep)
 }
 
+/// Files that imported sessions read, edited and wrote, so the City, Files and the
+/// project pages count history too. Only fills sessions that have no touches yet.
+pub fn backfill_touches(c: &rusqlite::Connection) {
+    let _ = c.execute(
+        "INSERT INTO file_touches (session_id, ts, path, tool)
+         SELECT e.session_id, e.ts,
+                COALESCE(json_extract(e.payload, '$.input.file_path'), json_extract(e.payload, '$.input.notebook_path')),
+                json_extract(e.payload, '$.name')
+         FROM events e JOIN sessions s ON s.id = e.session_id
+         WHERE s.kind = 'imported' AND e.kind = 'tool_use'
+           AND json_extract(e.payload, '$.name') IN ('Read','Edit','MultiEdit','Write','NotebookEdit')
+           AND COALESCE(json_extract(e.payload, '$.input.file_path'), json_extract(e.payload, '$.input.notebook_path')) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM file_touches f WHERE f.session_id = e.session_id)",
+        [],
+    );
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn backfill() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE sessions (id TEXT, kind TEXT); CREATE TABLE events (session_id TEXT, ts INTEGER, kind TEXT, payload TEXT);
+            CREATE TABLE file_touches (session_id TEXT, ts INTEGER, path TEXT, tool TEXT);
+            INSERT INTO sessions VALUES ('a','imported'),('b','run');
+            INSERT INTO events VALUES ('a',1,'tool_use','{\"kind\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"/x/y.ts\"}}'),
+              ('a',2,'tool_use','{\"kind\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}'),
+              ('b',3,'tool_use','{\"kind\":\"tool_use\",\"name\":\"Write\",\"input\":{\"file_path\":\"/z\"}}');").unwrap();
+        super::backfill_touches(&c);
+        super::backfill_touches(&c);
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM file_touches WHERE session_id='a' AND tool='Edit' AND path='/x/y.ts'", [], |r| r.get(0)).unwrap();
+        let all: i64 = c.query_row("SELECT COUNT(*) FROM file_touches", [], |r| r.get(0)).unwrap();
+        assert_eq!((n, all), (1, 1));
+    }
     #[test]
     fn iso() {
         assert_eq!(super::iso_ms("1970-01-01T00:00:01.500Z"), Some(1500));
