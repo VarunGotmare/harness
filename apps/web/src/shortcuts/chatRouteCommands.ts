@@ -158,7 +158,13 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
           )
         ) {
           claim(event);
-          openCommandPalette({ open: "new-thread-in" });
+          // Like the New chat button: open a No project chat; its headline picks the project.
+          const { activeThread, activeDraftThread } = readThreadContext();
+          const environmentId = scratch.scratchEnvironmentId(
+            activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
+          );
+          if (environmentId === null) openCommandPalette({ open: "new-thread-in" });
+          else void scratch.startScratchThread(environmentId);
           return;
         }
         startNewLocal(event);
