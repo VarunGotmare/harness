@@ -189,6 +189,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "checkpoint.rollback":
     case "provider.switch":
     case "message.reaction.set":
+    case "message.silent-reply.set":
       return [command.threadId];
     case "delegated_task.request":
     case "delegated_task.wake-policy":

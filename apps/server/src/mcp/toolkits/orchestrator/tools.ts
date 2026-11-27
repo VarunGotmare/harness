@@ -36,6 +36,8 @@ import {
   OrchestratorMcpThreadWaitResult,
   MessageReactMcpInput,
   MessageReactMcpResult,
+  NoReplyMcpInput,
+  NoReplyMcpResult,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
   TrimmedNonEmptyString,
@@ -285,7 +287,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const MessageReactTool = Tool.make("t3_message_react", {
   description:
-    "Add an emoji reaction to a message, or take yours off with `remove`. Omit `messageId` for the latest user message and `threadId` for this thread. Use 👀 for seen and ✅ for done when a message needs no reply.",
+    "Add an emoji reaction to a message, or take yours off with `remove`. Omit `messageId` for the latest user message and `threadId` for this thread. Use 👀 for seen and ✅ for done. To react instead of replying, also call `t3_no_reply`.",
   parameters: MessageReactMcpInput.mapFields(
     Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),
   ),
@@ -295,6 +297,21 @@ const MessageReactTool = Tool.make("t3_message_react", {
   dependencies: threadMetadataDependencies,
 })
   .annotate(Tool.Title, "React to a message")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const NoReplyTool = Tool.make("t3_no_reply", {
+  description:
+    "End this turn without a visible reply: the user sees no message and no work summary for it, only your reactions. Use it when asked not to reply, or when a reaction says enough. Call it last, then end your turn with no text.",
+  parameters: NoReplyMcpInput.mapFields(
+    Struct.assign({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  ),
+  success: NoReplyMcpResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: threadMetadataDependencies,
+})
+  .annotate(Tool.Title, "End without replying")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
@@ -395,6 +412,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadReadTool,
   ThreadUpdateTool,
   MessageReactTool,
+  NoReplyTool,
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,

@@ -549,6 +549,19 @@ export interface TimelineEntriesInput {
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
   readonly resolve?: MessageResolver;
+  /** Runs whose agent chose not to reply; derived from the items when absent. */
+  readonly silentRunIds?: ReadonlySet<string>;
+}
+
+/** Runs the agent ended with `t3_no_reply`: only the user's message and its reactions show. */
+function silentRunIdsOf(items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): Set<string> {
+  const ids = new Set<string>();
+  for (const { item } of items) {
+    if (item.type === "user_message" && item.silentReply === true && item.runId !== null) {
+      ids.add(item.runId);
+    }
+  }
+  return ids;
 }
 
 export interface TimelineEntriesProjection {
@@ -592,8 +605,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
+  const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input.visibleTurnItems);
   for (const row of input.visibleTurnItems) {
     const { item } = row;
+    if (item.type !== "user_message" && item.runId !== null && silentRunIds.has(item.runId)) {
+      continue;
+    }
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
     if (
@@ -983,6 +1000,9 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
+  const silentRunIds = silentRunIdsOf(input.visibleTurnItems);
+  const silentBefore = before.silentRunIds ?? silentRunIdsOf(before.visibleTurnItems);
+  if (silentRunIds.size !== silentBefore.size) return null;
   const appended = input.visibleTurnItems.length > before.visibleTurnItems.length;
   // Keep full projection until committed items interleave and deduplicate anchored/optimistic messages.
   if (
@@ -1032,6 +1052,7 @@ function reuseTimelineEntries(
           visibleTurnItems: changedItems,
           optimisticMessages: [],
           anchoredMessages: [],
+          silentRunIds,
         });
   if (
     rederived.length !== changedItems.length ||
@@ -1071,6 +1092,7 @@ function reuseTimelineEntries(
       ...deriveTimelineEntriesFromVisibleTurnItems({
         ...input,
         visibleTurnItems: input.visibleTurnItems.slice(before.visibleTurnItems.length),
+        silentRunIds,
       }),
     );
   }

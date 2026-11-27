@@ -1929,6 +1929,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
     reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
+    /** The agent chose not to reply, so clients hide the run's work and messages. */
+    silentReply: Schema.optional(Schema.Boolean),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -2836,6 +2838,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
     reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
+    /** The agent chose not to reply, so clients hide the run's work and messages. */
+    silentReply: Schema.optional(Schema.Boolean),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -3477,6 +3481,12 @@ export const OrchestrationV2Command = Schema.Union([
     messageId: MessageId,
     reaction: OrchestrationV2MessageReaction,
     reacted: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("message.silent-reply.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),

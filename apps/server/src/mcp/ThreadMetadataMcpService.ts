@@ -1,7 +1,10 @@
 import {
   CommandId,
+  type MessageId,
   type MessageReactMcpInput,
   type MessageReactMcpResult,
+  type NoReplyMcpInput,
+  type NoReplyMcpResult,
   OrchestratorMcpFailure,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -33,6 +36,10 @@ export class ThreadMetadataMcpService extends Context.Service<
       scope: McpInvocationScope,
       input: MessageReactMcpInput,
     ) => Effect.Effect<MessageReactMcpResult, OrchestratorMcpFailure>;
+    readonly noReply: (
+      scope: McpInvocationScope,
+      input: NoReplyMcpInput,
+    ) => Effect.Effect<NoReplyMcpResult, OrchestratorMcpFailure>;
   }
 >()("t3/mcp/ThreadMetadataMcpService") {}
 
@@ -51,7 +58,7 @@ function stablePart(value: string): string {
 function commandId(input: {
   readonly scope: McpInvocationScope;
   readonly threadId: ThreadId;
-  readonly action: ThreadMetadataMcpAction | "react";
+  readonly action: ThreadMetadataMcpAction | "react" | "no-reply";
   readonly requestKey: string;
 }): CommandId {
   return CommandId.make(
@@ -206,9 +213,9 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const react = Effect.fn("ThreadMetadataMcpService.react")(function* (
+  const resolveMessage = Effect.fnUntraced(function* (
     scope: McpInvocationScope,
-    input: MessageReactMcpInput,
+    input: { readonly threadId?: ThreadId | undefined; readonly messageId?: MessageId | undefined },
   ) {
     if (!scope.capabilities.has("orchestration")) {
       return yield* failure(
@@ -236,6 +243,14 @@ const make = Effect.gen(function* () {
     if (messageId === undefined) {
       return yield* failure("target_required", `Thread ${threadId} has no user message yet.`);
     }
+    return { threadId, messageId };
+  });
+
+  const react = Effect.fn("ThreadMetadataMcpService.react")(function* (
+    scope: McpInvocationScope,
+    input: MessageReactMcpInput,
+  ) {
+    const { threadId, messageId } = yield* resolveMessage(scope, input);
     const reacted = input.remove !== true;
     const requestKey = yield* random.uuidV4();
     yield* threadManagement
@@ -255,7 +270,28 @@ const make = Effect.gen(function* () {
     return { threadId, messageId, emoji: input.emoji, reacted };
   });
 
-  return ThreadMetadataMcpService.of({ update, react });
+  const noReply = Effect.fn("ThreadMetadataMcpService.noReply")(function* (
+    scope: McpInvocationScope,
+    input: NoReplyMcpInput,
+  ) {
+    const { threadId, messageId } = yield* resolveMessage(scope, input);
+    const requestKey = yield* random.uuidV4();
+    yield* threadManagement
+      .dispatch({
+        type: "message.silent-reply.set",
+        commandId: commandId({ scope, threadId, action: "no-reply", requestKey }),
+        threadId,
+        messageId,
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to end silently: ${errorMessage(error)}`),
+        ),
+      );
+    return { threadId, messageId };
+  });
+
+  return ThreadMetadataMcpService.of({ update, react, noReply });
 });
 
 export const layer: Layer.Layer<

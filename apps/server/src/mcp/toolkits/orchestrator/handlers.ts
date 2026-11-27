@@ -183,6 +183,15 @@ const handlers = {
         return yield* service.react(scope, input);
       }),
   ),
+  t3_no_reply: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
+        return yield* service.noReply(scope, input);
+      }),
+  ),
   t3_thread_send: McpToolAccess.afterForwarding(
     McpToolAccess.writesThreads(
       (input) => [input.threadId],

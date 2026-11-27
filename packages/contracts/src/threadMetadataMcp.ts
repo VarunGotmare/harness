@@ -89,3 +89,14 @@ export const MessageReactMcpResult = Schema.Struct({
   reacted: Schema.Boolean,
 });
 export type MessageReactMcpResult = typeof MessageReactMcpResult.Type;
+
+export const NoReplyMcpInput = Schema.Struct({
+  threadId: Schema.optional(ThreadId),
+  messageId: Schema.optional(MessageId).annotate({
+    description: "Message you are not answering. Omit for the latest user message.",
+  }),
+});
+export type NoReplyMcpInput = typeof NoReplyMcpInput.Type;
+
+export const NoReplyMcpResult = Schema.Struct({ threadId: ThreadId, messageId: MessageId });
+export type NoReplyMcpResult = typeof NoReplyMcpResult.Type;

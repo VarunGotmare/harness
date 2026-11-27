@@ -492,6 +492,84 @@ describe("V2 session presentation", () => {
     });
   });
 
+  it("shows only the user's message for a run the agent ended without replying", () => {
+    const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+    const threadId = ThreadId.make("thread-silent");
+    const base = (id: string, ordinal: number, runId: string) => ({
+      id: TurnItemId.make(id),
+      threadId,
+      runId: RunId.make(runId),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      status: "completed" as const,
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+    });
+    const user = (id: string, ordinal: number, runId: string, silentReply?: true) =>
+      ({
+        ...base(id, ordinal, runId),
+        type: "user_message" as const,
+        messageId: MessageId.make(`message-${id}`),
+        inputIntent: "turn_start" as const,
+        text: "https://example.com",
+        attachments: [],
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        reactions: [{ emoji: "👀", by: "agent" as const }],
+        ...(silentReply ? { silentReply } : {}),
+      }) satisfies OrchestrationV2TurnItem;
+    const work = (id: string, ordinal: number, runId: string) =>
+      ({
+        ...base(id, ordinal, runId),
+        type: "command_execution" as const,
+        input: "echo saved",
+        output: "saved",
+        exitCode: 0,
+      }) satisfies OrchestrationV2TurnItem;
+    const reply = (id: string, ordinal: number, runId: string) =>
+      ({
+        ...base(id, ordinal, runId),
+        type: "assistant_message" as const,
+        messageId: MessageId.make(`message-${id}`),
+        text: "Saved it.",
+        streaming: false,
+      }) satisfies OrchestrationV2TurnItem;
+    const visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [
+      user("silent-user", 0, "run-silent", true),
+      work("silent-work", 1, "run-silent"),
+      reply("silent-reply", 2, "run-silent"),
+      user("loud-user", 3, "run-loud"),
+      reply("loud-reply", 4, "run-loud"),
+    ].map((item, position) => ({
+      position,
+      visibility: "local" as const,
+      sourceThreadId: threadId,
+      sourceItemId: item.id,
+      item,
+    }));
+
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems,
+      optimisticMessages: [],
+    });
+
+    expect(entries.map((entry) => entry.id)).toEqual([
+      "message-silent-user",
+      "message-loud-user",
+      "message-loud-reply",
+    ]);
+    const [silent] = entries;
+    expect(silent?.kind === "message" ? silent.message.reactions : null).toEqual([
+      { emoji: "👀", by: "agent" },
+    ]);
+  });
+
   it("uses visible turn item order and keeps provider errors in the work log", () => {
     const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
     const threadId = ThreadId.make("thread-visible");
