@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 import * as Schema from "effect/Schema";
 import { requestMicrophone } from "./requestMicrophone";
+import { attachVoiceSpectrum } from "./voiceSpectrum";
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
@@ -51,6 +52,7 @@ export function createBrowserPcmCapture(
     worklet = undefined;
     stream?.getTracks().forEach((track) => track.stop());
     stream = undefined;
+    attachVoiceSpectrum(null);
     void audioContext?.close();
     audioContext = undefined;
     stopped?.resolve();
@@ -134,7 +136,13 @@ export function createBrowserPcmCapture(
               once: true,
             },
           );
-        context.createMediaStreamSource(captured).connect(node);
+        const source = context.createMediaStreamSource(captured);
+        source.connect(node);
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.55;
+        source.connect(analyser);
+        attachVoiceSpectrum(analyser);
         // The processor emits silence, keeping the graph active without microphone playback.
         node.connect(context.destination);
         await context.resume();

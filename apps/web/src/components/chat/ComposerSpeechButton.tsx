@@ -62,6 +62,7 @@ function RecordingStatus(props: {
   preparing: boolean;
   recordingStartedAt?: number | null | undefined;
   recordingLimitSeconds?: number | undefined;
+  hideWaveform?: boolean | undefined;
 }) {
   const { preparing, recordingStartedAt } = props;
   const [elapsedSeconds, setElapsedSeconds] = useState(() =>
@@ -94,9 +95,13 @@ function RecordingStatus(props: {
           ? ` / ${formatElapsed(props.recordingLimitSeconds)}`
           : ""}
       </span>
-      <div className="me-1.5 flex w-16 min-w-0 shrink grow">
-        <VoiceWaveform level={props.level} />
-      </div>
+      {props.hideWaveform ? (
+        <span className="me-1 min-w-0 grow" />
+      ) : (
+        <div className="me-1.5 flex w-16 min-w-0 shrink grow">
+          <VoiceWaveform level={props.level} />
+        </div>
+      )}
     </>
   );
 }
@@ -161,6 +166,8 @@ export function ComposerSpeechRecordingPill(props: {
   recordingLimitSeconds?: number | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact";
+  /** The composer draws its own glow, so the capsule drops its small waveform. */
+  hideWaveform?: boolean;
   onStart(): void;
   disabled?: boolean;
   onStop(): void;
@@ -224,6 +231,7 @@ export function ComposerSpeechRecordingPill(props: {
               level={starting ? 0 : props.level}
               recordingStartedAt={props.recordingStartedAt}
               recordingLimitSeconds={props.recordingLimitSeconds}
+              hideWaveform={props.hideWaveform}
             />
           </>
         ) : (
