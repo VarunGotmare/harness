@@ -88,6 +88,9 @@ import {
   WorkflowIcon,
   ActivityIcon,
   ListChecksIcon,
+  KanbanIcon,
+  CalendarDaysIcon,
+  RepeatIcon,
   UsersIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -1833,6 +1836,24 @@ function OpenCommandPaletteDialog(props: {
       title: gt("Open tasks"),
       terms: ["tasks", "assign", "todo", "agents"],
       icon: ListChecksIcon,
+    },
+    {
+      to: "/board",
+      title: gt("Open task board"),
+      terms: ["board", "kanban", "tasks", "status", "columns"],
+      icon: KanbanIcon,
+    },
+    {
+      to: "/calendar",
+      title: gt("Open calendar"),
+      terms: ["calendar", "schedule", "month", "week", "routines", "tasks"],
+      icon: CalendarDaysIcon,
+    },
+    {
+      to: "/routines",
+      title: gt("Open routines"),
+      terms: ["routines", "recurring", "schedule", "cron", "daily", "weekly", "automation"],
+      icon: RepeatIcon,
     },
     {
       to: "/activity",

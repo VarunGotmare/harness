@@ -1,6 +1,8 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
+import { CalendarDaysIcon, KanbanIcon, ListIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { isElectron } from "~/env";
@@ -45,11 +47,14 @@ export function VznPage({
   subtitle,
   actions,
   children,
+  fullWidth = false,
 }: {
   readonly title: string;
   readonly subtitle?: ReactNode;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
+  /** Boards and calendars use the whole width instead of a reading column. */
+  readonly fullWidth?: boolean;
 }) {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -62,12 +67,40 @@ export function VznPage({
         {actions}
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <WorkspacePageContainer width="wide">
+        <WorkspacePageContainer width="wide" className={fullWidth ? "max-w-none" : undefined}>
           {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
           {children}
         </WorkspacePageContainer>
       </div>
     </SidebarInset>
+  );
+}
+
+/** List, board and calendar are three views of the same tasks. */
+export function TaskViewSwitch({ current }: { readonly current: "list" | "board" | "calendar" }) {
+  const gt = useGT();
+  const views = [
+    { id: "list", to: "/tasks", label: gt("List"), icon: ListIcon },
+    { id: "board", to: "/board", label: gt("Board"), icon: KanbanIcon },
+    { id: "calendar", to: "/calendar", label: gt("Calendar"), icon: CalendarDaysIcon },
+  ] as const;
+  return (
+    <nav aria-label={gt("Task views")} className="flex rounded-lg border p-0.5">
+      {views.map((view) => (
+        <Link
+          key={view.id}
+          to={view.to}
+          aria-current={view.id === current ? "page" : undefined}
+          className={cn(
+            "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs transition-colors hover:text-foreground",
+            view.id === current && "bg-accent text-foreground",
+          )}
+        >
+          <view.icon className="size-3.5" />
+          {view.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

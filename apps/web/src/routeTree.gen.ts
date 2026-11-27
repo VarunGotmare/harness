@@ -22,10 +22,13 @@ import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatTasksRouteImport } from './routes/_chat.tasks'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
+import { Route as ChatRoutinesRouteImport } from './routes/_chat.routines'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatFilesRouteImport } from './routes/_chat.files'
+import { Route as ChatCalendarRouteImport } from './routes/_chat.calendar'
+import { Route as ChatBoardRouteImport } from './routes/_chat.board'
 import { Route as ChatAgentsRouteImport } from './routes/_chat.agents'
 import { Route as ChatAgentProjectsRouteImport } from './routes/_chat.agent-projects'
 import { Route as ChatActivityRouteImport } from './routes/_chat.activity'
@@ -127,6 +130,11 @@ const ChatSettingsRoute = ChatSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatRoutinesRoute = ChatRoutinesRouteImport.update({
+  id: '/routines',
+  path: '/routines',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
@@ -145,6 +153,16 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
 const ChatFilesRoute = ChatFilesRouteImport.update({
   id: '/files',
   path: '/files',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatCalendarRoute = ChatCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatBoardRoute = ChatBoardRouteImport.update({
+  id: '/board',
+  path: '/board',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAgentsRoute = ChatAgentsRouteImport.update({
@@ -350,10 +368,13 @@ export interface FileRoutesByFullPath {
   '/activity': typeof ChatActivityRoute
   '/agent-projects': typeof ChatAgentProjectsRoute
   '/agents': typeof ChatAgentsRoute
+  '/board': typeof ChatBoardRoute
+  '/calendar': typeof ChatCalendarRoute
   '/files': typeof ChatFilesRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/routines': typeof ChatRoutinesRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
@@ -403,10 +424,13 @@ export interface FileRoutesByTo {
   '/activity': typeof ChatActivityRoute
   '/agent-projects': typeof ChatAgentProjectsRoute
   '/agents': typeof ChatAgentsRoute
+  '/board': typeof ChatBoardRoute
+  '/calendar': typeof ChatCalendarRoute
   '/files': typeof ChatFilesRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/routines': typeof ChatRoutinesRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
@@ -459,10 +483,13 @@ export interface FileRoutesById {
   '/_chat/activity': typeof ChatActivityRoute
   '/_chat/agent-projects': typeof ChatAgentProjectsRoute
   '/_chat/agents': typeof ChatAgentsRoute
+  '/_chat/board': typeof ChatBoardRoute
+  '/_chat/calendar': typeof ChatCalendarRoute
   '/_chat/files': typeof ChatFilesRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+  '/_chat/routines': typeof ChatRoutinesRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/tasks': typeof ChatTasksRoute
   '/_chat/usage': typeof ChatUsageRoute
@@ -516,10 +543,13 @@ export interface FileRouteTypes {
     | '/activity'
     | '/agent-projects'
     | '/agents'
+    | '/board'
+    | '/calendar'
     | '/files'
     | '/issues'
     | '/new'
     | '/pull-requests'
+    | '/routines'
     | '/settings'
     | '/tasks'
     | '/usage'
@@ -569,10 +599,13 @@ export interface FileRouteTypes {
     | '/activity'
     | '/agent-projects'
     | '/agents'
+    | '/board'
+    | '/calendar'
     | '/files'
     | '/issues'
     | '/new'
     | '/pull-requests'
+    | '/routines'
     | '/settings'
     | '/tasks'
     | '/usage'
@@ -624,10 +657,13 @@ export interface FileRouteTypes {
     | '/_chat/activity'
     | '/_chat/agent-projects'
     | '/_chat/agents'
+    | '/_chat/board'
+    | '/_chat/calendar'
     | '/_chat/files'
     | '/_chat/issues'
     | '/_chat/new'
     | '/_chat/pull-requests'
+    | '/_chat/routines'
     | '/_chat/settings'
     | '/_chat/tasks'
     | '/_chat/usage'
@@ -774,6 +810,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/routines': {
+      id: '/_chat/routines'
+      path: '/routines'
+      fullPath: '/routines'
+      preLoaderRoute: typeof ChatRoutinesRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
       path: '/pull-requests'
@@ -800,6 +843,20 @@ declare module '@tanstack/react-router' {
       path: '/files'
       fullPath: '/files'
       preLoaderRoute: typeof ChatFilesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/calendar': {
+      id: '/_chat/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof ChatCalendarRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/board': {
+      id: '/_chat/board'
+      path: '/board'
+      fullPath: '/board'
+      preLoaderRoute: typeof ChatBoardRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/agents': {
@@ -1125,10 +1182,13 @@ interface ChatRouteChildren {
   ChatActivityRoute: typeof ChatActivityRoute
   ChatAgentProjectsRoute: typeof ChatAgentProjectsRoute
   ChatAgentsRoute: typeof ChatAgentsRoute
+  ChatBoardRoute: typeof ChatBoardRoute
+  ChatCalendarRoute: typeof ChatCalendarRoute
   ChatFilesRoute: typeof ChatFilesRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
+  ChatRoutinesRoute: typeof ChatRoutinesRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
   ChatTasksRoute: typeof ChatTasksRoute
   ChatUsageRoute: typeof ChatUsageRoute
@@ -1145,10 +1205,13 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatActivityRoute: ChatActivityRoute,
   ChatAgentProjectsRoute: ChatAgentProjectsRoute,
   ChatAgentsRoute: ChatAgentsRoute,
+  ChatBoardRoute: ChatBoardRoute,
+  ChatCalendarRoute: ChatCalendarRoute,
   ChatFilesRoute: ChatFilesRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
+  ChatRoutinesRoute: ChatRoutinesRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
   ChatTasksRoute: ChatTasksRoute,
   ChatUsageRoute: ChatUsageRoute,

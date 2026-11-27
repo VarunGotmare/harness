@@ -17,7 +17,7 @@ import {
   taskTitle,
 } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
-import { NewTaskDialog, TaskStateLabel, VznPage } from "./VznParts";
+import { NewTaskDialog, TaskStateLabel, TaskViewSwitch, VznPage } from "./VznParts";
 
 export function VznTasksPage() {
   const gt = useGT();
@@ -41,10 +41,13 @@ export function VznTasksPage() {
         </T>
       }
       actions={
-        <Button size="sm" disabled={agents.length === 0} onClick={() => setCreating(true)}>
-          <PlusIcon />
-          <T>New task</T>
-        </Button>
+        <div className="flex items-center gap-2">
+          <TaskViewSwitch current="list" />
+          <Button size="sm" disabled={agents.length === 0} onClick={() => setCreating(true)}>
+            <PlusIcon />
+            <T>New task</T>
+          </Button>
+        </div>
       }
     >
       {threads.length === 0 ? (
