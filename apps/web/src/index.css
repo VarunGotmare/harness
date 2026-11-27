@@ -3012,3 +3012,22 @@ code {
     --vzn-rail-width: 2.75rem;
   }
 }
+
+/* Toast scenes: only the transient "working" scene moves, and only when motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .vzn-toast-visual[data-kind="working"] circle {
+    animation: vzn-toast-scan 1.4s steps(4, end) infinite;
+  }
+}
+@keyframes vzn-toast-scan {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+:root[data-vzn-motion="reduced"] .vzn-toast-visual * {
+  animation: none !important;
+}

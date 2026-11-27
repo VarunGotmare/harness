@@ -10,6 +10,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import type { ToastVisualKind } from "../ui/toastVisual";
 import { agentForThread, taskState, taskTitle, type VznAgent } from "./agents";
 
 /**
@@ -54,7 +55,7 @@ export function ApproveButton({ thread }: { readonly thread: EnvironmentThreadSh
   );
 }
 
-/** Toasts when an agent needs you or hands work to another agent, like the reference's corner cards. */
+/** Toasts when an agent needs you, finishes, fails, or hands work to another agent. */
 export function VznAgentToasts({
   agents,
   threads,
@@ -68,11 +69,30 @@ export function VznAgentToasts({
   const events = threads.flatMap((thread) => {
     const agent = agentForThread(thread, agents);
     if (!agent) return [];
-    const list: Array<{ key: string; title: string; thread: EnvironmentThreadShell }> = [];
-    if (taskState(thread) === "needs-you") {
+    const list: Array<{
+      key: string;
+      title: string;
+      visual: ToastVisualKind;
+      thread: EnvironmentThreadShell;
+    }> = [];
+    const state = taskState(thread);
+    if (state === "needs-you") {
       list.push({
         key: `needs:${thread.id}:${thread.pendingUserInputAt ?? thread.updatedAt}`,
         title: gt("{name} needs your approval", { name: agent.label }),
+        visual: "approval",
+        thread,
+      });
+    }
+    const run = thread.latestRun;
+    if (run?.completedAt && (state === "completed" || state === "failed")) {
+      list.push({
+        key: `end:${thread.id}:${run.runId}`,
+        title:
+          state === "failed"
+            ? gt("{name} hit a problem", { name: agent.label })
+            : gt("{name} finished", { name: agent.label }),
+        visual: state === "failed" ? "failed" : "session",
         thread,
       });
     }
@@ -83,6 +103,7 @@ export function VznAgentToasts({
       list.push({
         key: `handoff:${thread.id}`,
         title: gt("{from} handed work to {to}", { from: from.label, to: agent.label }),
+        visual: "handoff",
         thread,
       });
     }
@@ -103,6 +124,7 @@ export function VznAgentToasts({
         type: "info",
         title: event.title,
         description: taskTitle(event.thread),
+        data: { visual: event.visual },
         actionProps: {
           children: gt("Open"),
           onClick: () =>
