@@ -69,7 +69,7 @@ function environmentIdentificationOptions(
     ];
   }
   return [
-    ["artwork", msg("None")],
+    ["none", msg("None")],
     ["nightly-artwork", msg("Nightly artwork")],
     ["dev-artwork", msg("Dev artwork")],
   ];
