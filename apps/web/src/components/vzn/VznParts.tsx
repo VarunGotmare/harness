@@ -23,11 +23,11 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import {
   AGENT_COLORS,
@@ -233,11 +233,11 @@ export function NewTaskDialog({
   const target = project ?? projects[0];
   const canStart = task.trim().length > 0 && agent !== undefined && target !== undefined;
 
-  const start = async () => {
-    if (!canStart || starting) return;
+  const start = async (text = task) => {
+    if (agent === undefined || target === undefined || !text.trim() || starting) return;
     setStarting(true);
     try {
-      if (await onStart(agent, task.trim(), target)) {
+      if (await onStart(agent, text.trim(), target)) {
         setTask("");
         onOpenChange(false);
       }
@@ -267,14 +267,13 @@ export function NewTaskDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="grid gap-4">
-            <Textarea
+            <VoiceTextarea
+              ownerKey="new-task"
               aria-label={gt("Task")}
               placeholder={gt("Audit the pricing page for accessibility issues")}
               value={task}
-              onChange={(event) => setTask(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void start();
-              }}
+              onValueChange={setTask}
+              onSend={(text) => void start(text)}
               autoFocus
             />
             <div className="grid gap-2">
@@ -559,11 +558,12 @@ export function AgentEditorDialog({
               <span className="text-muted-foreground">
                 <T>Instructions</T>
               </span>
-              <Textarea
+              <VoiceTextarea
+                ownerKey={`agent-prompt:${draft.name}`}
                 size="sm"
                 value={draft.prompt}
                 placeholder={gt("You are Scout, a researcher…")}
-                onChange={(event) => set({ prompt: event.target.value })}
+                onValueChange={(prompt) => set({ prompt })}
               />
             </label>
             <label className="grid gap-1.5 text-xs">

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { PermissionModeId } from "./agents";
+import type { SidebarLayout } from "./sidebarLayout";
 
 export interface VznPrefs {
   /** Reduced keeps state colours and expressions but stops idle motion. */
@@ -10,6 +11,8 @@ export interface VznPrefs {
   readonly defaultPermission: PermissionModeId;
   /** Your usage, limits and streak under the composer of a new chat. */
   readonly newChatStats: boolean;
+  /** The user's arrangement of the top of the sidebar; null until they change it. */
+  readonly sidebarLayout: SidebarLayout | null;
 }
 
 const KEY = "vzn:prefs";
@@ -18,6 +21,7 @@ const DEFAULTS: VznPrefs = {
   defaultModel: "sonnet",
   defaultPermission: "default",
   newChatStats: true,
+  sidebarLayout: null,
 };
 
 function read(): VznPrefs {

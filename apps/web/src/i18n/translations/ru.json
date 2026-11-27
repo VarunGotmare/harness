@@ -3285,7 +3285,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "на компьютере, который открыл эту страницу"]
+      "c": [
+        " ",
+        "на компьютере, который открыл эту страницу"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3297,7 +3300,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· этот доступ получит любой, кто это запустит"]
+      "c": [
+        " ",
+        "· этот доступ получит любой, кто это запустит"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Подтверждайте только тот вход, который вы только что начали.",
@@ -13037,6 +13043,24 @@
   "fb4faced38548764": "At",
   "fae3639874428042": "Tasks",
   "4a00305dda1a153e": "New chat",
+  "73a4bafa48c244aa": "New section",
+  "5da90a8e5727a5b1": "Top",
+  "5ddc5b485b81fc54": "Change with Claude",
+  "871158f9c4d8779f": "Move to",
+  "4ce772d5cdaf7162": "Unpin from sidebar",
+  "3fa5c58e99e2de25": "Hide from sidebar",
+  "b949b82e792e349d": "Turn off",
+  "f50334fb64f61ab8": "Manage mods",
+  "63f69ea20f8e4418": "Expand",
+  "363f6e6a0b0388ea": "Collapse",
+  "ddac011bd8c323ed": "Remove section",
+  "56b72996012e60d8": "Expand {title}",
+  "27e562fbab02e4f7": "Collapse {title}",
+  "7070d28e490778c2": "Section name",
+  "f344446f3e550d2c": "Untitled",
+  "b42ed2a02ac09b8b": "New mod",
+  "962a6498f27dfa43": "Build a mod",
+  "c75c6f81435f113e": "{count} hidden",
   "f130f6f43fcae9f2": "Orchestrated by {name} · {count, plural, one {# agent} other {# agents}} · {elapsed}",
   "bd3fecb39f3a186d": "This task is loading or no longer exists.",
   "a6d259b2c79fc536": [
@@ -13581,7 +13605,6 @@
   "9e91e9a77b664e4e": "Не удалось запустить гид по ревью",
   "ab82650f0e811d54": "{name} has no page to show. Its index.html is missing or over 512 KB.",
   "620de25994a059b5": "Mod",
-  "4ce772d5cdaf7162": "Unpin from sidebar",
   "a85e0da396441b29": "Pin to sidebar",
   "d548beb6b49fd2b7": "Remove {name}? Its folder is deleted from your computer.",
   "bcd565807174e919": "{name} is turned off. Turn it on in Settings → Mods.",
@@ -13607,12 +13630,6 @@
   "a0c25be4fd528b0b": "In sidebar",
   "d02d3885b7326a98": "On",
   "d9feac9dc1ea6ea4": "New theme",
-  "5ddc5b485b81fc54": "Change with Claude",
-  "b949b82e792e349d": "Turn off",
-  "f50334fb64f61ab8": "Manage mods",
-  "b42ed2a02ac09b8b": "New mod",
-  "962a6498f27dfa43": "Build a mod",
-  "97c52df70f439aec": "Mods",
   "fc5a3c73e4cf1196": "Warm sepia with amber accents, easy on the eyes at night",
   "d70dc1a3615f844f": "Neon bars that pulse outward from the centre",
   "72ab02f32fc2a6a9": "A dashboard of my token spend per project this week, with a goal bar",
