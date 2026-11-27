@@ -1,0 +1,218 @@
+name: Release VZN desktop
+
+# Builds VZN for macOS (Apple Silicon) and Windows (x64) and publishes the
+# installers plus electron-updater feeds (latest-mac.yml, latest.yml) to a
+# GitHub release. Installed apps check that release repository for updates.
+#
+# Push a tag like v0.2.0, or run it by hand with a version.
+#
+# Settings (repository Settings > Secrets and variables > Actions):
+#   vars.VZN_RELEASE_REPO        owner/name of the public repository that hosts releases
+#                                (default YuvrajxGarg/vzn-releases)
+#   secrets.VZN_RELEASE_TOKEN    token with Contents read/write on VZN_RELEASE_REPO; not
+#                                needed when releases go to this repository
+#   secrets.VZN_MAC_CERT_P12     base64 of the "VZN Local Signing" .p12 export
+#   secrets.VZN_MAC_CERT_PASSWORD  password of that .p12
+#   vars.VZN_MAC_SIGN_IDENTITY   certificate name (default "VZN Local Signing")
+
+on:
+  push:
+    tags: ["v*.*.*"]
+    # TEMP: dry-run build of this branch; remove before merge.
+    branches: ["claude/project-thread-ijey7g"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, like 0.2.0
+        required: true
+      publish:
+        description: Publish a GitHub release (off builds and uploads workflow artifacts only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_REPO: ${{ vars.VZN_RELEASE_REPO || 'YuvrajxGarg/vzn-releases' }}
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            version="${INPUT_VERSION#v}"
+            publish="$INPUT_PUBLISH"
+          elif [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            version="0.0.1"
+            publish="false"
+          else
+            version="${REF_NAME#v}"
+            publish="true"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version '$version' must look like 1.2.3." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}-${{ matrix.arch }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: mac
+            target: dmg
+            arch: arm64
+          - os: windows-2025
+            platform: win
+            target: nsis
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+
+      - name: Import macOS signing certificate
+        id: mac_signing
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          VZN_MAC_CERT_P12: ${{ secrets.VZN_MAC_CERT_P12 }}
+          VZN_MAC_CERT_PASSWORD: ${{ secrets.VZN_MAC_CERT_PASSWORD }}
+          IDENTITY: ${{ vars.VZN_MAC_SIGN_IDENTITY || 'VZN Local Signing' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VZN_MAC_CERT_P12" ]]; then
+            echo "::warning::VZN_MAC_CERT_P12 is not set. The Mac build is unsigned, so installed Macs cannot auto-update to it."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/vzn-signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          printf '%s' "$VZN_MAC_CERT_P12" | base64 -D > "$RUNNER_TEMP/vzn-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/vzn-signing.p12" -k "$keychain" -P "$VZN_MAC_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/vzn-signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # electron-builder only picks valid identities; a self-signed one needs explicit code-signing trust.
+          security find-certificate -c "$IDENTITY" -p "$keychain" > "$RUNNER_TEMP/vzn-signing.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/vzn-signing.pem"
+          security find-identity -v -p codesigning "$keychain"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build desktop artifact
+        shell: bash
+        env:
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ env.RELEASE_REPO }}
+          VZN_MAC_SIGN_IDENTITY: ${{ matrix.platform == 'mac' && (vars.VZN_MAC_SIGN_IDENTITY || 'VZN Local Signing') || '' }}
+        run: |
+          args=(
+            --platform "${{ matrix.platform }}"
+            --target "${{ matrix.target }}"
+            --arch "${{ matrix.arch }}"
+            --build-version "${{ needs.version.outputs.version }}"
+            --verbose
+          )
+          if [[ "${{ steps.mac_signing.outputs.signed }}" == "true" ]]; then
+            args+=(--signed)
+          fi
+          vp run dist:desktop:artifact "${args[@]}"
+
+      - name: Verify Mac signature
+        if: steps.mac_signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          app="$(find release -maxdepth 3 -name 'VZN.app' -type d | head -n 1)"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dvv "$app" 2>&1 | grep -E 'Authority|Identifier|TeamIdentifier'
+
+      - name: Collect release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-publish
+          shopt -s nullglob
+          for file in release/*.dmg release/*.zip release/*.exe release/*.blockmap release/*.yml; do
+            [[ "$file" == */builder-debug.yml ]] && continue
+            cp "$file" release-publish/
+          done
+          ls -la release-publish
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vzn-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-publish/*
+          if-no-files-found: error
+
+      - name: Remove signing keychain
+        if: always() && steps.mac_signing.outputs.signed == 'true'
+        shell: bash
+        run: security delete-keychain "$RUNNER_TEMP/vzn-signing.keychain-db" || true
+
+  publish:
+    name: Publish release
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vzn-*
+          path: release-publish
+          merge-multiple: true
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.VZN_RELEASE_TOKEN || github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          ls -la release-publish
+          if gh release view "$tag" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+            gh release upload "$tag" release-publish/* --repo "$RELEASE_REPO" --clobber
+          else
+            gh release create "$tag" release-publish/* --repo "$RELEASE_REPO" \
+              --title "VZN $VERSION" \
+              --notes "VZN $VERSION, built from ${SOURCE_SHA:0:7}." \
+              --latest
+          fi

@@ -49,16 +49,33 @@ function ReleaseNotesLink({
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  restart?: () => void,
 ): void {
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
-  toastManager.add({
+  const toastId = toastManager.add({
     type: "success",
-    title: m(msg("Update downloaded")),
+    title: m(msg("Update ready")),
     description: (
       <>
-        <T>Restart the app from the update button to install it.</T>
+        {restart ? (
+          <T>Restart VZN to finish updating.</T>
+        ) : (
+          <T>Restart the app from the update button to install it.</T>
+        )}
         {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
       </>
     ),
+    ...(restart
+      ? {
+          timeout: 0,
+          actionProps: {
+            children: m(msg("Restart now")),
+            onClick: () => {
+              toastManager.close(toastId);
+              restart();
+            },
+          },
+        }
+      : {}),
   });
 }

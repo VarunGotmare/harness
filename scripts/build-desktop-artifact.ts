@@ -1649,6 +1649,13 @@ const AzureTrustedSigningOptionsConfig = Config.all({
   ),
 });
 
+// VZN signs Mac builds with a self-signed certificate (no Apple Developer ID); this names it.
+const MacSelfSignIdentityConfig = Config.String("VZN_MAC_SIGN_IDENTITY").pipe(
+  Config.map((value) => value.trim()),
+  Config.option,
+  Config.map(Option.filter((value) => value.length > 0)),
+);
+
 const BuildEnvConfig = Config.all({
   platform: Config.schema(BuildPlatform, "T3CODE_DESKTOP_PLATFORM").pipe(Config.option),
   target: Config.String("T3CODE_DESKTOP_TARGET").pipe(Config.option),
@@ -2877,6 +2884,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac") {
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
+    const macSelfSignIdentity = Option.getOrUndefined(yield* MacSelfSignIdentityConfig);
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
@@ -2924,6 +2932,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(signed && macSelfSignIdentity !== undefined
+        ? { identity: macSelfSignIdentity, notarize: false }
+        : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
@@ -3907,8 +3918,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
+  const macSelfSignIdentity = Option.getOrUndefined(yield* MacSelfSignIdentityConfig);
+  // A self-signed identity has no Apple team, provisioning profile or notarization.
   const configuredMacPasskeySigning =
-    options.platform === "mac" && options.signed
+    options.platform === "mac" && options.signed && macSelfSignIdentity === undefined
       ? yield* Effect.try({
           try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
           catch: MacPasskeySigningConfigurationResolutionError.fromCause,

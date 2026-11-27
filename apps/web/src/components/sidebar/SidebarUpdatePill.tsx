@@ -155,7 +155,10 @@ export async function downloadLocalUpdate(
   try {
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      const version = getDesktopUpdateDownloadedVersion(result.state) ?? undefined;
+      showDesktopUpdateDownloadedToast(bridge, result.state, () => {
+        void installLocalUpdate(bridge, reportError, version);
+      });
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
