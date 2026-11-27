@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   CommandId,
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -68,3 +69,23 @@ export const ThreadMetadataMcpUpdateResult = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type ThreadMetadataMcpUpdateResult = typeof ThreadMetadataMcpUpdateResult.Type;
+
+export const MessageReactMcpInput = Schema.Struct({
+  threadId: Schema.optional(ThreadId),
+  messageId: Schema.optional(MessageId).annotate({
+    description: "Message to react to. Omit for the latest user message.",
+  }),
+  emoji: TrimmedNonEmptyString.check(Schema.isMaxLength(16)).annotate({
+    description: "One emoji, such as 👀 (seen) or ✅ (done).",
+  }),
+  remove: Schema.optional(Schema.Boolean),
+});
+export type MessageReactMcpInput = typeof MessageReactMcpInput.Type;
+
+export const MessageReactMcpResult = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  emoji: Schema.String,
+  reacted: Schema.Boolean,
+});
+export type MessageReactMcpResult = typeof MessageReactMcpResult.Type;

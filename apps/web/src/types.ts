@@ -89,6 +89,7 @@ export interface ChatMessage {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+  readonly reactions?: ReadonlyArray<import("@t3tools/contracts").OrchestrationV2MessageReaction>;
 }
 
 export interface ProposedPlan {

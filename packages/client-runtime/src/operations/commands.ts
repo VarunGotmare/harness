@@ -628,6 +628,24 @@ export const setThreadTag = Effect.fn("EnvironmentCommands.setThreadTag")(functi
   });
 });
 
+export interface SetMessageReactionInput extends ThreadCommandInput {
+  readonly messageId: MessageId;
+  readonly emoji: string;
+  readonly reacted: boolean;
+}
+export const setMessageReaction = Effect.fn("EnvironmentCommands.setMessageReaction")(function* (
+  input: SetMessageReactionInput,
+) {
+  return yield* dispatch({
+    type: "message.reaction.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    messageId: input.messageId,
+    reaction: { emoji: input.emoji, by: "user" },
+    reacted: input.reacted,
+  });
+});
+
 export interface SetThreadAutoSettleInput extends ThreadCommandInput {
   readonly enabled: boolean;
 }

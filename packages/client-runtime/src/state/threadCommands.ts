@@ -50,6 +50,7 @@ import {
   setThreadInteractionMode,
   setThreadRuntimeMode,
   pinThread,
+  setMessageReaction,
   setThreadTag,
   reorderPinnedThread,
   reorderActiveThread,
@@ -310,6 +311,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setTag: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-tag",
       execute: setThreadTag,
+      scheduler,
+      concurrency,
+    }),
+    setMessageReaction: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-message-reaction",
+      execute: setMessageReaction,
       scheduler,
       concurrency,
     }),

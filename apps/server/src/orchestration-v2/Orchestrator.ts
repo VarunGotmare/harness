@@ -707,6 +707,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.interrupt.unresponsive":
     case "thread.stop":
     case "provider.switch":
+    case "message.reaction.set":
       return command.threadId;
     case "delegated_task.request":
     case "delegated_task.remote.request":
@@ -10359,6 +10360,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const setMessageReaction = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.reaction.set" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const {
+      messages: [message],
+    } = yield* loadProjectionForCommand(command, ["messages"], {
+      messageIds: [command.messageId],
+    });
+    const { turnItems } =
+      message === undefined
+        ? { turnItems: [] }
+        : yield* loadProjectionForCommand(command, ["turnItems"], {
+            turnItemRunIds: [message.runId],
+            turnItemTypes: ["user_message", "assistant_message"],
+          });
+    const item = turnItems.find(
+      (candidate) =>
+        (candidate.type === "user_message" || candidate.type === "assistant_message") &&
+        candidate.messageId === command.messageId,
+    );
+    if (item === undefined || (item.type !== "user_message" && item.type !== "assistant_message")) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Message ${command.messageId} is not in thread ${command.threadId}.`,
+      });
+    }
+    const same = (reaction: { readonly emoji: string; readonly by: string }) =>
+      reaction.emoji === command.reaction.emoji && reaction.by === command.reaction.by;
+    const current = item.reactions ?? [];
+    if (current.some(same) === command.reacted) return;
+    // A reaction is not an edit, so the message keeps its time and place.
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      ...(item.runId === null ? {} : { runId: item.runId }),
+      ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+      occurredAt: yield* DateTime.now,
+      payload: {
+        ...item,
+        reactions: command.reacted
+          ? [...current, command.reaction]
+          : current.filter((reaction) => !same(reaction)),
+      },
+    });
+  });
+
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -16289,6 +16341,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "thread.pull-request-watch.checks-reopen":
         yield* dispatchThreadMutation(command, events, effects);
+        break;
+      case "message.reaction.set":
+        yield* setMessageReaction(command, events);
         break;
       case "thread.pull-request-watch.sync":
         yield* dispatchPullRequestWatchSync(command, events, effects);

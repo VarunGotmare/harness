@@ -1,5 +1,7 @@
 import {
   CommandId,
+  type MessageReactMcpInput,
+  type MessageReactMcpResult,
   OrchestratorMcpFailure,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -13,7 +15,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { threadNotFound } from "./threadAccess.ts";
@@ -25,6 +29,10 @@ export class ThreadMetadataMcpService extends Context.Service<
       scope: McpInvocationScope,
       input: ThreadMetadataMcpUpdateInput,
     ) => Effect.Effect<ThreadMetadataMcpUpdateResult, OrchestratorMcpFailure>;
+    readonly react: (
+      scope: McpInvocationScope,
+      input: MessageReactMcpInput,
+    ) => Effect.Effect<MessageReactMcpResult, OrchestratorMcpFailure>;
   }
 >()("t3/mcp/ThreadMetadataMcpService") {}
 
@@ -43,7 +51,7 @@ function stablePart(value: string): string {
 function commandId(input: {
   readonly scope: McpInvocationScope;
   readonly threadId: ThreadId;
-  readonly action: ThreadMetadataMcpAction;
+  readonly action: ThreadMetadataMcpAction | "react";
   readonly requestKey: string;
 }): CommandId {
   return CommandId.make(
@@ -112,6 +120,7 @@ function resultFromThread(input: {
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
 
   const update = Effect.fn("ThreadMetadataMcpService.update")(function* (
     scope: McpInvocationScope,
@@ -197,7 +206,56 @@ const make = Effect.gen(function* () {
     });
   });
 
-  return ThreadMetadataMcpService.of({ update });
+  const react = Effect.fn("ThreadMetadataMcpService.react")(function* (
+    scope: McpInvocationScope,
+    input: MessageReactMcpInput,
+  ) {
+    if (!scope.capabilities.has("orchestration")) {
+      return yield* failure(
+        "capability_denied",
+        "This MCP credential does not grant orchestration capabilities.",
+      );
+    }
+    const threadId = input.threadId ?? scope.thread?.threadId;
+    if (threadId === undefined) {
+      return yield* failure(
+        "target_required",
+        "Pass threadId: this MCP client is not running inside a T3 thread.",
+      );
+    }
+    const messageId =
+      input.messageId ??
+      (Option.isSome(projections)
+        ? yield* projections.value
+            .getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] })
+            .pipe(
+              Effect.map(({ messages }) => messages.at(-1)?.id),
+              Effect.mapError((error) => failure("orchestration_error", errorMessage(error))),
+            )
+        : undefined);
+    if (messageId === undefined) {
+      return yield* failure("target_required", `Thread ${threadId} has no user message yet.`);
+    }
+    const reacted = input.remove !== true;
+    const requestKey = yield* random.uuidV4();
+    yield* threadManagement
+      .dispatch({
+        type: "message.reaction.set",
+        commandId: commandId({ scope, threadId, action: "react", requestKey }),
+        threadId,
+        messageId,
+        reaction: { emoji: input.emoji, by: "agent" },
+        reacted,
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to react: ${errorMessage(error)}`),
+        ),
+      );
+    return { threadId, messageId, emoji: input.emoji, reacted };
+  });
+
+  return ThreadMetadataMcpService.of({ update, react });
 });
 
 export const layer: Layer.Layer<

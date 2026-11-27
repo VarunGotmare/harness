@@ -1529,6 +1529,13 @@ export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Typ
 export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
+/** An emoji on a message, from the person or from an agent, such as 👀 when seen and ✅ when done. */
+export const OrchestrationV2MessageReaction = Schema.Struct({
+  emoji: TrimmedNonEmptyString.check(Schema.isMaxLength(16)),
+  by: Schema.Literals(["user", "agent"]),
+});
+export type OrchestrationV2MessageReaction = typeof OrchestrationV2MessageReaction.Type;
+
 export const OrchestrationV2ConversationMessage = Schema.Struct({
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
@@ -1921,6 +1928,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
+    reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -1939,6 +1947,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("assistant_message"),
+    reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
     phase: Schema.optional(AssistantMessagePhase),
     /** The provider sent this mid-turn, apart from the turn's answer. */
     delivery: Schema.optional(Schema.Literal("async")),
@@ -2826,6 +2835,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
+    reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -2842,6 +2852,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("assistant_message"),
+    reactions: Schema.optional(Schema.Array(OrchestrationV2MessageReaction)),
     phase: Schema.optional(AssistantMessagePhase),
     /** The provider sent this mid-turn, apart from the turn's answer. */
     delivery: Schema.optional(Schema.Literal("async")),
@@ -3458,6 +3469,14 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     tag: ThreadTag,
     tagged: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("message.reaction.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    reaction: OrchestrationV2MessageReaction,
+    reacted: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
