@@ -15,6 +15,7 @@ import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
+import { VznChatFolders } from "../vzn/VznChatFolders";
 import ProjectScriptsControl, {
   type NewProjectScriptInput,
   type ProjectScriptActionResult,
@@ -305,6 +306,19 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                     ) : null}
                   </div>
                 </ThreadDetailsSection>
+              ) : null}
+
+              {density === "full" &&
+              !props.draftId &&
+              props.isServerThread &&
+              project !== null &&
+              serverConfig !== undefined ? (
+                <VznChatFolders
+                  environmentId={props.environmentId}
+                  projectId={props.projectId}
+                  threadId={props.threadId}
+                  isScratch={isScratchProject(project, serverConfig.scratchWorkspaceRoot)}
+                />
               ) : null}
 
               {density === "full" && !props.draftId && visible.servers ? (

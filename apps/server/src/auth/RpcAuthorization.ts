@@ -201,6 +201,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.claudeAgentsList]: AuthOrchestrationReadScope,
   [WS_METHODS.claudeAgentsSave]: AuthProvidersManageScope,
   [WS_METHODS.claudeAgentsRemove]: AuthProvidersManageScope,
+  [WS_METHODS.claudeAgentsProjectNotesGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.claudeAgentsProjectNotesSet]: AuthOrchestrationOperateScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,
   [WS_METHODS.assetsPersistChatAttachments]: AuthOrchestrationOperateScope,
   [WS_METHODS.attachmentsCreateUploadUrl]: AuthOrchestrationOperateScope,

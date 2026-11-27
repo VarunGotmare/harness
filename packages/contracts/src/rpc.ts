@@ -496,6 +496,9 @@ import {
   ClaudeAgentsListResult,
   ClaudeAgentsRemoveInput,
   ClaudeAgentsRemoveResult,
+  ClaudeProjectNotes,
+  ClaudeProjectNotesGetInput,
+  ClaudeProjectNotesSetInput,
   ClaudeAgentsSaveInput,
   ClaudeAgentsSaveResult,
 } from "./claudeAgents.ts";
@@ -528,6 +531,8 @@ export const WS_METHODS = {
   claudeAgentsList: "claudeAgents.list",
   claudeAgentsSave: "claudeAgents.save",
   claudeAgentsRemove: "claudeAgents.remove",
+  claudeAgentsProjectNotesGet: "claudeAgents.projectNotesGet",
+  claudeAgentsProjectNotesSet: "claudeAgents.projectNotesSet",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1816,6 +1821,18 @@ const WsClaudeAgentsRemoveRpc = Rpc.make(WS_METHODS.claudeAgentsRemove, {
   error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
 });
 
+const WsClaudeAgentsProjectNotesGetRpc = Rpc.make(WS_METHODS.claudeAgentsProjectNotesGet, {
+  payload: ClaudeProjectNotesGetInput,
+  success: ClaudeProjectNotes,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
+const WsClaudeAgentsProjectNotesSetRpc = Rpc.make(WS_METHODS.claudeAgentsProjectNotesSet, {
+  payload: ClaudeProjectNotesSetInput,
+  success: ClaudeProjectNotes,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2715,6 +2732,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsClaudeAgentsListRpc,
   WsClaudeAgentsSaveRpc,
   WsClaudeAgentsRemoveRpc,
+  WsClaudeAgentsProjectNotesGetRpc,
+  WsClaudeAgentsProjectNotesSetRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

@@ -62,3 +62,21 @@ export class ClaudeAgentsError extends Schema.TaggedError<ClaudeAgentsError>()(
   "ClaudeAgentsError",
   { message: Schema.String },
 ) {}
+
+/** A project's standing instructions and memory, which every agent in it reads. */
+export const ClaudeProjectNotes = Schema.Struct({
+  instructions: Schema.String,
+  memory: Schema.String,
+});
+export type ClaudeProjectNotes = typeof ClaudeProjectNotes.Type;
+
+export const ClaudeProjectNotesGetInput = Schema.Struct({
+  projectId: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/)),
+});
+export type ClaudeProjectNotesGetInput = typeof ClaudeProjectNotesGetInput.Type;
+
+export const ClaudeProjectNotesSetInput = Schema.Struct({
+  ...ClaudeProjectNotesGetInput.fields,
+  ...ClaudeProjectNotes.fields,
+});
+export type ClaudeProjectNotesSetInput = typeof ClaudeProjectNotesSetInput.Type;

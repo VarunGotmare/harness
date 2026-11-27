@@ -339,6 +339,8 @@ const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 // Enough to scan; typing narrows the rest.
 const REPOSITORY_PICKER_LIMIT = 50;
+// Where picked repositories are cloned; the Git URL source still lets you choose a folder.
+const MANAGED_REPOSITORIES_ROOT = "~/.vzn/repos";
 
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
@@ -2334,29 +2336,37 @@ function OpenCommandPaletteDialog(props: {
       }
       const repository = lookupResult.value;
       const remoteUrl = getDefaultCloneUrl(repository);
-      const destinationPath = getDefaultCloneDestination(
-        addProjectCloneFlow.environmentId,
-        remoteUrl,
-        repository.nameWithOwner,
+      // Like Claude Code on the web: a picked repository clones into VZN's own folder, no prompt.
+      // One already added opens instead of cloning twice.
+      const existing = projects.find(
+        (project) =>
+          project.environmentId === addProjectCloneFlow.environmentId &&
+          project.archivedAt == null &&
+          project.repositoryIdentity?.webUrl?.toLowerCase() === repository.url.toLowerCase(),
       );
-      setAddProjectCloneFlow({
-        step: "confirm",
-        environmentId: addProjectCloneFlow.environmentId,
-        source: addProjectCloneFlow.source,
-        repositoryInput: rawRepository,
-        repository,
-        remoteUrl,
-      });
-      setHighlightedItemValue(null);
-      setQuery(destinationPath);
-      setBrowseGeneration((generation) => generation + 1);
+      if (existing) {
+        setOpen(false);
+        await openAddedProject(scopeProjectRef(existing.environmentId, existing.id));
+        return;
+      }
+      await cloneRepositoryInto(
+        { environmentId: addProjectCloneFlow.environmentId, remoteUrl },
+        `${MANAGED_REPOSITORIES_ROOT}/${repository.nameWithOwner}`,
+      );
       return;
     }
 
-    const rawDestination = (destinationPathInput ?? query).trim();
+    await cloneRepositoryInto(addProjectCloneFlow, destinationPathInput ?? query);
+  }
+
+  async function cloneRepositoryInto(
+    target: { readonly environmentId: EnvironmentId; readonly remoteUrl: string },
+    rawDestinationInput: string,
+  ): Promise<void> {
+    const rawDestination = rawDestinationInput.trim();
     if (
-      !readEnvironmentScope(addProjectCloneFlow.environmentId, AuthSourceControlWriteScope) ||
-      !readEnvironmentScope(addProjectCloneFlow.environmentId, AuthOrchestrationOperateScope)
+      !readEnvironmentScope(target.environmentId, AuthSourceControlWriteScope) ||
+      !readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
     ) {
       toastManager.add(
         stackedThreadToast({
@@ -2403,12 +2413,12 @@ function OpenCommandPaletteDialog(props: {
 
     setIsRemoteProjectCloning(true);
     const startResult = await startProjectClone({
-      environmentId: addProjectCloneFlow.environmentId,
+      environmentId: target.environmentId,
       input: {
         projectId: newProjectId(),
         title: inferProjectTitleFromPath(destinationPath),
         createdAt: new Date().toISOString(),
-        remoteUrl: addProjectCloneFlow.remoteUrl,
+        remoteUrl: target.remoteUrl,
         destinationPath,
       },
     });
@@ -2426,14 +2436,8 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
     setOpen(false);
-    void suggestAppAccessForRemote(
-      addProjectCloneFlow.environmentId,
-      addProjectCloneFlow.remoteUrl,
-    );
-    const projectRef = scopeProjectRef(
-      addProjectCloneFlow.environmentId,
-      startResult.value.projectId,
-    );
+    void suggestAppAccessForRemote(target.environmentId, target.remoteUrl);
+    const projectRef = scopeProjectRef(target.environmentId, startResult.value.projectId);
     await waitForProject(projectRef, 3_000).catch(() => null);
     const navigationResult = await settlePromise(() => openAddedProject(projectRef));
     if (navigationResult._tag === "Failure") {

@@ -12720,6 +12720,10 @@
   "0f488e6cbaeda3dc": "{name} finished",
   "0ff1e6dd4b3d48b0": "{from} handed work to {to}",
   "b2be70822d55f16a": "打开",
+  "2d14ea83f0b0e4b4": "This chat could not become a project",
+  "289639d87f4c3a32": "Add folder or repo",
+  "01bd31d1aa0016c3": "Folders and repos",
+  "d21c4eae6a4e0cd9": "This chat can read, edit and run commands in every folder listed here.",
   "d25661576338fcf0": "等你处理",
   "4dccb48528cb04d2": "Blocked",
   "2a1419da20c2bb27": "排队中",
@@ -12759,6 +12763,37 @@
   "d4b3fe97dd0501a8": "指令",
   "677679d93def1d7c": "Lead agent",
   "aba29e77e52bca46": "删除",
+  "6c5244110518048b": "Could not save the project notes",
+  "53bc22a1645fcd58": "For example: use pnpm, keep PRs small, never touch the billing folder.",
+  "70294dfee6746e7f": "Empty so far.",
+  "7b4c6014fb1af244": "Coordinator",
+  "e85724fa5c50dd75": "The message could not be sent",
+  "90ab41bf95be96fc": "Ask {name} to plan and split the work…",
+  "60b4e1bd1f50cb1a": "Add a lead agent on the Agents page first.",
+  "bb081b4501ebd5a7": "Send",
+  "e39b7d832371c0eb": "Instructions and memory",
+  "65794272d89716d6": "Every chat and agent in this project follows these.",
+  "73c406d32b5f489f": "Lasting facts agents saved here. They read it in every thread and add to it.",
+  "16c092cf717cd082": "This project is loading or no longer exists.",
+  "f5f26f492afbe5f5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " folders · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " threads"
+  ],
+  "6e72b92e66f4b7a5": "Coordinator",
+  "3634ac207ff5167e": "No lead agent",
+  "919d0601a4ce71ed": "Plans the work and opens a thread for each part.",
+  "7de6cc7b1fe0d9e6": "Threads",
+  "c1a5a4b049a6003d": "Threads the coordinator opens show up here with their agent, model and status.",
   "bd4cb5ba010230a7": [
     {
       "i": 1,
@@ -12767,8 +12802,22 @@
     },
     " projects"
   ],
-  "faaf3fc1c97e4142": "Last task",
-  "3dcf1e399ed0187c": "No tasks or chats in this project yet.",
+  "fbef88b9aac20aa4": "Folders",
+  "786ffe6d75255ac0": "Last activity",
+  "7bcdb0ae8e897bea": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " working"
+  ],
   "205f38af58ca5d1a": [
     "Files changed in the last ",
     {

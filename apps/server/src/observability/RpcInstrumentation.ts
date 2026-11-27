@@ -213,6 +213,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.claudeAgentsList]: "workspace",
   [WS_METHODS.claudeAgentsSave]: "workspace",
   [WS_METHODS.claudeAgentsRemove]: "workspace",
+  [WS_METHODS.claudeAgentsProjectNotesGet]: "workspace",
+  [WS_METHODS.claudeAgentsProjectNotesSet]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",
   [WS_METHODS.assetsCreateUrl]: "workspace",

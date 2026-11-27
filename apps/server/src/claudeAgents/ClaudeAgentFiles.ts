@@ -5,6 +5,7 @@ import {
   type ClaudeAgentsListResult,
   type ClaudeAgentsRemoveInput,
   type ClaudeAgentsSaveInput,
+  type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -222,12 +223,80 @@ export function claudeAgentInstructions(
   ].join("\n\n");
 }
 
+const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+// Kept beside the agents, outside every repository, so notes never show up as a git change.
+const projectNotesDirectory = Effect.fnUntraced(function* (projectId: string) {
+  const path = yield* Path.Path;
+  const home = yield* resolveClaudeHomePath({ homePath: "" }, process.env);
+  return path.join(home, "vzn", "projects", projectId);
+});
+
+export const readProjectNotes = Effect.fn("ClaudeAgentFiles.readProjectNotes")(function* (
+  projectId: string,
+) {
+  if (!PROJECT_ID.test(projectId)) return { instructions: "", memory: "" };
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* projectNotesDirectory(projectId);
+  const [instructions, memory] = yield* Effect.all([
+    readOptional(fileSystem, path.join(directory, "instructions.md")),
+    readOptional(fileSystem, path.join(directory, "memory.md")),
+  ]);
+  return { instructions: instructions ?? "", memory: memory ?? "" };
+});
+
+export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")(function* (
+  input: ClaudeProjectNotesSetInput,
+) {
+  if (!PROJECT_ID.test(input.projectId)) return yield* fail("Unknown project.");
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* projectNotesDirectory(input.projectId);
+  yield* Effect.gen(function* () {
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(directory, "instructions.md"), input.instructions);
+    yield* fileSystem.writeFileString(path.join(directory, "memory.md"), input.memory);
+  }).pipe(Effect.mapError(() => fail("The project notes could not be saved.")));
+  return { instructions: input.instructions, memory: input.memory };
+});
+
+function projectNotesInstructions(notes: {
+  readonly instructions: string;
+  readonly memory: string;
+  readonly memoryPath: string;
+}): string {
+  return [
+    notes.instructions.trim() === ""
+      ? null
+      : `Project instructions from the user. Follow them in this project:\n${notes.instructions.trim()}`,
+    [
+      `Project memory lives in ${notes.memoryPath}. It holds lasting facts about this project from earlier threads.`,
+      notes.memory.trim() === "" ? "It is empty so far." : `It says:\n${notes.memory.trim()}`,
+      "When you learn something a later thread would otherwise have to ask the user again, such as a decision, a preference or where something lives, append it to that file as one short line. Keep it under 4 KB, and do not save secrets.",
+    ].join("\n"),
+  ]
+    .filter((part): part is string => part !== null)
+    .join("\n\n");
+}
+
 export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
   function* (thread: {
     readonly title: string;
+    readonly projectId?: string | undefined;
     readonly tags?: ReadonlyArray<string> | undefined;
   }) {
     const { agents } = yield* listClaudeAgents();
-    return claudeAgentInstructions(agents, thread);
+    const path = yield* Path.Path;
+    const notes =
+      thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
+        ? null
+        : projectNotesInstructions({
+            ...(yield* readProjectNotes(thread.projectId)),
+            memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
+          });
+    const parts = [claudeAgentInstructions(agents, thread), notes].filter(
+      (part): part is string => part !== undefined && part !== null,
+    );
+    return parts.length === 0 ? undefined : parts.join("\n\n");
   },
 );

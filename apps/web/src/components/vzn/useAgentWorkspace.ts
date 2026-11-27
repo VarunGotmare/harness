@@ -1,10 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import {
   ProviderInstanceId,
   type ClaudeAgentDefinition,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext } from "react";
@@ -16,6 +20,7 @@ import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 import {
@@ -99,11 +104,17 @@ export function useAgentWorkspace() {
     agent: VznAgent,
     task: string,
     project: EnvironmentProject,
-    options?: { readonly open?: boolean },
+    options?: {
+      readonly open?: boolean | "chat";
+      readonly title?: string;
+      readonly tags?: ReadonlyArray<string>;
+      /** False keeps the thread in the project folder, as a coordinator that only delegates. */
+      readonly worktree?: boolean;
+    },
   ) => {
     const threadId = newThreadId();
     const createdAt = new Date().toISOString();
-    const title = `[${agent.label}] ${task.split("\n")[0]!.slice(0, 80)}`;
+    const title = `[${agent.label}] ${options?.title ?? task.split("\n")[0]!.slice(0, 80)}`;
     const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
     const runtimeMode = agentRuntimeMode(agent);
     // Two agents editing one checkout overwrite each other, so a task that starts while another
@@ -132,10 +143,12 @@ export function useAgentWorkspace() {
     });
     if (created._tag !== "Success") return false;
     // The server reads this tag to run the thread as the agent, so it goes on before the turn.
-    await setTag({
-      environmentId: project.environmentId,
-      input: { threadId, tag: agentTag(agent), tagged: true },
-    });
+    for (const tag of [agentTag(agent), ...(options?.tags ?? [])]) {
+      await setTag({
+        environmentId: project.environmentId,
+        input: { threadId, tag, tagged: true },
+      });
+    }
     const started = await startTurn({
       environmentId: project.environmentId,
       input: {
@@ -151,7 +164,7 @@ export function useAgentWorkspace() {
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         createdAt,
-        ...(busySibling || project.repositoryIdentity
+        ...(options?.worktree !== false && (busySibling || project.repositoryIdentity)
           ? {
               bootstrap: {
                 prepareWorktree: {
@@ -165,7 +178,12 @@ export function useAgentWorkspace() {
       },
     });
     if (started._tag !== "Success") return false;
-    if (options?.open !== false) {
+    if (options?.open === "chat") {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(project.environmentId, threadId)),
+      });
+    } else if (options?.open !== false) {
       void navigate({
         to: "/task/$taskEnvironmentId/$taskId",
         params: { taskEnvironmentId: project.environmentId, taskId: threadId },
@@ -174,5 +192,24 @@ export function useAgentWorkspace() {
     return true;
   };
 
-  return { ...roster, allThreads, threads, byAgent, projects, startTask };
+  /** A follow-up message to an agent's existing thread. */
+  const sendToThread = async (thread: EnvironmentThreadShell, agent: VznAgent, text: string) => {
+    const started = await startTurn({
+      environmentId: thread.environmentId,
+      input: {
+        threadId: thread.id,
+        message: { messageId: newMessageId(), role: "user", attachments: [], text },
+        modelSelection: thread.modelSelection ?? {
+          instanceId: CLAUDE_INSTANCE,
+          model: agentModel(agent),
+        },
+        runtimeMode: agentRuntimeMode(agent),
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        createdAt: new Date().toISOString(),
+      },
+    });
+    return started._tag === "Success";
+  };
+
+  return { ...roster, allThreads, threads, byAgent, projects, startTask, sendToThread };
 }

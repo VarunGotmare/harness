@@ -3230,6 +3230,10 @@ export const layerWsRpc = (
         [WS_METHODS.claudeAgentsList]: () => ClaudeAgentFiles.listClaudeAgents(),
         [WS_METHODS.claudeAgentsSave]: (input) => ClaudeAgentFiles.saveClaudeAgent(input),
         [WS_METHODS.claudeAgentsRemove]: (input) => ClaudeAgentFiles.removeClaudeAgent(input),
+        [WS_METHODS.claudeAgentsProjectNotesGet]: (input) =>
+          ClaudeAgentFiles.readProjectNotes(input.projectId),
+        [WS_METHODS.claudeAgentsProjectNotesSet]: (input) =>
+          ClaudeAgentFiles.writeProjectNotes(input),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:
