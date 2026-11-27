@@ -12149,6 +12149,8 @@
   "3cef7762c22f5fb1": "プロバイダーのステータスが変わるまで非表示",
   "0f90824868d6c3af": "新しいスレッド ({shortcut})",
   "201317aac48d4d9f": "スレッドの検索をクリア",
+  "557c6dc8bfa0b8b9": "Show recent chats first",
+  "abc4711391a1460b": "Group chats by project",
   "bcda2ccaa871dc46": "現在のプロジェクトで新しいスレッド: Shift+クリック ({shortcut})",
   "aa5c379423baace1": "現在のプロジェクトで新しいスレッド: Shift+クリック",
   "9d9d32b401d2931a": "{count, plural, other {{count} 個のターミナルプロセスが実行中}}",

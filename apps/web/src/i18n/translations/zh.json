@@ -12217,6 +12217,8 @@
   "3cef7762c22f5fb1": "忽略直到提供方状态变化",
   "0f90824868d6c3af": "新建会话（{shortcut}）",
   "201317aac48d4d9f": "清除会话搜索",
+  "557c6dc8bfa0b8b9": "Show recent chats first",
+  "abc4711391a1460b": "Group chats by project",
   "bcda2ccaa871dc46": "在当前项目中新建会话：Shift+点击（{shortcut}）",
   "aa5c379423baace1": "在当前项目中新建会话：Shift+单击",
   "9d9d32b401d2931a": "{count, plural, other {{count} 个终端进程正在运行}}",

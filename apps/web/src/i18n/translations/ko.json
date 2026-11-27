@@ -12145,6 +12145,8 @@
   "3cef7762c22f5fb1": "제공자 상태가 바뀔 때까지 닫기",
   "0f90824868d6c3af": "새 스레드({shortcut})",
   "201317aac48d4d9f": "스레드 검색어 지우기",
+  "557c6dc8bfa0b8b9": "Show recent chats first",
+  "abc4711391a1460b": "Group chats by project",
   "bcda2ccaa871dc46": "현재 프로젝트에서 새 스레드: Shift+클릭({shortcut})",
   "aa5c379423baace1": "현재 프로젝트에서 새 스레드: Shift+클릭",
   "9d9d32b401d2931a": "{count, plural, other {터미널 프로세스 {count}개 실행 중}}",

@@ -12201,6 +12201,8 @@
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
   "0f90824868d6c3af": "Ny tråd ({shortcut})",
   "201317aac48d4d9f": "Rensa trådsökningen",
+  "557c6dc8bfa0b8b9": "Show recent chats first",
+  "abc4711391a1460b": "Group chats by project",
   "bcda2ccaa871dc46": "Ny tråd i aktuellt projekt: Shift+klick ({shortcut})",
   "aa5c379423baace1": "Ny tråd i aktuellt projekt: Shift+klick",
   "9d9d32b401d2931a": "{count, plural, one {{count} terminalprocess körs} other {{count} terminalprocesser körs}}",

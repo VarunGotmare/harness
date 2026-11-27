@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { ListIcon, ListTreeIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -29,6 +29,8 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  groupedByProject: boolean;
+  onToggleGrouping: () => void;
 }
 
 export function SidebarThreadHeader({
@@ -47,6 +49,8 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  groupedByProject,
+  onToggleGrouping,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const resultsVisible = isSearching && searchResultCount > 0;
@@ -98,6 +102,12 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        <SidebarHeaderIconButton
+          label={groupedByProject ? gt("Show recent chats first") : gt("Group chats by project")}
+          onClick={onToggleGrouping}
+        >
+          {groupedByProject ? <ListTreeIcon /> : <ListIcon />}
+        </SidebarHeaderIconButton>
         <SidebarHeaderIconButton
           label={gt("New thread")}
           tooltip={

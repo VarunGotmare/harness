@@ -12188,6 +12188,8 @@
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
   "0f90824868d6c3af": "Nuevo hilo ({shortcut})",
   "201317aac48d4d9f": "Borrar búsqueda de hilos",
+  "557c6dc8bfa0b8b9": "Show recent chats first",
+  "abc4711391a1460b": "Group chats by project",
   "bcda2ccaa871dc46": "Nuevo hilo en el proyecto actual: Shift+clic ({shortcut})",
   "aa5c379423baace1": "Nuevo hilo en el proyecto actual: Shift+clic",
   "9d9d32b401d2931a": "{count, plural, one {{count} proceso de terminal en ejecución} other {{count} procesos de terminal en ejecución}}",
