@@ -76,7 +76,12 @@ function textOutputs(text: string): Output[] {
 
 // ---------- names and one-line summaries ----------
 
+const VZN: Record<string, string> = {
+  ask_user: "Asked you", start_thread: "Started thread", list_threads: "Checked threads", read_thread: "Read thread",
+  message_thread: "Messaged thread", stop_thread: "Stopped thread", approve: "Asked to allow",
+};
 export function toolLabel(name: string) {
+  if (name.startsWith("mcp__vzn__")) return VZN[name.slice(10)] ?? name.slice(10);
   if (!name.startsWith("mcp__")) return name;
   const [, server = "", ...rest] = name.split("__");
   const s = server.replace(/^claude_ai_/, "").replace(/^plugin_[^_]+_/, "").replace(/_/g, " ");
@@ -97,7 +102,9 @@ function argOf(st: Step, cwd: string): ReactNode {
   if (i.url) return <Ref target={String(i.url)}>{String(i.url).replace(/^https?:\/\//, "")}</Ref>;
   if (i.pattern) return <code>{String(i.pattern)}{i.path ? ` in ${rel(String(i.path), cwd)}` : ""}</code>;
   if (i.query) return <span>“{String(i.query)}”</span>;
-  if (st.name === "Agent" || st.name === "Task") return <span>{String(i.description ?? i.subagent_type ?? "")}</span>;
+  if (st.name === "Agent" || st.name === "Task") return <span>{i.subagent_type ? <b>@{String(i.subagent_type)} </b> : null}{String(i.description ?? "")}</span>;
+  if (st.name === "mcp__vzn__ask_user") return <span>{String(i.question ?? "")}</span>;
+  if (st.name === "mcp__vzn__start_thread") return <span><b>{String(i.title ?? "")}</b>{i.model ? <span className="mute"> · {String(i.model)}</span> : null}{i.agent ? <span className="mute"> · @{String(i.agent)}</span> : null}</span>;
   const pr = paramsOf(i);
   const prompt = pr.prompt ?? pr.text ?? pr.title ?? pr.id ?? pr.name;
   if (prompt) return <span>{String(prompt).slice(0, 140)}</span>;
@@ -124,6 +131,8 @@ function resultNote(st: Step): string {
     const n = r.content.trim() ? r.content.trim().split("\n").length : 0;
     return n ? `${n} result${n > 1 ? "s" : ""}` : "nothing found";
   }
+  if (st.name === "mcp__vzn__ask_user") return r.content.replace(/^The user answered:\s*/, "→ ").slice(0, 80);
+  if (st.name.startsWith("mcp__vzn__")) return "";
   if (st.name.startsWith("mcp__")) {
     try {
       const j = JSON.parse(r.content);
@@ -147,6 +156,9 @@ function summarize(steps: Step[], thinking: number) {
     else if (["Grep", "Glob", "LS", "ToolSearch"].includes(s.name)) c.search++;
     else if (s.name === "WebFetch" || s.name === "WebSearch") c.web++;
     else if (s.name === "Agent" || s.name === "Task") c.agent++;
+    else if (s.name === "mcp__vzn__start_thread") mcp.set("threads", (mcp.get("threads") ?? 0) + 1);
+    else if (s.name === "mcp__vzn__ask_user") mcp.set("a question", (mcp.get("a question") ?? 0) + 1);
+    else if (s.name.startsWith("mcp__vzn__")) continue;
     else if (s.name.startsWith("mcp__")) {
       const sv = toolLabel(s.name).split(" · ")[0];
       mcp.set(sv, (mcp.get(sv) ?? 0) + 1);
@@ -161,7 +173,7 @@ function summarize(steps: Step[], thinking: number) {
   if (c.search) parts.push(`searched ${c.search === 1 ? "once" : `${c.search} times`}`);
   if (c.web) parts.push(`browsed ${n(c.web, "page")}`);
   if (c.agent) parts.push(`used ${n(c.agent, "subagent")}`);
-  for (const [sv, k] of mcp) parts.push(`used ${sv}${k > 1 ? ` ×${k}` : ""}`);
+  for (const [sv, k] of mcp) parts.push(sv === "threads" ? `started ${n(k, "thread")}` : sv === "a question" ? `asked you ${k > 1 ? `${k} questions` : "a question"}` : `used ${sv}${k > 1 ? ` ×${k}` : ""}`);
   if (!parts.length && thinking) parts.push("thought");
   const s = parts.join(", ");
   return s ? s[0].toUpperCase() + s.slice(1) : "Worked";

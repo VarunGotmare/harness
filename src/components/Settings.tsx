@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type EngineInfo, type Settings } from "../api";
+import { api, on, type EngineInfo, type Settings } from "../api";
 import { ThemeCard } from "./ThemeCard";
 
 const FIELDS: { key: keyof Settings; label: string; hint: string; dir?: boolean }[] = [
@@ -72,6 +72,8 @@ export function SettingsView({ info, onSaved }: { info: EngineInfo | null; onSav
         </div>
       </div>
 
+      <ImportCard />
+
       <div className="card">
         <div className="card-h"><h3>Track terminal sessions too</h3></div>
         <div className="card-b">
@@ -95,5 +97,37 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
       </div>
       <div>{children}</div>
     </>
+  );
+}
+
+function ImportCard() {
+  const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
+  const [res, setRes] = useState("");
+  useEffect(() => {
+    const sub = on.importProgress(setProg);
+    return () => { sub.then((u) => u()); };
+  }, []);
+  const run = async () => {
+    setRes(""); setProg({ done: 0, total: 0 });
+    try {
+      const r = await api.importClaude();
+      setRes(`${r.imported} brought in, ${r.updated} updated, ${r.skipped} already here or empty.`);
+    } catch (e) { setRes(String(e)); }
+    setProg(null);
+  };
+  return (
+    <div className="card">
+      <div className="card-h"><h3>Claude Code history</h3><span className="sub">your terminal sessions, as VZN runs</span></div>
+      <div className="card-b">
+        <div className="sub" style={{ marginBottom: 10 }}>
+          VZN reads the transcripts in ~/.claude/projects on launch and adds new ones to your runs (marked CLI). Follow-ups continue the same Claude Code session, so you can pick up a terminal chat here. Nothing is uploaded and no tokens are used.
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button className="btn" onClick={run} disabled={!!prog}>{prog ? <><span className="spin" /> {prog.total ? `${prog.done} of ${prog.total}` : "Looking…"}</> : "Import now"}</button>
+          {prog && prog.total > 0 && <div className="meter" style={{ width: 200, height: 5 }}><i style={{ width: `${(prog.done / prog.total) * 100}%`, background: "var(--accent)" }} /></div>}
+          <span className="sub">{res}</span>
+        </div>
+      </div>
+    </div>
   );
 }

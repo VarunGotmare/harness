@@ -23,7 +23,15 @@ export interface Session {
   turns: number;
   duration_ms: number;
   project_id: string | null;
+  parent_id?: string | null;
+  kind?: "run" | "orchestrator" | "imported" | string;
+  agent?: string | null;
 }
+
+export interface Ask { id: string; session_id: string; tool_name: string; input: any; tool_use_id?: string; ts: number; gone?: boolean }
+export interface Agent { name: string; description: string; tools: string[]; model: string; color: string; body: string; scope: string; path: string }
+export interface SlashCmd { name: string; description: string; kind: string }
+export interface CityStat { cwd: string; project_id: string | null; runs: number; running: number; last: number; cost: number; edits: number; writes: number; files: number; tools: number }
 
 export type Payload =
   | { kind: "user_prompt"; text: string }
@@ -180,7 +188,18 @@ export const api = {
     effort?: string;
     useTasks?: boolean;
     projectId?: string;
+    agent?: string;
+    kind?: string;
   }) => invoke<string>("start_session", { args }),
+  listAsks: () => invoke<Ask[]>("list_asks"),
+  answerAsk: (id: string, reply: any) => invoke<void>("answer_ask", { id, reply }),
+  listAgents: (cwd?: string | null) => invoke<Agent[]>("list_agents", { cwd: cwd ?? null }),
+  saveAgent: (agent: Agent, cwd?: string | null, previous?: string | null) => invoke<Agent>("save_agent", { agent, cwd: cwd ?? null, previous: previous ?? null }),
+  deleteAgent: (path: string) => invoke<void>("delete_agent", { path }),
+  draftAgent: (description: string) => invoke<Partial<Agent>>("draft_agent", { description }),
+  listCommands: (cwd?: string | null) => invoke<SlashCmd[]>("list_commands", { cwd: cwd ?? null }),
+  importClaude: () => invoke<{ imported: number; updated: number; skipped: number }>("import_claude"),
+  cityStats: () => invoke<CityStat[]>("city_stats"),
   setSessionProject: (sessionId: string, projectId: string | null) => invoke<void>("set_session_project", { sessionId, projectId }),
   projects: () => invoke<Project[]>("list_projects"),
   saveProject: (project: Partial<Project>) =>
@@ -235,6 +254,9 @@ export const on = {
   hook: (cb: (h: Hook) => void): Promise<UnlistenFn> => listen<Hook>("harness://hook", (e) => cb(e.payload)),
   limits: (cb: (l: PlanLimits) => void): Promise<UnlistenFn> => listen<PlanLimits>("harness://limits", (e) => cb(e.payload)),
   otel: (cb: () => void): Promise<UnlistenFn> => listen("harness://otel", () => cb()),
+  ask: (cb: (a: Ask) => void): Promise<UnlistenFn> => listen<Ask>("harness://ask", (e) => cb(e.payload)),
+  imported: (cb: (r: { imported: number; updated: number }) => void): Promise<UnlistenFn> => listen("harness://imported", (e) => cb(e.payload as any)),
+  importProgress: (cb: (r: { done: number; total: number }) => void): Promise<UnlistenFn> => listen("harness://import", (e) => cb(e.payload as any)),
   pty: (cb: (p: { id: string; data?: string; exit?: boolean }) => void): Promise<UnlistenFn> =>
     listen("harness://pty", (e) => cb(e.payload as any)),
 };

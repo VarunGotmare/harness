@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { api, fmt, type Project, type Session } from "../api";
 import { Icon } from "./Icon";
 import { ModelEffortPicker } from "./ModelPicker";
-import { Composer } from "./Composer";
+import { Composer, agentsFor, splitAgent } from "./Composer";
 import { Popover, Switch, itemV, pageV } from "./ui";
 
 export const MODES = [
@@ -16,8 +16,8 @@ export const MODES = [
   { id: "bypassPermissions", label: "Bypass all", note: "No checks at all. Careful" },
 ];
 
-interface Prefs { engine: "claude" | "codex"; model: string; effort: string; mode: string; tasks: boolean; taste: boolean }
-const DEF: Prefs = { engine: "claude", model: "", effort: "", mode: "auto", tasks: true, taste: true };
+interface Prefs { engine: "claude" | "codex"; model: string; effort: string; mode: string; tasks: boolean; taste: boolean; orchestrate: boolean }
+const DEF: Prefs = { engine: "claude", model: "", effort: "", mode: "auto", tasks: true, taste: true, orchestrate: false };
 
 function greeting() {
   const h = new Date().getHours();
@@ -77,9 +77,13 @@ export function NewSession({
     setBusy(true);
     setErr("");
     try {
+      const names = p.engine === "claude" ? (await agentsFor(cwd)).map((a) => a.name) : [];
+      const { agent, prompt: text } = splitAgent(prompt, names);
       const id = await api.startSession({
         engine: p.engine,
-        prompt,
+        prompt: text,
+        agent: agent ?? undefined,
+        kind: p.orchestrate && p.engine === "claude" ? "orchestrator" : undefined,
         cwd,
         model: p.model || undefined,
         permissionMode: p.mode === "default" ? undefined : p.mode,
@@ -125,7 +129,8 @@ export function NewSession({
           onChange={setPrompt}
           onSubmit={start}
           busy={busy}
-          placeholder="Describe the task…"
+          cwd={cwd}
+          placeholder={p.orchestrate ? "What should this project get done? The main chat plans it and starts threads…" : "Describe the task…  / for commands, @ for agents"}
           left={
             <>
               <Popover
@@ -141,6 +146,10 @@ export function NewSession({
                   <label className="menu-item">
                     <div><div>Live to-dos</div><div className="menu-note">Show the agent's plan beside the run</div></div>
                     <Switch on={p.tasks} onChange={(v) => set({ tasks: v })} />
+                  </label>
+                  <label className={`menu-item ${p.engine !== "claude" ? "dim" : ""}`}>
+                    <div><div>Main chat (orchestrator)</div><div className="menu-note">Plans the work and runs threads, each with its own model</div></div>
+                    <Switch on={p.orchestrate} onChange={(v) => set({ orchestrate: v })} />
                   </label>
                   <label className={`menu-item ${p.engine !== "claude" ? "dim" : ""}`}>
                     <div><div>Use my taste</div><div className="menu-note">Reads your Second Brain taste before design work</div></div>
@@ -162,6 +171,12 @@ export function NewSession({
                   ))}
                 </div>
               </Popover>
+              {p.orchestrate && p.engine === "claude" && (
+                <button className="chip on" onClick={() => set({ orchestrate: false })} title="Main chat: plans and runs threads. Click to turn off">
+                  <Icon name="spark" size={13} />
+                  <span>Main chat</span>
+                </button>
+              )}
               <button className="chip" onClick={pick} title={cwd}>
                 <Icon name="folder" size={13} />
                 <span>{cwd ? fmt.base(cwd) : "Pick folder"}</span>

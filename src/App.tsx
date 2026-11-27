@@ -12,23 +12,63 @@ import { Preview } from "./components/Preview";
 import { Ledger } from "./components/Ledger";
 import { Integrations } from "./components/Integrations";
 import { ProjectView } from "./components/ProjectView";
+import { AgentsView } from "./components/Agents";
+import { CityView } from "./components/City";
 import { Icon } from "./components/Icon";
-import { MenuProvider } from "./components/ctx";
+import { MenuProvider, useMenu } from "./components/ctx";
 import { Num, spring } from "./components/ui";
 import { applyTheme, loadTheme } from "./theme";
 
-export type View = "new" | "session" | "overview" | "terminal" | "files" | "preview" | "brain" | "ledger" | "integrations" | "settings" | "project";
+export type View = "new" | "session" | "overview" | "terminal" | "files" | "preview" | "brain" | "ledger" | "integrations" | "settings" | "project" | "agents" | "city";
 
 const NAV: { id: View; label: string; icon: string; key?: string; group: string }[] = [
   { id: "new", label: "New session", icon: "plus", key: "⌘N", group: "" },
   { id: "overview", label: "Overview", icon: "overview", group: "" },
+  { id: "city", label: "City", icon: "city", group: "" },
+  { id: "agents", label: "Agents", icon: "agent", group: "" },
   { id: "brain", label: "Second brain", icon: "brain", group: "Insight" },
   { id: "ledger", label: "Mistake ledger", icon: "alert", group: "Insight" },
   { id: "integrations", label: "Plugins & MCP", icon: "plug", group: "Setup" },
   { id: "settings", label: "Settings", icon: "settings", group: "Setup" },
 ];
 
+function loadSide() {
+  try {
+    const v = JSON.parse(localStorage.getItem("vzn.side") ?? "{}");
+    return { open: v.open ?? true, width: Math.min(420, Math.max(200, v.width ?? 252)), fold: (v.fold ?? {}) as Record<string, boolean> };
+  } catch {
+    return { open: true, width: 252, fold: {} as Record<string, boolean> };
+  }
+}
+
+/** Shows a toast when VZN brings in new Claude Code sessions. */
+function ImportToast({ onDone }: { onDone: () => void }) {
+  const { toast } = useMenu();
+  useEffect(() => {
+    const sub = on.imported((r) => {
+      if (r.imported || r.updated) {
+        toast(`Brought in ${r.imported ? `${r.imported} Claude Code session${r.imported > 1 ? "s" : ""}` : ""}${r.imported && r.updated ? ", " : ""}${r.updated ? `${r.updated} updated` : ""}`);
+        onDone();
+      }
+    });
+    return () => { sub.then((u) => u()); };
+  }, []);
+  return null;
+}
+
 export default function App() {
+  const [side, setSide] = useState(loadSide);
+  const [openThreads, setOpenThreads] = useState<Record<string, boolean>>({});
+  useEffect(() => { try { localStorage.setItem("vzn.side", JSON.stringify(side)); } catch {} }, [side]);
+  const foldSide = (k: string) => setSide((x) => ({ ...x, fold: { ...x.fold, [k]: !x.fold[k] } }));
+  const dragSide = (e: React.MouseEvent) => {
+    const x0 = e.clientX, w0 = side.width;
+    const move = (ev: MouseEvent) => setSide((p) => ({ ...p, width: Math.min(420, Math.max(200, w0 + ev.clientX - x0)) }));
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); document.body.classList.remove("resizing"); };
+    document.body.classList.add("resizing");
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
   const [sessions, setSessions] = useState<Session[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -86,6 +126,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key === "n") { e.preventDefault(); go("new"); }
+      if (e.key === "b") { e.preventDefault(); setSide((x) => ({ ...x, open: !x.open })); }
       if (e.key === "k") { e.preventDefault(); document.getElementById("run-filter")?.focus(); }
       const n = Number(e.key);
       if (n >= 1 && n <= 9 && NAV[n - 1]) { e.preventDefault(); go(NAV[n - 1].id); }
@@ -120,6 +161,13 @@ export default function App() {
       ),
     [sessions, filter, projectId],
   );
+  // Threads sit under their main chat (unless you're searching).
+  const { top, kids } = useMemo(() => {
+    const ids = new Set(shown.map((s) => s.id));
+    const kids = new Map<string, Session[]>();
+    for (const s of shown) if (s.parent_id && ids.has(s.parent_id) && !filter) kids.set(s.parent_id, [...(kids.get(s.parent_id) ?? []), s]);
+    return { top: shown.filter((s) => !(s.parent_id && ids.has(s.parent_id) && !filter)), kids };
+  }, [shown, filter]);
   const running = sessions.filter((s) => s.status === "running").length;
 
   const crumbs: string[] =
@@ -147,12 +195,15 @@ export default function App() {
   let lastGroup = "";
   return (
     <MenuProvider>
-    <div className="app">
+    <ImportToast onDone={() => api.sessions().then(setSessions)} />
+    <div className={`app ${side.open ? "" : "side-shut"}`} style={{ gridTemplateColumns: side.open ? `${side.width}px 1fr` : "0px 1fr" }}>
       <aside className="side">
+        {side.open && <div className="side-drag" onMouseDown={dragSide} onDoubleClick={() => setSide((x) => ({ ...x, width: 252 }))} />}
         <div className="brand">
           <div className="logo"><i /></div>
           <b>VZN</b>
-          <span className="v">v0.5</span>
+          <span className="v">v0.6</span>
+          <button className="icon-btn sm side-toggle" title="Hide sidebar  ⌘B" onClick={() => setSide((x) => ({ ...x, open: false }))}><Icon name="sidebar" size={14} /></button>
         </div>
         <label className="search">
           <Icon name="search" />
@@ -183,12 +234,14 @@ export default function App() {
           })}
         </LayoutGroup>
 
-        <div className="side-section">
+        <div className="side-section fold" onClick={() => foldSide("projects")}>
+          <Icon name="chev" size={10} className={`sec-chev ${side.fold.projects ? "shut" : ""}`} />
           Projects
-          <button className="btn ghost sm" title="New project" onClick={() => { setProjectId(null); go("project"); }}>
+          <button onClickCapture={(e) => e.stopPropagation()} className="btn ghost sm" title="New project" onClick={() => { setProjectId(null); go("project"); }}>
             <Icon name="plus" size={13} />
           </button>
         </div>
+        {!side.fold.projects && <>
         <div className={`proj ${!projectId ? "on" : ""}`} onClick={() => pickProject(null)}>
           <span className="proj-dot" style={{ background: "var(--line-2)" }} /> All runs <span className="n">{sessions.length}</span>
         </div>
@@ -204,8 +257,10 @@ export default function App() {
             <span className="n">{sessions.filter((s) => s.project_id === p.id).length}</span>
           </div>
         ))}
+        </>}
 
-        <div className="side-label">
+        <div className="side-label fold" onClick={() => foldSide("runs")}>
+          <Icon name="chev" size={10} className={`sec-chev ${side.fold.runs ? "shut" : ""}`} />
           Runs
           {running ? (
             <span className="pill blue" style={{ marginLeft: 8, padding: "0 8px" }}>
@@ -216,30 +271,21 @@ export default function App() {
         </div>
         <div className="runs">
           <AnimatePresence initial={false}>
-            {shown.map((s) => (
-              <motion.div
-                key={s.id}
-                layout="position"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={spring}
-                className={`run ${s.id === selected && view === "session" ? "on" : ""}`}
-                onClick={() => open(s.id)}
-              >
-                <span className={`dot ${s.status}`} />
-                <div style={{ minWidth: 0 }}>
-                  <div className="t">{s.title}</div>
-                  <div className="s">
-                    {fmt.base(s.cwd) || "~"} · {fmt.ago(s.updated_at)}
-                  </div>
-                </div>
-                <span className="c">{s.cost_usd ? fmt.usd(s.cost_usd) : ""}</span>
-              </motion.div>
-            ))}
+            {!side.fold.runs && top.map((s) => {
+              const k = kids.get(s.id) ?? [];
+              const unfolded = openThreads[s.id] ?? (s.id === selected || k.some((x) => x.id === selected) || k.some((x) => x.status === "running"));
+              return (
+                <motion.div key={s.id} layout="position" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={spring}>
+                  <RunRow s={s} on={s.id === selected && view === "session"} onClick={() => open(s.id)}
+                    kids={k.length} unfolded={unfolded} onFold={() => setOpenThreads((o) => ({ ...o, [s.id]: !unfolded }))} />
+                  {unfolded && k.map((c) => <RunRow key={c.id} s={c} child on={c.id === selected && view === "session"} onClick={() => open(c.id)} />)}
+                </motion.div>
+              );
+            })}
           </AnimatePresence>
           {!shown.length && <div className="side-label">No runs yet</div>}
         </div>
+        {!side.open && null}
         <div className="side-foot">
           <span>claude <b>{info?.claude.version?.split(" ")[0] ?? "not found"}</b></span>
           <span>collector <b>:{info?.collectorPort ?? "…"}</b></span>
@@ -248,6 +294,7 @@ export default function App() {
 
       <main className="main">
         <div className="topbar">
+          {!side.open && <button className="icon-btn sm" title="Show sidebar  ⌘B" onClick={() => setSide((x) => ({ ...x, open: true }))}><Icon name="sidebar" size={14} /></button>}
           <div className="crumbs">
             <span>VZN</span>
             {crumbs.map((c, i) => (
@@ -281,7 +328,7 @@ export default function App() {
               <motion.div
                 key={view === "session" ? `s-${selected}` : view === "project" ? `p-${projectId}` : view}
                 className="view-anim"
-                style={{ height: ["files", "preview", "brain", "session"].includes(view) ? "100%" : undefined }}
+                style={{ height: ["files", "preview", "brain", "session", "city", "agents"].includes(view) ? "100%" : undefined }}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
@@ -294,12 +341,16 @@ export default function App() {
                   <SessionView
                     session={current}
                     projects={projects}
+                    sessions={sessions}
+                    onOpen={open}
                     onDeleted={() => { setSessions((s) => s.filter((x) => x.id !== current.id)); go("new"); }}
                   />
                 )}
                 {view === "session" && !current && (
                   <NewSession onStarted={open} projects={projects} projectId={projectId} setProjectId={pickProject} sessions={sessions} onOpen={open} />
                 )}
+                {view === "agents" && <AgentsView cwd={project?.cwd ?? wsDir} onStarted={open} />}
+                {view === "city" && <CityView sessions={sessions} projects={projects} onOpen={open} />}
                 {view === "overview" && <Overview sessions={sessions} totals={totals} limits={limits} onOpen={open} />}
                 {view === "files" && <Files root={wsDir} setRoot={setWsDir} sessionId={view === "files" ? selected : null} />}
                 {view === "preview" && <Preview initial={previewUrl} sessions={sessions} />}
@@ -324,5 +375,26 @@ export default function App() {
       </main>
     </div>
     </MenuProvider>
+  );
+}
+
+function RunRow({ s, on, onClick, child, kids, unfolded, onFold }: { s: Session; on: boolean; onClick: () => void; child?: boolean; kids?: number; unfolded?: boolean; onFold?: () => void }) {
+  return (
+    <div className={`run ${on ? "on" : ""} ${child ? "child" : ""}`} onClick={onClick}>
+      {kids ? (
+        <button className="run-fold" onClick={(e) => { e.stopPropagation(); onFold?.(); }} title={unfolded ? "Hide threads" : "Show threads"}>
+          <Icon name="chev" size={10} className={`sec-chev ${unfolded ? "" : "shut"}`} />
+        </button>
+      ) : <span className={`dot ${s.status}`} />}
+      <div style={{ minWidth: 0 }}>
+        <div className="t">{s.kind === "orchestrator" && <Icon name="thread" size={11} style={{ marginRight: 4, verticalAlign: -1, color: "var(--violet)" }} />}{s.title}</div>
+        <div className="s">
+          {s.agent ? `@${s.agent} · ` : ""}{child ? (s.model ?? "default").replace("[1m]", " 1M") : fmt.base(s.cwd) || "~"} · {fmt.ago(s.updated_at)}
+          {kids ? ` · ${kids} thread${kids > 1 ? "s" : ""}` : ""}
+          {s.kind === "imported" && <span className="tag-imp" title="Brought in from your Claude Code history">CLI</span>}
+        </div>
+      </div>
+      <span className="c">{s.cost_usd ? fmt.usd(s.cost_usd) : ""}</span>
+    </div>
   );
 }

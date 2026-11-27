@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, on, fmt, type HEvent, type Session, type Hook, type Project, type Loadout } from "../api";
-import { Observatory } from "./Observatory";
+import { api, on, fmt, type HEvent, type Session, type Project } from "../api";
 import { Icon } from "./Icon";
 import { ModelEffortPicker, modelLabel } from "./ModelPicker";
-import { Composer } from "./Composer";
+import { Composer, agentsFor, mentionsToText } from "./Composer";
+import { AskCards, useAsks } from "./asks";
 import { Popover, Num, Shimmer, spring } from "./ui";
 import { Chat } from "./chat";
 import { RunCtx, Ref } from "./ctx";
@@ -43,9 +43,42 @@ function loadPanel(): { open: boolean; tab: Tab; width: number } {
 // Per-run state that should survive switching between runs.
 const runState = new Map<string, { url: string | null; file: string | null }>();
 
-export function SessionView({ session, projects, onDeleted }: { session: Session; projects: Project[]; onDeleted: () => void }) {
+// Sections of the Details tab you folded away stay folded.
+function useFold() {
+  const [fold, setFold] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem("vzn.fold") ?? "{}"); } catch { return {}; }
+  });
+  const toggle = (k: string) => setFold((f) => {
+    const n = { ...f, [k]: !f[k] };
+    try { localStorage.setItem("vzn.fold", JSON.stringify(n)); } catch {}
+    return n;
+  });
+  return { fold, toggle };
+}
+function Sec({ id, title, extra, fold, children }: { id: string; title: React.ReactNode; extra?: React.ReactNode; fold: ReturnType<typeof useFold>; children: React.ReactNode }) {
+  const shut = !!fold.fold[id];
+  return (
+    <section className={`sec ${shut ? "shut" : ""}`}>
+      <h4 onClick={() => fold.toggle(id)}>
+        <Icon name="chev" size={11} className="sec-chev" />
+        {title}
+        {extra}
+      </h4>
+      <AnimatePresence initial={false}>
+        {!shut && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} style={{ overflow: "hidden" }}>
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}
+
+export function SessionView({ session, projects, sessions, onOpen, onDeleted }: { session: Session; projects: Project[]; sessions: Session[]; onOpen: (id: string) => void; onDeleted: () => void }) {
+  const fold = useFold();
+  const { asks, drop } = useAsks(session.id);
   const [events, setEvents] = useState<HEvent[]>([]);
-  const [hooks, setHooks] = useState<Hook[]>([]);
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
   const [panel, setPanel] = useState(loadPanel);
@@ -89,13 +122,9 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
   useEffect(() => {
     stick.current = true;
     api.events(session.id).then(setEvents);
-    api.hooks().then((h) => setHooks(h.filter((x) => x.session_id === session.id)));
     const subs = [
       on.event((e) => {
         if (e.session_id === session.id) setEvents((p) => (p.some((x) => x.id === e.id) ? p : [...p, e]));
-      }),
-      on.hook((h) => {
-        if (h.session_id === session.id) setHooks((p) => [h, ...p].slice(0, 80));
       }),
     ];
     return () => subs.forEach((s) => s.then((u) => u()));
@@ -107,26 +136,25 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [events.length]);
 
-  const { lastUsage, summary, model, loadout } = useMemo(() => {
+  const { lastUsage, summary, model } = useMemo(() => {
     let lastUsage: P<"usage"> | null = null;
     let summary: P<"summary"> | null = null;
     let model: string | null = null;
-    let loadout: Loadout | null = null;
     for (const e of events) {
       const p = e.payload;
-      if (p.kind === "init" && p.extras) loadout = p.extras;
       if (p.kind === "init" && p.model) model = p.model;
       if (p.kind === "usage") lastUsage = p;
       if (p.kind === "summary") summary = p;
     }
-    return { lastUsage: lastUsage as P<"usage"> | null, summary: summary as P<"summary"> | null, model, loadout: loadout as Loadout | null };
+    return { lastUsage: lastUsage as P<"usage"> | null, summary: summary as P<"summary"> | null, model };
   }, [events]);
 
   const send = async () => {
     if (!draft.trim()) return;
     setErr("");
     try {
-      await api.followUp(session.id, draft, fuModel !== (session.model ?? "") ? fuModel : undefined, fuEffort || undefined);
+      const names = (await agentsFor(session.cwd)).map((a) => a.name);
+      await api.followUp(session.id, mentionsToText(draft, names), fuModel !== (session.model ?? "") ? fuModel : undefined, fuEffort || undefined);
       setDraft("");
       stick.current = true;
     } catch (e) {
@@ -232,18 +260,6 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
     return rows.filter((r) => r.v > 0);
   }, [events, ctxUsed]);
 
-  const brainCalls = useMemo(
-    () =>
-      events
-        .filter((e) => e.payload.kind === "tool_use" && /Second_Brain|brain/i.test((e.payload as P<"tool_use">).name) && (e.payload as P<"tool_use">).name.startsWith("mcp__"))
-        .map((e) => {
-          const p = e.payload as P<"tool_use">;
-          const i = p.input ?? {};
-          return { id: p.id, tool: p.name.split("__").pop() ?? p.name, arg: String(i.id ?? i.query ?? i.project ?? i.about ?? i.title ?? "") };
-        }),
-    [events],
-  );
-
   const urls = useMemo(() => {
     const set = new Set<string>();
     for (const e of events) {
@@ -260,6 +276,9 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
     for (const e of events) if (e.payload.kind === "text") for (const m of e.payload.text.matchAll(ANY_URL)) set.add(m[0].replace(/[.,;:]+$/, ""));
     return [...set];
   }, [events, urls]);
+  const parent = session.parent_id ? sessions.find((x) => x.id === session.parent_id) ?? null : null;
+  const threads = sessions.filter((x) => x.parent_id === session.id);
+  const isMain = session.kind === "orchestrator";
   const tokAll = session.input_tokens + session.cache_read_tokens + session.cache_write_tokens + session.output_tokens || 1;
   const modelName = (() => {
     const id = (model ?? session.model ?? "").replace(/\[.*\]$/, "");
@@ -286,6 +305,9 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
               {session.status === "done" ? <Icon name="check" size={12} /> : <span className="d" />}
               {pillLabel}
             </span>
+            {isMain && <span className="pill violet"><Icon name="thread" size={11} /> Main chat</span>}
+            {session.agent && <span className="pill">@{session.agent}</span>}
+            {parent && <button className="chip" onClick={() => onOpen(parent.id)} title="Open the main chat"><Icon name="back" size={12} /> Main chat</button>}
             <span className="run-sum">
               {summary?.needs_action ? <span className="amber">Needs you: {summary.needs_action}</span> : current?.active ? <Shimmer>{current.active}</Shimmer> : summary?.text ?? ""}
             </span>
@@ -296,12 +318,6 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
               </button>
             )}
             <div className="run-tabs">
-              {TABS.map((t) => (
-                <button key={t.id} className={`icon-btn ${panel.open && panel.tab === t.id ? "on" : ""}`} title={`${t.label}${t.id === "terminal" ? "  ⌘J" : ""}`} onClick={() => show(t.id)}>
-                  <Icon name={t.icon} size={14} />
-                </button>
-              ))}
-              <span className="run-tabs-div" />
               <button className={`icon-btn ${panel.open ? "on" : ""}`} title="Toggle sidebar  ⌘\" onClick={() => setPanel((p) => ({ ...p, open: !p.open }))}>
                 <Icon name="panel" size={14} />
               </button>
@@ -328,7 +344,9 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                   Blocked by permission mode: {[...new Set(lastResult.denials)].join(", ")}. Start a run with "Accept edits" or "Bypass all" if it needs these.
                 </div>
               )}
+              <AskCards asks={asks} drop={drop} />
               <Composer
+                cwd={session.cwd}
                 value={draft}
                 onChange={setDraft}
                 onSubmit={send}
@@ -417,10 +435,14 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                         )}
                       </div>
 
+                      <Sec id="run" fold={fold} title="This run">
                       <div className="kv">
                         <div><span>Started</span><b>{new Date(session.created_at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b></div>
                         <div><span>Folder</span><b><Ref target={session.cwd}>{fmt.short(session.cwd)}</Ref></b></div>
                         <div><span>Model</span><b>{modelName}</b></div>
+                        {session.agent && <div><span>Agent</span><b><span className="agent-dot" style={{ background: "var(--accent)", display: "inline-block", marginRight: 6 }} />@{session.agent}</b></div>}
+                        {parent && <div><span>Main chat</span><b><a className="ref" onClick={() => onOpen(parent.id)}>{parent.title}</a></b></div>}
+                        {session.kind === "imported" && <div><span>From</span><b>Claude Code history</b></div>}
                         <div><span>Mode</span><b>{session.permission_mode ?? "default"}</b></div>
                         <div><span>Duration</span><b>{session.duration_ms ? fmt.dur(session.duration_ms) : running ? "running" : "—"}</b></div>
                         <div><span>Turns</span><b>{session.turns}</b></div>
@@ -437,10 +459,25 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                         <span><i style={{ background: "var(--violet)" }} />Cached {fmt.tok(session.cache_read_tokens)}</span>
                         <span><i style={{ background: "#8e8e93" }} />Out {fmt.tok(session.output_tokens)}</span>
                       </div>
+                      </Sec>
+
+                      {(isMain || threads.length > 0) && (
+                        <Sec id="threads" fold={fold} title={<>Threads</>} extra={<span>{threads.filter((t) => t.status === "running").length} running · {threads.length}</span>}>
+                          <div className="threads">
+                            {!threads.length && <div className="mute" style={{ fontSize: 12 }}>The main chat starts threads as it works. Ask it to split the job up.</div>}
+                            {threads.map((t) => (
+                              <button key={t.id} className="thread-row" onClick={() => onOpen(t.id)}>
+                                <span className={`dot ${t.status}`} />
+                                <span className="t">{t.title}</span>
+                                <span className="mute">{t.agent ? `@${t.agent} · ` : ""}{(t.model ?? "").replace(/\[1m\]/, " 1M") || "default"}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </Sec>
+                      )}
 
                       {todos.length > 0 && (
-                        <section>
-                          <h4>To-dos <span>{doneCount} of {todos.length}</span></h4>
+                        <Sec id="todos" fold={fold} title="To-dos" extra={<span>{doneCount} of {todos.length}</span>}>
                           <div className="todos">
                             {todos.map((t) => (
                               <motion.div key={t.id} layout className={`todo ${t.status}`} transition={spring}>
@@ -457,11 +494,10 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                               </motion.div>
                             ))}
                           </div>
-                        </section>
+                        </Sec>
                       )}
 
-                      <section>
-                        <h4>Context window <span>{fmt.tok(ctxUsed)} of {CTX === 1_000_000 ? "1M" : "200k"}</span></h4>
+                      <Sec id="context" fold={fold} title="Context window" extra={<span>{fmt.tok(ctxUsed)} of {CTX === 1_000_000 ? "1M" : "200k"}</span>}>
                         <div className="ctx-grid">{ctxCells.map((c, i) => <i key={i} style={c ? { background: c } : undefined} />)}</div>
                         {breakdown.length > 0 && (
                           <>
@@ -473,36 +509,7 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                             </div>
                           </>
                         )}
-                      </section>
-
-                      {loadout && (loadout.mcp_servers?.length || loadout.plugins?.length || loadout.skills?.length) ? (
-                        <section>
-                          <h4>Loaded <span>{loadout.skills?.length ?? 0} skills · {loadout.agents?.length ?? 0} agents{loadout.version ? ` · v${loadout.version}` : ""}</span></h4>
-                          {!!loadout.mcp_servers?.length && (
-                            <div className="loadout">
-                              {loadout.mcp_servers.map((m) => (
-                                <span key={m.name} className={`pill ${m.status === "connected" ? "green" : m.status === "failed" ? "red" : ""}`} title={m.status}>
-                                  <span className="d" />{m.name.replace(/^plugin:[^:]+:/, "").replace(/^claude_ai_/, "")}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          {!!loadout.plugins?.length && <div className="loadout" style={{ marginTop: 6 }}>{loadout.plugins.map((p) => <span key={p.name} className="pill">{p.name}</span>)}</div>}
-                        </section>
-                      ) : null}
-
-                      {brainCalls.length > 0 && (
-                        <section>
-                          <h4><Icon name="brain" size={12} /> Brain lookups <span>{brainCalls.length}</span></h4>
-                          <div className="receipt">{brainCalls.map((b) => <div key={b.id}><span className="k">{b.tool}</span><span className="sub">{b.arg || "—"}</span></div>)}</div>
-                        </section>
-                      )}
-
-                      <section>
-                        <h4>Files touched <button className="btn sm ghost" onClick={() => setPanel((p) => ({ ...p, tab: "files" }))}>List</button></h4>
-                        <Observatory sessionId={session.id} compact />
-                      </section>
-
+                      </Sec>
 
                       <section>
                         <button className="btn sm ghost" onClick={() => revealItemInDir(session.cwd)}><Icon name="folder" size={12} /> Show folder in Finder</button>
