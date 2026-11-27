@@ -1,10 +1,12 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import type { MouseEvent } from "react";
 import {
   ActivityIcon,
   FileIcon,
   FolderIcon,
   ListChecksIcon,
+  SquarePenIcon,
   RepeatIcon,
   UsersIcon,
   WorkflowIcon,
@@ -15,7 +17,13 @@ import { taskState } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
 /** The agent workspace pages. Each agent's live state is in the agents rail on the right. */
-export function VznSidebarNav() {
+export function VznSidebarNav({
+  onNewChat,
+  newChatShortcutLabel,
+}: {
+  readonly onNewChat: (event?: MouseEvent) => void;
+  readonly newChatShortcutLabel?: string | null | undefined;
+}) {
   const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { threads } = useAgentWorkspace();
@@ -36,6 +44,15 @@ export function VznSidebarNav() {
     <div className="border-b py-1.5">
       <SidebarGroup>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="sm" onClick={(event) => onNewChat(event)}>
+              <SquarePenIcon />
+              <span className="flex-1">{gt("New chat")}</span>
+              {newChatShortcutLabel ? (
+                <span className="text-muted-foreground text-xs">{newChatShortcutLabel}</span>
+              ) : null}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           {pages.map((page) => (
             <SidebarMenuItem key={page.to}>
               <SidebarMenuButton

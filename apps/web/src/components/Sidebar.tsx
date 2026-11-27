@@ -3099,7 +3099,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
-      <VznSidebarNav />
+      <VznSidebarNav
+        onNewChat={handleNewThreadClick}
+        newChatShortcutLabel={newThreadShortcutLabel}
+      />
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
