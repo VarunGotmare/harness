@@ -12720,6 +12720,7 @@
   "fae3639874428042": "Tasks",
   "f79ffb0dcb479b1e": "{count} ready",
   "cde0881ad83f809a": "TASK-{number}",
+  "f130f6f43fcae9f2": "Orchestrated by {name} · {count, plural, one {# agent} other {# agents}} · {elapsed}",
   "bd3fecb39f3a186d": "This task is loading or no longer exists.",
   "a6d259b2c79fc536": [
     "Handed ",
@@ -12770,27 +12771,6 @@
   "b3a78d7e1c552885": "Asked for your approval",
   "220cf4a7809adbf0": "Made a plan",
   "872664feb94bee78": "Got stuck",
-  "04f7361e6df38e3e": [
-    "Orchestrated by ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    " agents ·",
-    " ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    }
-  ],
   "6848686ec40ee487": "Pause",
   "0faf657712a9d10a": "План",
   "415f98d88edf378b": "Waiting for a plan…",

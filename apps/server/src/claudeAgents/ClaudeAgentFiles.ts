@@ -204,7 +204,7 @@ export function claudeAgentInstructions(
     return [
       "This app is VZN. The user keeps a crew of agents, each a Claude Code agent file:",
       agents.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n"),
-      `When the user asks to work on something with an agent (for example "do this with ${example}" or "@${example.toLowerCase()} find X"), hand it to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. Tell the user who you handed it to.`,
+      `When the user asks to work on something with an agent (for example "do this with ${example}" or "@${example.toLowerCase()} find X"), hand it to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. If another agent is already changing files in this project, pass isolation "worktree" so they do not overwrite each other. Tell the user who you handed it to.`,
     ].join("\n\n");
   }
   const persona = [
@@ -218,7 +218,7 @@ export function claudeAgentInstructions(
   return [
     ...persona,
     `Your crew:\n${crew.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n")}`,
-    `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. Do small things yourself, and finish with a short summary of what each agent did.`,
+    `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. When more than one of them will change files at the same time, pass isolation "worktree" so each works in its own checkout and none overwrites another. Do small things yourself, and finish with a short summary of what each agent did.`,
   ].join("\n\n");
 }
 

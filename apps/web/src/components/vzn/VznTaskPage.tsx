@@ -190,10 +190,14 @@ export function VznTaskPage({
           {owner ? (
             <span className="inline-flex items-center gap-1.5">
               <AgentFace agent={owner} size={14} />
-              <T>
-                Orchestrated by <Var>{owner.label}</Var> · <Var>{crew.size + 1}</Var> agents ·{" "}
-                <Var>{elapsed(shell.createdAt, state === "running" ? undefined : completedAt)}</Var>
-              </T>
+              {gt(
+                "Orchestrated by {name} · {count, plural, one {# agent} other {# agents}} · {elapsed}",
+                {
+                  name: owner.label,
+                  count: crew.size + 1,
+                  elapsed: elapsed(shell.createdAt, state === "running" ? undefined : completedAt),
+                },
+              )}
             </span>
           ) : null}
         </span>

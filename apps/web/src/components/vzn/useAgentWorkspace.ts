@@ -23,6 +23,7 @@ import {
   agentRuntimeMode,
   agentTag,
   sortAgents,
+  taskState,
   threadsByAgent,
   toVznAgent,
   type VznAgent,
@@ -105,6 +106,15 @@ export function useAgentWorkspace() {
     const title = `[${agent.label}] ${task.split("\n")[0]!.slice(0, 80)}`;
     const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
     const runtimeMode = agentRuntimeMode(agent);
+    // Two agents editing one checkout overwrite each other, so a task that starts while another
+    // runs in the same project gets its own worktree.
+    const busySibling = threads.find(
+      (thread) =>
+        thread.environmentId === project.environmentId &&
+        thread.projectId === project.id &&
+        thread.worktreePath === null &&
+        taskState(thread) === "running",
+    );
     const created = await createThread({
       environmentId: project.environmentId,
       input: {
@@ -140,6 +150,17 @@ export function useAgentWorkspace() {
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         createdAt,
+        ...(busySibling
+          ? {
+              bootstrap: {
+                prepareWorktree: {
+                  projectCwd: project.workspaceRoot,
+                  baseBranch: busySibling.branch ?? "HEAD",
+                },
+                runSetupScript: true,
+              },
+            }
+          : {}),
       },
     });
     if (started._tag !== "Success") return false;
