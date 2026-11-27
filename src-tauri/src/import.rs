@@ -163,7 +163,8 @@ pub fn run(runner: &Arc<Runner>, on_progress: impl Fn(usize, usize)) -> anyhow::
             permission_mode: None,
             status: "done".into(),
             created_at: first,
-            updated_at: last.max(mtime.min(last + 60_000)),
+            // The file time, so an unchanged transcript is skipped on the next launch.
+            updated_at: last.max(mtime),
             cost_usd: 0.0,
             input_tokens: ti,
             output_tokens: to,
