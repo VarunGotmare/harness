@@ -1,8 +1,17 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ActivityIcon, ListChecksIcon, UsersIcon, WorkflowIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
+import {
+  ActivityIcon,
+  ChevronRightIcon,
+  ListChecksIcon,
+  UsersIcon,
+  WorkflowIcon,
+} from "lucide-react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { AgentFace } from "./AgentFace";
@@ -16,6 +25,7 @@ export function VznSidebarNav() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { agents, byAgent, threads } = useAgentWorkspace();
   const stateLabel = useAgentStateLabel();
+  const [expanded, setExpanded] = useLocalStorage("vzn:sidebar-agents-open", false, Schema.Boolean);
   const needsYou = threads.filter(
     (thread) => thread.archivedAt === null && taskState(thread) === "needs-you",
   ).length;
@@ -49,7 +59,30 @@ export function VznSidebarNav() {
           ))}
         </SidebarMenu>
         {agents.length > 0 ? (
-          <SidebarMenu className="mt-1.5">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={expanded ? gt("Hide agent list") : gt("Show agent list")}
+            onClick={() => setExpanded(!expanded)}
+            className="mt-1 flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground hover:bg-accent"
+          >
+            <ChevronRightIcon
+              className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")}
+            />
+            <span className="flex min-w-0 flex-1 gap-1 overflow-hidden">
+              {agents.map((agent) => (
+                <AgentFace
+                  key={agent.name}
+                  agent={agent}
+                  state={agentState(byAgent.get(agent.name) ?? [])}
+                  size={16}
+                />
+              ))}
+            </span>
+          </button>
+        ) : null}
+        {agents.length > 0 && expanded ? (
+          <SidebarMenu>
             {agents.map((agent) => {
               const own = byAgent.get(agent.name) ?? [];
               const state = agentState(own);
