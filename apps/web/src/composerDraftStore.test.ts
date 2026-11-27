@@ -1769,7 +1769,8 @@ describe("composerDraftStore modelSelection", () => {
       projectModelSelection: null,
       settings: DEFAULT_UNIFIED_SETTINGS,
     });
-    expect(fallback.selectedModel).toBe(h.model().model);
+    // With no provider list, VZN falls back to Claude Code rather than the thread's Codex model.
+    expect(fallback.selectedModel).toBe(DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toEqual(before);
 
     for (const modelSelection of [

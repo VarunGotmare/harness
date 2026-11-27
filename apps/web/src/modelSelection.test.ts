@@ -82,12 +82,20 @@ function settingsWithProviderInstances(): UnifiedSettings {
   };
 }
 
+// VZN turns Codex off by default; this case compares a Codex environment with a Claude one.
+const CODEX_ENABLED_SETTINGS = {
+  ...DEFAULT_UNIFIED_SETTINGS,
+  providerInstances: {
+    [ProviderInstanceId.make("codex")]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+  },
+};
+
 describe("scoped default model selections", () => {
   // regression: #27997 equal automatic defaults can resolve to different providers
   it("compares automatic defaults using each environment's models", () => {
     const codex = {
       projectId: null,
-      settings: DEFAULT_UNIFIED_SETTINGS,
+      settings: CODEX_ENABLED_SETTINGS,
       providers: [provider({ instanceId: "codex", models: ["gpt-6-astra"] })],
     };
     const claude = {
@@ -122,6 +130,7 @@ describe("scoped default model selections", () => {
       projectId,
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: CODEX_ENABLED_SETTINGS.providerInstances,
         projectSettingsOverrides: {
           [projectId]: {
             providerInstances: { [ProviderInstanceId.make("codex")]: { enabled: false } },
@@ -148,6 +157,7 @@ describe("scoped default model selections", () => {
       projectId: null,
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: CODEX_ENABLED_SETTINGS.providerInstances,
         providerModelPreferences: {
           [ProviderInstanceId.make("codex")]: {
             hiddenModels: ["gpt-6-astra"],
@@ -157,7 +167,13 @@ describe("scoped default model selections", () => {
       },
       providers: [provider({ instanceId: "codex", models: ["gpt-6-astra", "gpt-6-sol"] })],
     };
-    const inherited = { ...configured, settings: DEFAULT_SERVER_SETTINGS };
+    const inherited = {
+      ...configured,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: CODEX_ENABLED_SETTINGS.providerInstances,
+      },
+    };
     expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [configured, inherited])).toBe(
       true,
     );
@@ -172,7 +188,10 @@ describe("scoped default model selections", () => {
     expect(defaultModelSelectionsAreMixed(clientSettings, [inherited, configured])).toBe(false);
     expect(
       defaultModelSelectionsAreMixed(clientSettings, [
-        { ...inherited, settings: { ...DEFAULT_SERVER_SETTINGS, providerModelPreferences: {} } },
+        {
+          ...inherited,
+          settings: { ...inherited.settings, providerModelPreferences: {} },
+        },
         inherited,
       ]),
     ).toBe(true);

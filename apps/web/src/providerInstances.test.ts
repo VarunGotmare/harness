@@ -217,7 +217,8 @@ describe("applyProviderInstanceSettings", () => {
       null,
     );
 
-    expect(codex?.enabled).toBe(true);
+    // VZN runs Claude Code only, so Codex is off until configured.
+    expect(codex?.enabled).toBe(false);
     expect(grok?.enabled).toBe(false);
   });
 });

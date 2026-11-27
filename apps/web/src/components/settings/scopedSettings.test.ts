@@ -3,6 +3,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -283,7 +284,7 @@ describe("scoped settings writes", () => {
     const unsupported = [
       {
         label: server.label,
-        message: "This environment does not support this setting. Update T3 Code on it.",
+        message: "This environment does not support this setting. Update VZN on it.",
       },
     ];
 
@@ -944,6 +945,8 @@ describe("model selection patches at project scope", () => {
   };
   const customized = environment("Server", {
     settings: {
+      // VZN turns Codex off by default; these patches start from a saved Codex selection.
+      providerInstances: { [codex]: { driver: ProviderDriverKind.make("codex"), enabled: true } },
       projectSettingsOverrides: {
         [projectId]: {
           defaultModelSelection: saved,
