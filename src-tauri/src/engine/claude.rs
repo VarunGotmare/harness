@@ -135,12 +135,20 @@ impl Engine for Claude {
             }
             "user" => {
                 if let Some(content) = v.pointer("/message/content").and_then(|c| c.as_array()) {
+                    let tool_blocks = content.iter().filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_result")).count();
                     for block in content {
                         if block.get("type").and_then(|t| t.as_str()) == Some("tool_result") {
+                            let meta = if tool_blocks == 1 {
+                                trim_meta(v.get("tool_use_result").or_else(|| v.get("toolUseResult")))
+                            } else {
+                                Value::Null
+                            };
                             out.push(NormEvent::ToolResult {
                                 tool_use_id: str_of(block, "tool_use_id").unwrap_or_default(),
                                 content: flatten_content(block.get("content")),
                                 is_error: block.get("is_error").and_then(|b| b.as_bool()).unwrap_or(false),
+                                media: media_of(block.get("content")),
+                                meta,
                             });
                         }
                     }
@@ -189,7 +197,7 @@ impl Engine for Claude {
             "system"
                 if matches!(
                     v.get("subtype").and_then(|s| s.as_str()),
-                    Some("hook_started" | "hook_response" | "status" | "task_summary")
+                    Some("hook_started" | "hook_response" | "status" | "task_summary" | "thinking_tokens" | "ui_invalidate" | "ui_status")
                 ) => {}
             _ => out.push(NormEvent::Raw { value: v }),
         }
@@ -202,12 +210,61 @@ fn flatten_content(c: Option<&Value>) -> String {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(items)) => items
             .iter()
-            .filter_map(|i| i.get("text").and_then(|t| t.as_str()))
+            .filter_map(|i| match i.get("type").and_then(|t| t.as_str()) {
+                Some("text") => i.get("text").and_then(|t| t.as_str()).map(String::from),
+                Some("tool_reference") => i.get("tool_name").and_then(|t| t.as_str()).map(|t| format!("Loaded tool {t}")),
+                Some("image") => Some("[image]".into()),
+                _ => None,
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         Some(other) => other.to_string(),
         None => String::new(),
     }
+}
+
+/// Base64 images inside a tool result (Read of an image, MCP image content, screenshots).
+fn media_of(c: Option<&Value>) -> Vec<Value> {
+    let Some(Value::Array(items)) = c else { return vec![] };
+    items
+        .iter()
+        .filter(|i| i.get("type").and_then(|t| t.as_str()) == Some("image"))
+        .filter_map(|i| {
+            let src = i.get("source")?;
+            let data = src.get("data")?.as_str()?;
+            let mime = src.get("media_type").and_then(|m| m.as_str()).unwrap_or(if data.starts_with("/9j/") { "image/jpeg" } else { "image/png" });
+            Some(serde_json::json!({ "kind": "image", "mime": mime, "data": data }))
+        })
+        .collect()
+}
+
+/// Keep the useful parts of the CLI's structured tool result, drop the bulky ones.
+fn trim_meta(v: Option<&Value>) -> Value {
+    let Some(Value::Object(m)) = v else { return Value::Null };
+    let mut m = m.clone();
+    m.remove("originalFile");
+    if let Some(Value::Object(f)) = m.get_mut("file") {
+        f.remove("base64");
+        if let Some(Value::String(c)) = f.get("content") {
+            if c.len() > 4000 {
+                f.remove("content");
+            }
+        }
+    }
+    for k in ["content", "stdout", "stderr"] {
+        if let Some(Value::String(c)) = m.get(k) {
+            if c.len() > 20000 {
+                let cut: String = c.chars().take(20000).collect();
+                m.insert(k.into(), Value::String(cut));
+            }
+        }
+    }
+    if let Some(Value::Array(c)) = m.get("content") {
+        if serde_json::to_string(c).map(|s| s.len()).unwrap_or(0) > 20000 {
+            m.remove("content");
+        }
+    }
+    Value::Object(m)
 }
 
 #[cfg(test)]

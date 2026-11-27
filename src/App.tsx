@@ -13,6 +13,7 @@ import { Ledger } from "./components/Ledger";
 import { Integrations } from "./components/Integrations";
 import { ProjectView } from "./components/ProjectView";
 import { Icon } from "./components/Icon";
+import { MenuProvider } from "./components/ctx";
 import { Num, spring } from "./components/ui";
 import { applyTheme, loadTheme } from "./theme";
 
@@ -21,9 +22,6 @@ export type View = "new" | "session" | "overview" | "terminal" | "files" | "prev
 const NAV: { id: View; label: string; icon: string; key?: string; group: string }[] = [
   { id: "new", label: "New session", icon: "plus", key: "⌘N", group: "" },
   { id: "overview", label: "Overview", icon: "overview", group: "" },
-  { id: "terminal", label: "Terminal", icon: "term", group: "Workspace" },
-  { id: "files", label: "Files", icon: "folder", group: "Workspace" },
-  { id: "preview", label: "Preview", icon: "globe", group: "Workspace" },
   { id: "brain", label: "Second brain", icon: "brain", group: "Insight" },
   { id: "ledger", label: "Mistake ledger", icon: "alert", group: "Insight" },
   { id: "integrations", label: "Plugins & MCP", icon: "plug", group: "Setup" },
@@ -89,7 +87,6 @@ export default function App() {
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key === "n") { e.preventDefault(); go("new"); }
       if (e.key === "k") { e.preventDefault(); document.getElementById("run-filter")?.focus(); }
-      if (e.key === "j") { e.preventDefault(); go("terminal"); }
       const n = Number(e.key);
       if (n >= 1 && n <= 9 && NAV[n - 1]) { e.preventDefault(); go(NAV[n - 1].id); }
     };
@@ -149,12 +146,13 @@ export default function App() {
 
   let lastGroup = "";
   return (
+    <MenuProvider>
     <div className="app">
       <aside className="side">
         <div className="brand">
           <div className="logo"><i /></div>
           <b>VZN</b>
-          <span className="v">v0.4</span>
+          <span className="v">v0.5</span>
         </div>
         <label className="search">
           <Icon name="search" />
@@ -283,7 +281,7 @@ export default function App() {
               <motion.div
                 key={view === "session" ? `s-${selected}` : view === "project" ? `p-${projectId}` : view}
                 className="view-anim"
-                style={{ height: ["files", "preview", "brain"].includes(view) ? "100%" : undefined }}
+                style={{ height: ["files", "preview", "brain", "session"].includes(view) ? "100%" : undefined }}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
@@ -296,9 +294,6 @@ export default function App() {
                   <SessionView
                     session={current}
                     projects={projects}
-                    onTerminal={() => openTerminal(current.cwd)}
-                    onFiles={() => openFiles(current.cwd)}
-                    onPreview={openPreview}
                     onDeleted={() => { setSessions((s) => s.filter((x) => x.id !== current.id)); go("new"); }}
                   />
                 )}
@@ -328,5 +323,6 @@ export default function App() {
         </div>
       </main>
     </div>
+    </MenuProvider>
   );
 }

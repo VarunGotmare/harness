@@ -166,7 +166,18 @@ fn brain_usage(state: State<AppState>) -> Res<Vec<Value>> {
 fn start_dictation(app: tauri::AppHandle) -> Res<()> {
     extra::start_dictation(&app).map_err(e)
 }
-const UI_KEYS: &[&str] = &["theme", "plugin_dirs", "mcp_extra", "ledger_dismissed", "composer_prefs", "browser_url"];
+#[tauri::command]
+async fn save_url(src: String, name: Option<String>) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || extra::save_url(&src, name.as_deref()))
+        .await
+        .map_err(e)?
+        .map_err(e)
+}
+#[tauri::command]
+async fn frame_ok(url: String) -> Res<bool> {
+    tauri::async_runtime::spawn_blocking(move || extra::frame_ok(&url)).await.map_err(e)
+}
+const UI_KEYS: &[&str] = &["run_sidebar", "theme", "plugin_dirs", "mcp_extra", "ledger_dismissed", "composer_prefs", "browser_url"];
 #[tauri::command]
 fn ui_get(state: State<AppState>, key: String) -> Res<Option<String>> {
     if !UI_KEYS.contains(&key.as_str()) { return Err(format!("unknown key {key}")); }
@@ -274,6 +285,7 @@ const SETTING_KEYS: &[&str] = &[
     "default_cwd",
     "brain_dir",
     "brain_mcp_server",
+    "brain_repo",
     "default_model",
     "default_permission_mode",
 ];
@@ -319,12 +331,17 @@ fn plan_limits(state: State<AppState>) -> Res<Value> {
 }
 
 #[tauri::command]
-fn brain_reindex(state: State<AppState>) -> Res<usize> {
-    let dir = db::get_setting(&state.db.lock().unwrap(), "brain_dir").unwrap_or_default();
-    if dir.trim().is_empty() {
-        return Err("Set your local second-brain folder in Settings first.".into());
-    }
-    brain::reindex(&state.db, &dir).map_err(e)
+async fn brain_reindex(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<usize> {
+    let r = brain_sync(app, state).await?;
+    Ok(r.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize)
+}
+
+/// Pull the Second Brain from GitHub (cloning it on first use) and reindex.
+#[tauri::command]
+async fn brain_sync(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Value> {
+    let db = state.db.clone();
+    let dir = app.path().app_data_dir().map_err(e)?;
+    tauri::async_runtime::spawn_blocking(move || brain::sync(&db, &dir)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -357,10 +374,10 @@ fn brain_action(state: State<AppState>, action: String, text: String, session_id
         (db::get_setting(&c, "default_cwd"), db::get_setting(&c, "brain_dir"))
     };
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
-    let cwd = brain_dir
-        .filter(|d| std::path::Path::new(d).is_dir())
-        .or(cwd.filter(|d| std::path::Path::new(d).is_dir()))
-        .unwrap_or(home);
+    // Not inside the brain's own clone: writes go through the connector, which commits
+    // to GitHub, and the clone's repo rules would only cost tokens here.
+    let _ = brain_dir;
+    let cwd = cwd.filter(|d| std::path::Path::new(d).is_dir()).unwrap_or(home);
     let req = RunRequest {
         cwd,
         model: None,
@@ -399,6 +416,14 @@ pub fn run() {
             if let (Ok(p), Ok(cwd)) = (std::env::var("HARNESS_E2E_PROMPT"), std::env::var("HARNESS_E2E_CWD")) {
                 let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true, plugin_dirs: vec![], mcp_config: None };
                 let _ = runner.start("claude", &p, None, req);
+            }
+            // Keep the Second Brain fresh: pull from GitHub on launch, then every 15 minutes.
+            {
+                let (db, dir) = (db.clone(), dir.clone());
+                std::thread::spawn(move || loop {
+                    let _ = brain::sync(&db, &dir);
+                    std::thread::sleep(std::time::Duration::from_secs(900));
+                });
             }
             app.manage(AppState { db, runner, ptys: pty::Ptys::default() });
             Ok(())
@@ -441,6 +466,9 @@ pub fn run() {
             brain_graph,
             brain_usage,
             start_dictation,
+            save_url,
+            brain_sync,
+            frame_ok,
             ui_get,
             ui_set
         ])

@@ -438,3 +438,88 @@ mod tests {
         assert_eq!(read_file(dir.join("b.bin").to_str().unwrap()).unwrap()["kind"], "binary");
     }
 }
+
+
+/// Save a generated result into ~/Downloads/VZN. `src` is an http(s) URL (fetched with curl)
+/// or a local file path (copied). Returns the saved path.
+pub fn save_url(src: &str, name: Option<&str>) -> R<String> {
+    let home = std::env::var("HOME").map_err(|_| anyhow::anyhow!("no HOME"))?;
+    let dir = Path::new(&home).join("Downloads").join("VZN");
+    std::fs::create_dir_all(&dir)?;
+    let base = name
+        .map(String::from)
+        .or_else(|| src.split(['?', '#']).next().and_then(|u| u.rsplit('/').next()).map(String::from))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "result".into());
+    let base: String = base.chars().map(|c| if c.is_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
+    let mut dest = dir.join(&base);
+    let mut n = 1;
+    while dest.exists() {
+        let (stem, ext) = base.rsplit_once('.').map(|(a, b)| (a.to_string(), format!(".{b}"))).unwrap_or((base.clone(), String::new()));
+        dest = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    if src.starts_with("http://") || src.starts_with("https://") {
+        let ok = std::process::Command::new("curl")
+            .args(["-fsSL", "--max-time", "300", "-o"])
+            .arg(&dest)
+            .arg(src)
+            .status()?
+            .success();
+        if !ok {
+            let _ = std::fs::remove_file(&dest);
+            anyhow::bail!("download failed");
+        }
+    } else {
+        std::fs::copy(src, &dest)?;
+    }
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+/// Whether a page can be shown inside VZN's run browser. Many sites refuse to be
+/// framed (X-Frame-Options or CSP frame-ancestors); those open in the default browser.
+pub fn frame_ok(url: &str) -> bool {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return false;
+    }
+    if url.contains("://localhost") || url.contains("://127.0.0.1") || url.contains("://0.0.0.0") {
+        return true;
+    }
+    let Ok(o) = std::process::Command::new("curl").args(["-sSIL", "--max-time", "6", "-A", "Mozilla/5.0 VZN", url]).output() else {
+        return true;
+    };
+    headers_allow_frame(&String::from_utf8_lossy(&o.stdout))
+}
+
+fn headers_allow_frame(raw: &str) -> bool {
+    // Only the last response in a redirect chain counts.
+    let last = raw.rsplit("\r\n\r\n").find(|b| b.trim_start().starts_with("HTTP")).unwrap_or(raw);
+    for line in last.lines() {
+        let l = line.to_ascii_lowercase();
+        if let Some(v) = l.strip_prefix("x-frame-options:") {
+            let v = v.trim();
+            if v.starts_with("deny") || v.starts_with("sameorigin") {
+                return false;
+            }
+        }
+        if let Some(v) = l.strip_prefix("content-security-policy:") {
+            if let Some(fa) = v.split(';').map(str::trim).find(|d| d.starts_with("frame-ancestors")) {
+                if !fa.contains('*') {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod frame_tests {
+    #[test]
+    fn frame_headers() {
+        assert!(!super::headers_allow_frame("HTTP/2 200\r\nx-frame-options: SAMEORIGIN\r\n\r\n"));
+        assert!(!super::headers_allow_frame("HTTP/2 200\r\ncontent-security-policy: default-src 'self'; frame-ancestors 'self'\r\n\r\n"));
+        assert!(super::headers_allow_frame("HTTP/2 301\r\nx-frame-options: DENY\r\n\r\nHTTP/2 200\r\ncontent-type: text/html\r\n\r\n"));
+        assert!(super::headers_allow_frame("HTTP/2 200\r\ncontent-security-policy: frame-ancestors *\r\n\r\n"));
+    }
+}

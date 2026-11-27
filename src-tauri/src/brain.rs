@@ -19,6 +19,60 @@ pub struct Hit {
     pub snippet: String,
 }
 
+pub const DEFAULT_REPO: &str = "https://github.com/YuvrajxGarg/second-brain";
+
+/// Keep a local copy of the Second Brain repo in step with GitHub and reindex it.
+/// With no folder set, it clones the repo into the app's data folder and uses that.
+/// Writes never go through this copy: captures go through the Second Brain MCP
+/// connector, which files and commits them to GitHub; the next pull brings them here.
+pub fn sync(db: &Db, data_dir: &Path) -> anyhow::Result<serde_json::Value> {
+    let (dir, repo) = {
+        let c = db.lock().unwrap();
+        (crate::db::get_setting(&c, "brain_dir").filter(|d| !d.trim().is_empty()), crate::db::get_setting(&c, "brain_repo"))
+    };
+    let repo = repo.filter(|r| !r.trim().is_empty()).unwrap_or_else(|| DEFAULT_REPO.into());
+    let dir = match dir {
+        Some(d) => std::path::PathBuf::from(d),
+        None => {
+            let d = data_dir.join("second-brain");
+            let c = db.lock().unwrap();
+            crate::db::set_setting(&c, "brain_dir", &d.to_string_lossy())?;
+            d
+        }
+    };
+    let git = |args: &[&str], cwd: &Path| -> anyhow::Result<String> {
+        let o = std::process::Command::new("git").args(args).current_dir(cwd).output()?;
+        if !o.status.success() {
+            anyhow::bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let mut pulled = false;
+    let mut warning = None;
+    if !dir.join(".git").is_dir() {
+        if dir.is_dir() && std::fs::read_dir(&dir)?.next().is_some() {
+            // A plain folder of notes: index it as it is.
+        } else {
+            let parent = dir.parent().unwrap_or(data_dir);
+            std::fs::create_dir_all(parent)?;
+            git(&["clone", "--quiet", "--depth", "50", &repo, &dir.to_string_lossy()], parent)?;
+            pulled = true;
+        }
+    } else {
+        let before = git(&["rev-parse", "HEAD"], &dir).unwrap_or_default();
+        match git(&["pull", "--ff-only", "--quiet"], &dir) {
+            Ok(_) => pulled = git(&["rev-parse", "HEAD"], &dir).unwrap_or_default() != before,
+            Err(e) => warning = Some(e.to_string()),
+        }
+    }
+    let count = reindex(db, &dir.to_string_lossy())?;
+    {
+        let c = db.lock().unwrap();
+        let _ = crate::db::set_setting(&c, "brain_synced_at", &crate::db::now_ms().to_string());
+    }
+    Ok(serde_json::json!({ "count": count, "dir": dir.to_string_lossy(), "repo": repo, "updated": pulled, "warning": warning, "at": crate::db::now_ms() }))
+}
+
 pub fn reindex(db: &Db, dir: &str) -> anyhow::Result<usize> {
     let root = Path::new(dir);
     if !root.is_dir() {
@@ -170,5 +224,22 @@ mod tests {
         assert_eq!(hits[0].title, "Strawhat homelab dashboard");
         assert_eq!(hits[0].kind, "style-ref");
         assert!(hits[0].snippet.contains('«'));
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    /// Clones the real (public) brain repo, so it is ignored by default: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn sync_clones_and_indexes() {
+        let dir = std::env::temp_dir().join(format!("vzn-brain-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("t.db")).unwrap();
+        let r = super::sync(&db, &dir).unwrap();
+        assert!(r["count"].as_u64().unwrap() > 50, "{r}");
+        let again = super::sync(&db, &dir).unwrap();
+        assert_eq!(again["updated"], false);
+        assert!(!super::search(&db, "pixel").unwrap().is_empty());
     }
 }

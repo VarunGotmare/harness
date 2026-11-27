@@ -74,6 +74,8 @@ impl Engine for Codex {
                 tool_use_id: item_id,
                 content: str_of(&item, "aggregated_output").unwrap_or_default(),
                 is_error: item.get("exit_code").and_then(|c| c.as_i64()).unwrap_or(0) != 0,
+                media: vec![],
+                meta: Value::Null,
             }],
             ("item.completed", "file_change") => {
                 let mut out = vec![];
@@ -86,7 +88,7 @@ impl Engine for Codex {
                             name: if kind == "add" { "Write".into() } else { "Edit".into() },
                             input: json!({ "file_path": ch.get("path") }),
                         });
-                        out.push(NormEvent::ToolResult { tool_use_id: id, content: kind, is_error: false });
+                        out.push(NormEvent::ToolResult { tool_use_id: id, content: kind, is_error: false, media: vec![], meta: Value::Null });
                     }
                 }
                 out

@@ -5,7 +5,8 @@ import { ThemeCard } from "./ThemeCard";
 
 const FIELDS: { key: keyof Settings; label: string; hint: string; dir?: boolean }[] = [
   { key: "default_cwd", label: "Default project folder", hint: "Where new sessions start", dir: true },
-  { key: "brain_dir", label: "Brain folder", hint: "Local clone of your second-brain repo, for search", dir: true },
+  { key: "brain_repo", label: "Brain repo", hint: "GitHub repo VZN keeps a copy of (default github.com/YuvrajxGarg/second-brain)" },
+  { key: "brain_dir", label: "Brain folder", hint: "Where that copy lives. Leave empty and VZN keeps its own; or point at your own clone", dir: true },
   { key: "brain_mcp_server", label: "Brain MCP server name", hint: "As Claude Code names it. Default claude_ai_Second_Brain" },
   { key: "claude_path", label: "claude binary", hint: "Leave empty to auto-detect" },
   { key: "codex_path", label: "codex binary", hint: "Leave empty to auto-detect" },

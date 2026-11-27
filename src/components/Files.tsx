@@ -9,7 +9,7 @@ import hljs from "highlight.js/lib/common";
 import { api, fmt, type DirEntry, type FileBody, type FileStat } from "../api";
 import { Icon } from "./Icon";
 
-const LANG: Record<string, string> = {
+export const LANG: Record<string, string> = {
   ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", rs: "rust", py: "python",
   json: "json", css: "css", scss: "scss", html: "xml", xml: "xml", svg: "xml", md: "markdown", yml: "yaml", yaml: "yaml", toml: "ini",
   sh: "bash", zsh: "bash", go: "go", java: "java", kt: "kotlin", swift: "swift", c: "c", h: "c", cpp: "cpp", cs: "csharp", rb: "ruby",
@@ -153,7 +153,7 @@ export function Files({ root, setRoot, sessionId }: { root: string; setRoot: (p:
 }
 
 /** Split highlighted HTML into lines, re-opening spans that cross a line break. */
-function splitLines(html: string) {
+export function splitLines(html: string) {
   const out: string[] = [];
   let stack: string[] = [];
   for (const line of html.split("\n")) {
@@ -168,6 +168,6 @@ function splitLines(html: string) {
   return out;
 }
 
-function escapeHtml(s: string) {
+export function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

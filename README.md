@@ -23,6 +23,24 @@ VZN (repo: harness) is a personal desktop app for running coding agents: launch 
   - *Capture* and *Brief me*: run as normal Claude sessions through your Second Brain connector, so they follow its rules (search first, one note per item) and show up under Runs.
   - *Log this session to my brain*: resumes any finished session and asks Claude to file it with `log_project`. That Claude has the full context of the work.
 
+## New in v0.5
+
+- **Run page is the chat.** No timeline, no big title. Your messages, a quiet collapsible
+  "what it did" line per step (Read 2 files, edited 1, ran 3 commands…), and the answer in full contrast.
+- **Results show up properly.** Images, video and audio from any tool or connector (Higgsfield
+  and friends) render inline with the parameters that made them (model, aspect ratio, prompt…),
+  a lightbox, Save to Downloads/VZN, Copy link, Show in Finder. Edits show as diffs, shell output
+  as a terminal, web pages get a Preview.
+- **Per-run sidebar** (⌘\): details, to-dos, context, what was loaded, plus that run's own
+  Files, Browser (links you click open here) and Terminal (⌘J) in its folder.
+- **Every path and link is clickable**, with a right-click menu: open here, open with default
+  app, Show in Finder, Copy path or link.
+- **Second Brain is pre-connected.** VZN keeps its own copy of the second-brain repo from GitHub
+  (pulled on launch and every 15 minutes). Add notes from the Brain page; they go through the
+  Second Brain connector, which files and commits them, and appear on the map once pulled.
+
+![Run](docs/run.png)
+
 ## New in v0.4
 
 - **Simpler composer.** One picker for engine, model and effort; folder and permission chips; a + menu for to-dos, taste and project; dictation (the webview's speech engine, or macOS's own on-device dictation).

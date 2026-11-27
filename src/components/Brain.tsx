@@ -64,7 +64,7 @@ export function Brain({ onStarted, sessions }: { onStarted: (id: string) => void
           </div>
           <input className="input" placeholder="pixel art, three.js, dashboard…" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button className="btn sm" onClick={reindex}>Reindex local notes</button>
+            <button className="btn sm" onClick={reindex}>Pull from GitHub</button>
             <span className="mute" style={{ fontSize: 12 }}>{msg}</span>
           </div>
         </div>
@@ -77,7 +77,7 @@ export function Brain({ onStarted, sessions }: { onStarted: (id: string) => void
           ))}
           {!count && (
             <div className="hit sub" style={{ cursor: "default" }}>
-              Set Settings → Brain folder to your local second-brain repo, then Reindex. Capture and briefing work without it, through your Second Brain connector.
+              Pulling your second brain from GitHub… If this stays empty, check Settings → Brain repo.
             </div>
           )}
         </div>

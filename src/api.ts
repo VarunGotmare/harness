@@ -31,7 +31,7 @@ export type Payload =
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool_use"; id: string; name: string; input: any }
-  | { kind: "tool_result"; tool_use_id: string; content: string; is_error: boolean }
+  | { kind: "tool_result"; tool_use_id: string; content: string; is_error: boolean; media?: Media[]; meta?: any }
   | {
       kind: "result";
       ok: boolean;
@@ -50,6 +50,9 @@ export type Payload =
   | { kind: "stderr"; text: string }
   | { kind: "exit"; code: number | null }
   | { kind: "raw"; value: any };
+
+/** An image (or other file) a tool returned inline; saved to disk by the app. */
+export interface Media { kind: string; mime?: string; path?: string; data?: string }
 
 export interface HEvent {
   id: number;
@@ -94,6 +97,7 @@ export interface Settings {
   default_cwd: string;
   brain_dir: string;
   brain_mcp_server: string;
+  brain_repo: string;
   default_model: string;
   default_permission_mode: string;
 }
@@ -216,6 +220,9 @@ export const api = {
   brainReindex: () => invoke<number>("brain_reindex"),
   brainSearch: (query: string) => invoke<{ count: number; hits: BrainHit[] }>("brain_search", { query }),
   brainNote: (path: string) => invoke<string>("brain_note", { path }),
+  brainSync: () => invoke<{ count: number; dir: string; repo: string; updated: boolean; warning?: string | null; at: number }>("brain_sync"),
+  saveUrl: (src: string, name?: string) => invoke<string>("save_url", { src, name: name ?? null }),
+  frameOk: (url: string) => invoke<boolean>("frame_ok", { url }),
   brainAction: (action: "capture" | "brief" | "log", text: string, sessionId?: string) =>
     invoke<string>("brain_action", { action, text, sessionId: sessionId ?? null }),
 };

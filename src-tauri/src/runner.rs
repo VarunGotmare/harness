@@ -290,8 +290,32 @@ impl Runner {
         }
     }
 
+    /// Write inline base64 media to files so the DB stays small and the UI loads them by path.
+    fn store_media(&self, payload: &mut Value) {
+        use base64::Engine;
+        let Some(list) = payload.get_mut("media").and_then(|m| m.as_array_mut()) else { return };
+        let Some(dir) = self.hooks_path.parent().map(|d| d.join("media")) else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        for m in list.iter_mut() {
+            let Some(data) = m.get("data").and_then(|d| d.as_str()) else { continue };
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else { continue };
+            let mime = m.get("mime").and_then(|x| x.as_str()).unwrap_or("image/png");
+            let ext = mime.rsplit('/').next().unwrap_or("png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+            let f = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
+            if std::fs::write(&f, bytes).is_ok() {
+                if let Some(o) = m.as_object_mut() {
+                    o.remove("data");
+                    o.insert("path".into(), Value::String(f.to_string_lossy().into_owned()));
+                }
+            }
+        }
+    }
+
     fn record(&self, session_id: &str, ev: &NormEvent) {
-        let payload = serde_json::to_value(ev).unwrap_or(Value::Null);
+        let mut payload = serde_json::to_value(ev).unwrap_or(Value::Null);
+        if matches!(ev, NormEvent::ToolResult { media, .. } if !media.is_empty()) {
+            self.store_media(&mut payload);
+        }
         let id = {
             let c = self.db.lock().unwrap();
             let id = db::insert_event(&c, session_id, ev.kind(), &payload).unwrap_or(0);

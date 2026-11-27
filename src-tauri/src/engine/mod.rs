@@ -27,7 +27,18 @@ pub enum NormEvent {
     Text { text: String },
     Thinking { text: String },
     ToolUse { id: String, name: String, input: Value },
-    ToolResult { tool_use_id: String, content: String, is_error: bool },
+    ToolResult {
+        tool_use_id: String,
+        content: String,
+        is_error: bool,
+        /// Images the tool returned. The engine fills `data` (base64); the runner saves
+        /// them to files and swaps `data` for `path` before storing.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        media: Vec<Value>,
+        /// Structured result from the CLI (diff hunks, file path, stdout/stderr…), trimmed.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        meta: Value,
+    },
     Usage { message_id: String, input: i64, output: i64, cache_read: i64, cache_write: i64 },
     Result {
         ok: bool,

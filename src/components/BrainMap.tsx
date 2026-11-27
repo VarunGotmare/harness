@@ -232,8 +232,8 @@ export function BrainMap({ onReindexNeeded }: { onReindexNeeded: () => void }) {
     return (
       <div className="empty" style={{ paddingTop: 120 }}>
         <h3>Your brain map is empty</h3>
-        <p className="sub">Point Settings → Brain folder at your local second-brain repo, then reindex.</p>
-        <button className="btn" onClick={onReindexNeeded}><Icon name="refresh" /> Reindex now</button>
+        <p className="sub">VZN pulls your second brain from GitHub on launch. If it's still empty, pull now.</p>
+        <button className="btn" onClick={onReindexNeeded}><Icon name="refresh" /> Pull from GitHub</button>
       </div>
     );
   }
