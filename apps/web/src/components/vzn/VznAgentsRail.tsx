@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { T, useGT, Var } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
@@ -394,6 +394,14 @@ export function VznAgentsRail() {
   const gt = useGT();
   const { agents, byAgent, threads } = useAgentWorkspace();
   const [open, setOpen] = useLocalStorage("vzn:agents-rail-open", true, Schema.Boolean);
+  const shown = agents.length === 0 ? "none" : open ? "open" : "closed";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page-wide CSS how wide the panel is, so fixed workspace controls clear it
+  useEffect(() => {
+    document.documentElement.dataset.vznRail = shown;
+    return () => {
+      delete document.documentElement.dataset.vznRail;
+    };
+  }, [shown]);
   if (agents.length === 0) return <AgentDialogHost />;
   const stateOf = (agent: VznAgent) => agentState(byAgent.get(agent.name) ?? []);
   const active = agents.filter((agent) => stateOf(agent) !== "idle");
@@ -426,7 +434,10 @@ export function VznAgentsRail() {
 
   return (
     <aside className="hidden w-72 shrink-0 flex-col border-l bg-background lg:flex">
-      <div className="flex h-12 items-center justify-between border-b px-3">
+      <div
+        className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between border-b pl-3"
+        style={{ paddingRight: "calc(var(--workspace-native-controls-inset) + 0.75rem)" }}
+      >
         <span className="font-medium text-sm">
           <T>Agents</T>
         </span>

@@ -123,8 +123,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
   --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
-  --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
+  --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem + var(--vzn-rail-width));
   --workspace-native-controls-inset: 0px;
+  --vzn-rail-width: 0px;
   --workspace-titlebar-control-size: 1.75rem;
   --workspace-titlebar-control-gap: 0.75rem;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
@@ -159,7 +160,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-controls-top: env(titlebar-area-y, 0px);
   --workspace-controls-left: calc(env(titlebar-area-x, 0px) + 0.75rem);
   --workspace-controls-right: calc(
-    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
+    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem +
+      var(--vzn-rail-width)
   );
   --workspace-native-controls-inset: calc(
     100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
@@ -2999,4 +3001,14 @@ code {
 
 :root[data-vzn-motion="reduced"] .vzn-face * {
   animation: none !important;
+}
+
+/* The VZN agents panel sits right of the workspace, so the workspace's own controls move left of it. */
+@media (min-width: 64rem) {
+  :root[data-vzn-rail="open"] {
+    --vzn-rail-width: 18rem;
+  }
+  :root[data-vzn-rail="closed"] {
+    --vzn-rail-width: 2.75rem;
+  }
 }
