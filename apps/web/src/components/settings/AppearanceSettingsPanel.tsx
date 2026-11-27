@@ -54,7 +54,7 @@ function environmentIdentificationOptions(
 ): ReadonlyArray<readonly [EnvironmentIdentificationMode, string]> {
   if (stageVariant === "dev") {
     return [
-      ["artwork", msg("Dev artwork")],
+      ["dev-artwork", msg("Dev artwork")],
       ["nightly-artwork", msg("Nightly artwork")],
       ["pill", msg("Version pill")],
       ["none", msg("None")],
