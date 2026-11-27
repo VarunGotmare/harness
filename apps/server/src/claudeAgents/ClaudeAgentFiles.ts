@@ -28,6 +28,8 @@ const KNOWN_KEYS = [
   "permissionMode",
   "role",
   "face",
+  "shape",
+  "accessory",
   "lead",
 ] as const;
 
@@ -71,6 +73,8 @@ export function parseClaudeAgentFile(
   const permissionMode = optional("permissionMode");
   const role = optional("role");
   const face = optional("face");
+  const shape = optional("shape");
+  const accessory = optional("accessory");
   return {
     name,
     description: text(frontmatter.description)?.trim() ?? "",
@@ -81,6 +85,8 @@ export function parseClaudeAgentFile(
     ...(permissionMode ? { permissionMode } : {}),
     ...(role ? { role } : {}),
     ...(face ? { face } : {}),
+    ...(shape ? { shape } : {}),
+    ...(accessory ? { accessory } : {}),
     ...(frontmatter.lead === true ? { lead: true } : {}),
     filePath,
   };
