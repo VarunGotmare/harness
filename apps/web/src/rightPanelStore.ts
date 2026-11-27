@@ -32,6 +32,8 @@ const RIGHT_PANEL_KINDS = [
   "issue",
   "thread",
   "linked-thread",
+  "project-threads",
+  "project-context",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -88,6 +90,9 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
+  /** The thread's project, as in a Claude project: its threads, and its instructions, memory and folders. */
+  | { id: "project-threads"; kind: "project-threads" }
+  | { id: "project-context"; kind: "project-context" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -299,6 +304,10 @@ const singletonSurface = (
       return { id: "files", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
+    case "project-threads":
+      return { id: "project-threads", kind };
+    case "project-context":
+      return { id: "project-context", kind };
     case "device":
       return { id: "device", kind };
   }

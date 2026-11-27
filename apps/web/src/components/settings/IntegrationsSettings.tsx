@@ -3,6 +3,7 @@ import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { ComputerUseSettings } from "./ComputerUseSettings";
 import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
 import {
   AuthSettingsWriteScope,
@@ -1738,6 +1739,7 @@ export function BrowserSettingsPanel() {
 export function DevicesSettingsPanel() {
   return (
     <SettingsPageContainer>
+      <ComputerUseSettings />
       <DeviceIntegrationSettings />
     </SettingsPageContainer>
   );

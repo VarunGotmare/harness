@@ -15,7 +15,7 @@ import {
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
 } from "@t3tools/contracts";
-import { FolderIcon, PlusIcon } from "lucide-react";
+import { FolderIcon, GitBranchIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";
 
@@ -28,6 +28,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
+import { AddRepositoryDialog } from "./AddRepositoryDialog";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -102,6 +103,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   });
   const [isSaving, setIsSaving] = useState(false);
   const [isAddingFolder, setIsAddingFolder] = useState(false);
+  const [isAddingRepository, setIsAddingRepository] = useState(false);
   // A save builds on the listed folders, so it waits for the list that follows the last one.
   const disabled = !canEdit || !isConnected || isSaving || listQuery.isPending;
   const gt = useGT();
@@ -143,22 +145,33 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
         title={member.environmentLabel ?? gt("Environment")}
         description={member.workspaceRoot}
         control={
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={disabled || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
-            onClick={() => setIsAddingFolder(true)}
-          >
-            <PlusIcon className="size-3.5" />
-            <T>Add folder</T>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
+              onClick={() => setIsAddingRepository(true)}
+            >
+              <GitBranchIcon className="size-3.5" />
+              <T>Add repo</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
+              onClick={() => setIsAddingFolder(true)}
+            >
+              <PlusIcon className="size-3.5" />
+              <T>Add folder</T>
+            </Button>
+          </div>
         }
       />
       {folders.length === 0 ? (
         <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
           <T>
             Repositories inside this folder are part of the project as soon as they are there. Add a
-            folder to bring in one from somewhere else.
+            repo from GitHub, or a folder from somewhere else on this machine.
           </T>
         </p>
       ) : (
@@ -232,6 +245,14 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
         <p role="alert" className="px-3 py-2 text-xs text-warning-foreground sm:px-4">
           {listQuery.error}
         </p>
+      ) : null}
+      {isAddingRepository ? (
+        <AddRepositoryDialog
+          environmentId={environmentId}
+          busy={isSaving}
+          onAdd={(folder) => save({ track: folder }, gt("Failed to add repository"))}
+          onClose={() => setIsAddingRepository(false)}
+        />
       ) : null}
       {isAddingFolder ? (
         <AddTrackedFolderDialog

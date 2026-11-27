@@ -20,6 +20,7 @@ import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
@@ -82,6 +83,18 @@ function useVznAgents() {
 }
 
 /** Agents, their threads, the projects a task can run in, and a way to start one. */
+/** A project's home is its coordinator chat, with its threads and context beside it. */
+export function openProjectChat(
+  navigate: ReturnType<typeof useNavigate>,
+  ref: ReturnType<typeof scopeThreadRef>,
+) {
+  const panels = useRightPanelStore.getState();
+  panels.open(ref, "project-threads");
+  panels.open(ref, "project-context");
+  panels.open(ref, "project-threads");
+  void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+}
+
 export function useAgentWorkspace() {
   const roster = useVznAgents();
   const { agents } = roster;
@@ -179,10 +192,7 @@ export function useAgentWorkspace() {
     });
     if (started._tag !== "Success") return false;
     if (options?.open === "chat") {
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(project.environmentId, threadId)),
-      });
+      openProjectChat(navigate, scopeThreadRef(project.environmentId, threadId));
     } else if (options?.open !== false) {
       void navigate({
         to: "/task/$taskEnvironmentId/$taskId",

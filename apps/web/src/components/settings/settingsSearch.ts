@@ -1148,6 +1148,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-computer-use",
+    title: msg("Computer use"),
+    to: "/settings/devices",
+    targetId: "computer-use",
+    searchTerms: [
+      msg("screen mouse keyboard click type desktop apps control accessibility screen recording"),
+    ],
+  },
+  {
     id: "agent-device-access",
     title: msg("Agents can use devices"),
     to: "/settings/devices",
