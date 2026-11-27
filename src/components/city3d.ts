@@ -280,7 +280,7 @@ export class CityScene {
   private layoutStatic(cols: number, rows: number) {
     const { W, D } = this.lots(cols, rows);
     const mw = Math.ceil(W + MARGIN * 2), md = Math.ceil(D + MARGIN * 2);
-    this.static_.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { if (![BOX, CYL6, ICO, CONE4, CONE6].includes(o.geometry as any)) o.geometry.dispose(); const mm = o.material as THREE.MeshStandardMaterial; if (mm.map) { mm.map.dispose(); mm.dispose(); } } });
+    this.static_.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) { if (![BOX, CYL6, ICO, CONE4, CONE6].includes(o.geometry as any)) o.geometry.dispose(); for (const mm of ([] as THREE.Material[]).concat(o.material)) { const sm = mm as THREE.MeshStandardMaterial; if (sm.map instanceof THREE.Texture) { sm.map.dispose(); sm.dispose(); } } } });
     this.scene.remove(this.static_);
     this.static_ = new THREE.Group();
     this.dims = { cols, rows, w: mw, d: md, mat: this.opts.mat };

@@ -47,6 +47,8 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
   const prefsRef = useRef(prefs);
   sessRef.current = sessions;
   prefsRef.current = prefs;
+  // Never let a 3D bug take down the whole app: show it in the City instead.
+  const safe = (f: () => void) => { try { f(); } catch (e: any) { console.error(e); setCrash(String(e?.stack ?? e)); } };
   const set = (p: Partial<Prefs>) => setPrefs((o) => { const n = { ...o, ...p }; try { localStorage.setItem("vzn.city", JSON.stringify(n)); } catch {} return n; });
 
   // Create the 3D scene once.
@@ -81,7 +83,7 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
 
   // Sky, mat and toggles; auto sky re-checks every minute.
   useEffect(() => {
-    const apply = () => city.current?.setOpts({ sky: skyFor(prefs, new Date()), mat: prefs.mat, speed: prefs.speed, crowd: prefs.crowd, weather: prefs.weather });
+    const apply = () => safe(() => city.current?.setOpts({ sky: skyFor(prefs, new Date()), mat: prefs.mat, speed: prefs.speed, crowd: prefs.crowd, weather: prefs.weather }));
     apply();
     const t = setInterval(apply, 60000);
     return () => clearInterval(t);
@@ -125,14 +127,14 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
       return { ...b, floors };
     });
     blds.current = map;
-    city.current?.setBuildings(inputs);
+    safe(() => city.current?.setBuildings(inputs));
   }, [stats, prefs.order, projects]);
 
   useEffect(() => {
-    city.current?.setLive(sessions.filter((s) => s.status === "running").map((s) => ({
+    safe(() => city.current?.setLive(sessions.filter((s) => s.status === "running").map((s) => ({
       id: s.id, cwd: s.cwd, boss: s.kind === "orchestrator",
       color: s.agent ? agentColor(["red", "orange", "yellow", "green", "blue", "purple", "pink", "cyan"][hash(s.agent) % 8]) : MODEL_COL(s.model),
-    })));
+    }))));
   }, [sessions]);
 
   const hit = (ev: { clientX: number; clientY: number }) => {
