@@ -163,8 +163,8 @@ export function VznNewChatStats() {
       : undefined;
 
   return (
-    <div className="grid gap-2 pb-4" data-vzn-new-chat-stats>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className="@container grid gap-2 pb-4" data-vzn-new-chat-stats>
+      <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4">
         <Tile label={gt("Tokens today")} value={formatTokens(todayTokens)} note={trend} />
         <Tile
           label={gt("Chats this week")}
@@ -173,7 +173,7 @@ export function VznNewChatStats() {
         />
         <Tile
           label={gt("Streak")}
-          value={gt("{count} days", { count: streak })}
+          value={streak === 1 ? gt("1 day") : gt("{count} days", { count: streak })}
           note={streak > 0 ? gt("Keep it going") : gt("Start one today")}
         />
         <Tile
@@ -190,7 +190,7 @@ export function VznNewChatStats() {
         />
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 @lg:grid-cols-3">
         {session ? (
           <LimitCard window={session} now={now} />
         ) : (
@@ -267,7 +267,7 @@ export function VznNewChatStats() {
         </Card>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 @lg:grid-cols-3">
         <Card
           title={gt("Last 14 days")}
           aside={

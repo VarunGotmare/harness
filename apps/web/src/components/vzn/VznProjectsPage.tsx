@@ -74,7 +74,7 @@ export function VznProjectsPage() {
           )}
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
           {cards.map(({ key, project, lastActivity, working }) => (
             <button
               key={key}

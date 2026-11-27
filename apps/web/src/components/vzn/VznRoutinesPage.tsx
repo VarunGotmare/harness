@@ -119,7 +119,7 @@ export function VznRoutinesPage() {
               check. Start from one of these or make your own.
             </T>
           </p>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3">
             {starters.map((starter) => {
               const agent = agents.find((candidate) => candidate.name === starter.agentName);
               return (
@@ -153,7 +153,7 @@ export function VznRoutinesPage() {
           ) : null}
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
           {routines.routines.map((task) => (
             <RoutineCard
               key={task.id}

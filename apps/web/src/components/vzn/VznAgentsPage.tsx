@@ -140,12 +140,15 @@ export function VznAgentsPage() {
           <SectionTitle>
             <T>Crew</T>
           </SectionTitle>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3">
             {agents.map((agent) => {
               const own = byAgent.get(agent.name) ?? [];
               const latest = own[0];
               return (
-                <article key={agent.name} className="grid gap-3 rounded-xl border bg-card p-4">
+                <article
+                  key={agent.name}
+                  className="grid min-w-0 gap-3 rounded-xl border bg-card p-4"
+                >
                   <header className="flex items-center gap-3">
                     <AgentFace agent={agent} state={stateOf(agent)} size={40} animated />
                     <div className="min-w-0 flex-1">

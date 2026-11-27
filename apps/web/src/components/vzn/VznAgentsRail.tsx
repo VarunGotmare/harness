@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -393,7 +394,20 @@ function AgentDialogHost() {
 export function VznAgentsRail() {
   const gt = useGT();
   const { agents, byAgent, threads } = useAgentWorkspace();
-  const [open, setOpen] = useLocalStorage("vzn:agents-rail-open", true, Schema.Boolean);
+  const [openPreference, setOpenPreference] = useLocalStorage(
+    "vzn:agents-rail-open",
+    true,
+    Schema.Boolean,
+  );
+  // Below 1440px the open panel would squeeze the chat, so it starts as the icon strip there and
+  // opens only for this visit when asked.
+  const roomy = useMediaQuery({ min: 1440 });
+  const [peek, setPeek] = useState(false);
+  const open = roomy ? openPreference : peek;
+  const setOpen = (next: boolean) => {
+    if (roomy) setOpenPreference(next);
+    else setPeek(next);
+  };
   const shown = agents.length === 0 ? "none" : open ? "open" : "closed";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page-wide CSS how wide the panel is, so fixed workspace controls clear it
   useEffect(() => {
