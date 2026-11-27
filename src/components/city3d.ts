@@ -148,7 +148,6 @@ export class CityScene {
   private last = performance.now();
   private raf = 0;
   private ray = new THREE.Raycaster();
-  private fitted = false;
   onLabels: (l: Label[]) => void = () => {};
 
   constructor(private host: HTMLElement) {
@@ -235,6 +234,7 @@ export class CityScene {
       let b = this.bld.get(inp.cwd);
       if (!b) { b = this.makeBuilding(inp); this.bld.set(inp.cwd, b); this.scene.add(b.group); }
       b.inp = inp;
+      b.group.userData.label = k < 10;
       b.x = lot.x; b.z = lot.z;
       b.group.position.set(lot.x, 0, lot.z);
       const w = Math.min(8.6, 4.2 + Math.log2(1 + inp.stat.runs) * 0.9), d = Math.min(8.6, 4 + Math.log2(1 + inp.stat.files) * 0.6);
@@ -363,13 +363,13 @@ export class CityScene {
       this.scene.add(c); this.clouds.push(c);
     }
     this.placeSun();
-    if (!this.fitted) { this.fit(); this.fitted = true; }
+    this.fit(); // re-frame whenever the town changes size
   }
 
   fit() {
     const R = Math.max(this.dims.w, this.dims.d);
     this.controls.target.set(0, 5, 0);
-    this.camera.position.set(R * 0.7, R * 1.0, R * 1.3);
+    this.camera.position.set(R * 0.5, R * 0.72, R * 0.95);
     this.controls.minDistance = 12; this.controls.maxDistance = R * 3;
     this.camera.far = R * 12; this.camera.updateProjectionMatrix();
     (this.scene.fog as THREE.Fog).near = R * 2.2; (this.scene.fog as THREE.Fog).far = R * 6;
@@ -521,7 +521,7 @@ export class CityScene {
         b.beacon.position.y = mh + 0.5; b.beacon.visible = Math.sin(t * 5) > 0;
       }
       const top = project(b.x, 0.14 + h + (b.crane ? 7 : b.pitched ? 2.6 : 1.2), b.z);
-      labels.push({ key: b.inp.cwd, x: top.x, y: top.y, text: b.inp.name, kind: "bld", visible: top.visible, color: b.inp.color });
+      if (b.group.userData.label) labels.push({ key: b.inp.cwd, x: top.x, y: top.y, text: b.inp.name, kind: "bld", visible: top.visible, color: b.inp.color });
     }
 
     // agents at the door for live runs
