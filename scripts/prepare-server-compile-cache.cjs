@@ -68,5 +68,21 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
+  // Windows can hold the executable for a moment after it exits, and the next packaging step
+  // then fails with EBUSY when it rewrites the file.
+  if (electronPlatformName === "win32") await waitUntilWritable(executable, 120_000);
   console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
 };
+
+async function waitUntilWritable(file, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(file, "r+"));
+      return;
+    } catch (error) {
+      if (!["EBUSY", "EPERM", "EACCES"].includes(error.code) || Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
