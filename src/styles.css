@@ -909,7 +909,13 @@ body.resizing .app { transition: none; }
 .city-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; flex-wrap: wrap; }
 .city-bar b { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .city-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; }
-.city-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.city-gl { position: absolute; inset: 0; }
+.city-gl canvas { display: block; width: 100%; height: 100%; }
+.city-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.city-lbl { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: #fff; background: rgba(12,12,16,.72); border: 1px solid rgba(255,255,255,.12); padding: 2px 7px; border-radius: 6px; backdrop-filter: blur(6px); }
+.city-lbl.tool { font: 600 10px ui-monospace, Menlo, monospace; border-width: 1px 1px 1px 3px; padding: 1px 6px; }
+.city-empty { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); color: rgba(255,255,255,.8); background: rgba(0,0,0,.45); padding: 10px 16px; border-radius: 10px; font-size: 13px; pointer-events: none; }
+.city-hint { position: absolute; left: 14px; bottom: 12px; display: flex; align-items: center; gap: 8px; font-size: 11px; color: rgba(255,255,255,.6); background: rgba(0,0,0,.3); padding: 3px 4px 3px 10px; border-radius: 8px; backdrop-filter: blur(6px); }
 .city-tip { position: absolute; pointer-events: none; background: rgba(10,10,16,.85); color: #fff; border-radius: 9px; padding: 6px 9px; font-size: 11.5px; display: flex; flex-direction: column; gap: 2px; backdrop-filter: blur(8px); }
 .city-tip span { opacity: .7; }
 .city-card { position: absolute; right: 16px; top: 16px; width: 320px; max-height: calc(100% - 32px); overflow: auto; background: var(--card); border: 1px solid var(--line-2); border-radius: 14px; padding: 12px 14px; box-shadow: 0 20px 50px rgba(0,0,0,.35); cursor: default; }
