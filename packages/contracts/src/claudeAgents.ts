@@ -2,10 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * A Claude Code subagent: one Markdown file in the Claude home's `agents` folder
- * (`~/.claude/agents/<name>.md`). Claude Code reads `name`, `description`, `model`,
- * `color`, `tools` and `permissionMode`; VZN adds `role`, `face` and `lead`, which
- * Claude Code ignores.
+ * A Claude Code subagent: one Markdown file in `~/.claude/agents/<name>.md`. Claude Code
+ * reads `name`, `description`, `model`, `color`, `tools` and `permissionMode`; it ignores
+ * the keys VZN adds (`role`, `face`, `shape`, `accessory`, `lead`).
  */
 export const ClaudeAgentName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/),
@@ -24,6 +23,8 @@ export const ClaudeAgentDefinition = Schema.Struct({
   permissionMode: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   role: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
   face: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  shape: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  accessory: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   lead: Schema.optional(Schema.Boolean),
 });
 export type ClaudeAgentDefinition = typeof ClaudeAgentDefinition.Type;
