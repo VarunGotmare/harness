@@ -51,7 +51,6 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
   const [panel, setPanel] = useState(loadPanel);
   const [url, setUrl] = useState<string | null>(runState.get(session.id)?.url ?? null);
   const [file, setFile] = useState<string | null>(runState.get(session.id)?.file ?? null);
-  const [showRaw, setShowRaw] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const running = session.status === "running";
@@ -506,9 +505,7 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
 
 
                       <section>
-                        <h4>Raw events <button className="btn sm ghost" onClick={() => setShowRaw(!showRaw)}>{showRaw ? "Hide" : `Show ${events.length}`}</button></h4>
-                        {showRaw && <div className="code" style={{ maxHeight: 360 }}>{events.map((e) => JSON.stringify(e.payload)).join("\n")}</div>}
-                        <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => revealItemInDir(session.cwd)}><Icon name="folder" size={12} /> Show folder in Finder</button>
+                        <button className="btn sm ghost" onClick={() => revealItemInDir(session.cwd)}><Icon name="folder" size={12} /> Show folder in Finder</button>
                       </section>
                     </div>
                   )}
