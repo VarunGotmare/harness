@@ -16,6 +16,7 @@ import { AgentsView } from "./components/Agents";
 import { CityView } from "./components/City";
 import { Icon } from "./components/Icon";
 import { MenuProvider, useMenu } from "./components/ctx";
+import { Boundary } from "./components/Boundary";
 import { Num, spring } from "./components/ui";
 import { applyTheme, loadTheme } from "./theme";
 
@@ -349,8 +350,8 @@ export default function App() {
                 {view === "session" && !current && (
                   <NewSession onStarted={open} projects={projects} projectId={projectId} setProjectId={pickProject} sessions={sessions} onOpen={open} />
                 )}
-                {view === "agents" && <AgentsView cwd={project?.cwd ?? wsDir} onStarted={open} />}
-                {view === "city" && <CityView sessions={sessions} projects={projects} onOpen={open} />}
+                {view === "agents" && <Boundary name="Agents"><AgentsView cwd={project?.cwd ?? wsDir} onStarted={open} /></Boundary>}
+                {view === "city" && <Boundary name="The City"><CityView sessions={sessions} projects={projects} onOpen={open} /></Boundary>}
                 {view === "overview" && <Overview sessions={sessions} totals={totals} limits={limits} onOpen={open} />}
                 {view === "files" && <Files root={wsDir} setRoot={setWsDir} sessionId={view === "files" ? selected : null} />}
                 {view === "preview" && <Preview initial={previewUrl} sessions={sessions} />}
