@@ -1,0 +1,471 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { T, useGT, Var } from "gt-react";
+import * as Schema from "effect/Schema";
+import {
+  MessageSquareIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  PencilIcon,
+  PlusIcon,
+} from "lucide-react";
+
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { AgentFace } from "./AgentFace";
+import { openAgentDialog, useAgentDialog } from "./agentDialogs";
+import {
+  AGENT_STATE_TONE,
+  agentModel,
+  agentState,
+  modelLabel,
+  taskState,
+  taskTitle,
+  type AgentState,
+  type VznAgent,
+} from "./agents";
+import { useAgentWorkspace } from "./useAgentWorkspace";
+import { VznAgentToasts } from "./VznApprovals";
+import { setVznPrefs, useVznPrefs } from "./vznPrefs";
+import { useLiveVerbLabel, useTaskLive, type TaskLive } from "./useTaskLive";
+import { AgentEditorDialog, NewTaskDialog, useAgentStateLabel } from "./VznParts";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function formatTokens(tokens: number) {
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens);
+}
+
+function formatElapsed(from: string | null | undefined) {
+  if (!from) return "0:00";
+  const ms = Math.max(0, Date.now() - Date.parse(from));
+  return `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
+}
+
+function useStatusLine() {
+  const gt = useGT();
+  return (
+    agent: VznAgent,
+    state: AgentState,
+    focus: EnvironmentThreadShell | undefined,
+    live: TaskLive | null,
+  ) => {
+    if (state === "working") return live?.detail ?? (focus ? taskTitle(focus) : gt("Working"));
+    if (state === "needs-you") {
+      return gt("Waiting for approval · {task}", { task: focus ? taskTitle(focus) : "" });
+    }
+    if (state === "blocked") {
+      const error = focus?.runtime?.lastError?.split("\n")[0] ?? gt("Something went wrong");
+      return gt("Blocked: {error}", { error });
+    }
+    return agent.role ? gt("Ready · {role}", { role: agent.role }) : gt("Ready");
+  };
+}
+
+function focusTask(own: ReadonlyArray<EnvironmentThreadShell>) {
+  return (
+    own.find((thread) => taskState(thread) === "needs-you") ??
+    own.find((thread) => taskState(thread) === "running") ??
+    own[0]
+  );
+}
+
+/** Who an agent is, what it is doing, and the two things you do with one. */
+function AgentProfileCard({
+  agent,
+  own,
+  live,
+}: {
+  readonly agent: VznAgent;
+  readonly own: ReadonlyArray<EnvironmentThreadShell>;
+  readonly live: TaskLive | null;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const stateLabel = useAgentStateLabel();
+  const statusLine = useStatusLine();
+  const state = agentState(own);
+  const focus = focusTask(own);
+  const [openedAt] = useState(() => Date.now());
+  const weekAgo = openedAt - WEEK_MS;
+  const thisWeek = own.filter((thread) => Date.parse(thread.createdAt) >= weekAgo).length;
+  const permission =
+    agent.permissionMode === "default"
+      ? gt("Ask first")
+      : agent.permissionMode === "acceptEdits"
+        ? gt("Safe actions")
+        : gt("Full");
+  const facts = [
+    { label: gt("Model"), value: modelLabel(agentModel(agent)) },
+    { label: gt("Tools"), value: agent.tools ?? gt("All tools") },
+    { label: gt("Permissions"), value: permission },
+    { label: gt("This week"), value: gt("{count} tasks", { count: thisWeek }) },
+  ];
+  return (
+    <div className="grid w-72 gap-3 p-1">
+      <div className="flex items-center gap-3">
+        <AgentFace agent={agent} state={state} size={48} animated />
+        <div className="min-w-0">
+          <div className="font-medium">{agent.label}</div>
+          <div className="text-muted-foreground text-xs">
+            {agent.role ?? (agent.lead ? gt("Lead agent") : gt("Crew agent"))}
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs">
+            <span
+              aria-hidden
+              className="size-1.5 rounded-full"
+              style={{ backgroundColor: AGENT_STATE_TONE[state] }}
+            />
+            {stateLabel(state)}
+          </span>
+        </div>
+      </div>
+      <div className="grid gap-1">
+        <span className="text-muted-foreground text-xs">
+          <T>Now</T>
+        </span>
+        <span className="text-sm">{statusLine(agent, state, focus, live)}</span>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+        {facts.map((fact) => (
+          <div key={fact.label} className="contents">
+            <dt className="text-muted-foreground">{fact.label}</dt>
+            <dd className="truncate">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {own.length > 0 ? (
+        <div className="grid gap-1">
+          <span className="text-muted-foreground text-xs">
+            <T>Recent</T>
+          </span>
+          <ol className="grid gap-0.5">
+            {own.slice(0, 4).map((thread) => (
+              <li key={thread.id}>
+                <button
+                  type="button"
+                  className="w-full cursor-pointer truncate text-left text-xs hover:underline"
+                  onClick={() =>
+                    void navigate({
+                      to: "/task/$taskEnvironmentId/$taskId",
+                      params: { taskEnvironmentId: thread.environmentId, taskId: thread.id },
+                    })
+                  }
+                >
+                  {taskTitle(thread)}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1"
+          onClick={() => {
+            if (focus) {
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(focus.environmentId, focus.id)),
+              });
+            } else {
+              openAgentDialog({ kind: "assign", agent });
+            }
+          }}
+        >
+          <MessageSquareIcon />
+          <T>Message</T>
+        </Button>
+        <Button
+          size="sm"
+          className="flex-1"
+          onClick={() => openAgentDialog({ kind: "assign", agent })}
+        >
+          <PlusIcon />
+          <T>Assign task</T>
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt("Edit {name}", { name: agent.label })}
+          onClick={() => openAgentDialog({ kind: "edit", agent })}
+        >
+          <PencilIcon />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One agent in the right panel; click it for its profile card. */
+function AgentPresence({
+  agent,
+  own,
+  compact = false,
+}: {
+  readonly agent: VznAgent;
+  readonly own: ReadonlyArray<EnvironmentThreadShell>;
+  readonly compact?: boolean;
+}) {
+  const stateLabel = useAgentStateLabel();
+  const verbLabel = useLiveVerbLabel();
+  const statusLine = useStatusLine();
+  const state = agentState(own);
+  const focus = focusTask(own);
+  const running = own.find((thread) => taskState(thread) === "running");
+  const live = useTaskLive(running, running !== undefined);
+  const progress = live?.progress;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={agent.label}
+            className={
+              compact
+                ? "flex cursor-pointer justify-center rounded-md p-1.5 hover:bg-accent"
+                : "grid w-full cursor-pointer gap-1 rounded-lg px-2 py-2 text-left hover:bg-accent"
+            }
+          />
+        }
+      >
+        {compact ? (
+          <AgentFace agent={agent} state={state} size={22} animated />
+        ) : (
+          <>
+            <span className="flex items-center gap-2">
+              <AgentFace agent={agent} state={state} size={20} animated />
+              <span className="flex-1 truncate font-medium text-sm">{agent.label}</span>
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full"
+                  style={{ backgroundColor: AGENT_STATE_TONE[state] }}
+                />
+                {live ? verbLabel(live.verb) : stateLabel(state)}
+              </span>
+            </span>
+            <span className="truncate pl-7 text-muted-foreground text-xs">
+              {statusLine(agent, state, focus, live)}
+            </span>
+            {state !== "idle" ? (
+              <span className="ml-7 h-0.5 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full"
+                  style={{
+                    backgroundColor: AGENT_STATE_TONE[state],
+                    width: progress
+                      ? `${Math.max(8, (progress.done / progress.total) * 100)}%`
+                      : state === "working"
+                        ? "40%"
+                        : "100%",
+                  }}
+                />
+              </span>
+            ) : null}
+          </>
+        )}
+      </PopoverTrigger>
+      <PopoverPopup side="left" align="start">
+        <AgentProfileCard agent={agent} own={own} live={live} />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function RunFooter({ thread }: { readonly thread: EnvironmentThreadShell | undefined }) {
+  const running = thread !== undefined && taskState(thread) === "running";
+  const live = useTaskLive(thread, running);
+  const stats = [
+    { label: <T>Run</T>, value: live?.runOrdinal ? `#${live.runOrdinal}` : "–" },
+    {
+      label: <T>Elapsed</T>,
+      value: formatElapsed(thread?.latestRun?.startedAt ?? thread?.createdAt),
+    },
+    { label: <T>Tokens</T>, value: live ? formatTokens(live.tokens) : "–" },
+  ];
+  if (!running) return null;
+  return (
+    <div className="grid grid-cols-3 gap-2 border-t px-3 py-2.5">
+      {stats.map((stat, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- three fixed stats in a fixed order
+        <div key={index} className="grid">
+          <span className="text-2xs text-muted-foreground">{stat.label}</span>
+          <span className="font-mono text-xs tabular-nums">{stat.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The reference's bottom bar: who is working, the branch of the running task, and motion. */
+function StatusStrip({
+  working,
+  needsYou,
+  branch,
+}: {
+  readonly working: ReadonlyArray<VznAgent>;
+  readonly needsYou: number;
+  readonly branch: string | null;
+}) {
+  const gt = useGT();
+  const prefs = useVznPrefs();
+  return (
+    <div className="flex items-center gap-2 border-t px-3 py-1.5 text-2xs text-muted-foreground">
+      {working.length > 0 ? (
+        <span className="flex -space-x-1">
+          {working.slice(0, 4).map((agent) => (
+            <AgentFace key={agent.name} agent={agent} size={12} />
+          ))}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate">
+        {working.length > 0
+          ? gt("{count} agents working", { count: working.length })
+          : gt("All agents ready")}
+        {needsYou > 0 ? ` · ${gt("{count} need you", { count: needsYou })}` : ""}
+        {branch ? ` · ${branch}` : ""}
+      </span>
+      <button
+        type="button"
+        className="cursor-pointer hover:text-foreground"
+        onClick={() => setVznPrefs({ motion: prefs.motion === "full" ? "reduced" : "full" })}
+      >
+        {prefs.motion === "full" ? gt("Motion: Full") : gt("Motion: Reduced")}
+      </button>
+    </div>
+  );
+}
+
+function AgentDialogHost() {
+  const dialog = useAgentDialog();
+  const workspace = useAgentWorkspace();
+  const { agents, byAgent, projects, startTask, directory, allThreads } = workspace;
+  const toasts = <VznAgentToasts agents={agents} threads={allThreads} />;
+  if (dialog === null) return toasts;
+  const close = (open: boolean) => {
+    if (!open) openAgentDialog(null);
+  };
+  if (dialog.kind === "assign") {
+    const busy = new Set(
+      agents
+        .filter((agent) => agentState(byAgent.get(agent.name) ?? []) === "working")
+        .map((agent) => agent.name),
+    );
+    return (
+      <>
+        {toasts}
+        <NewTaskDialog
+          open
+          onOpenChange={close}
+          agents={agents}
+          busy={busy}
+          {...(dialog.agent ? { initialAgent: dialog.agent } : {})}
+          projects={projects}
+          onStart={startTask}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      {toasts}
+      <AgentEditorDialog
+        open
+        onOpenChange={close}
+        agent={dialog.agent}
+        directory={directory}
+        onSave={workspace.saveAgent}
+        onRemove={workspace.removeAgent}
+      />
+    </>
+  );
+}
+
+/** The right-hand agents panel from the reference: who is active, who is ready, and the run. */
+export function VznAgentsRail() {
+  const gt = useGT();
+  const { agents, byAgent, threads } = useAgentWorkspace();
+  const [open, setOpen] = useLocalStorage("vzn:agents-rail-open", true, Schema.Boolean);
+  if (agents.length === 0) return <AgentDialogHost />;
+  const stateOf = (agent: VznAgent) => agentState(byAgent.get(agent.name) ?? []);
+  const active = agents.filter((agent) => stateOf(agent) !== "idle");
+  const idle = agents.filter((agent) => stateOf(agent) === "idle");
+  const runningTask = threads.find((thread) => taskState(thread) === "running");
+
+  if (!open) {
+    return (
+      <aside className="hidden w-11 shrink-0 flex-col items-center gap-1 border-l bg-background py-2 lg:flex">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt("Show agents panel")}
+          onClick={() => setOpen(true)}
+        >
+          <PanelRightOpenIcon />
+        </Button>
+        {agents.map((agent) => (
+          <AgentPresence
+            key={agent.name}
+            agent={agent}
+            own={byAgent.get(agent.name) ?? []}
+            compact
+          />
+        ))}
+        <AgentDialogHost />
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="hidden w-72 shrink-0 flex-col border-l bg-background lg:flex">
+      <div className="flex h-12 items-center justify-between border-b px-3">
+        <span className="font-medium text-sm">
+          <T>Agents</T>
+        </span>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt("Hide agents panel")}
+          onClick={() => setOpen(false)}
+        >
+          <PanelRightCloseIcon />
+        </Button>
+      </div>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-1.5 py-3">
+        {[
+          { key: "active", title: <T>Active</T>, list: active },
+          { key: "idle", title: <T>Idle</T>, list: idle },
+        ].map((group) =>
+          group.list.length > 0 ? (
+            <section key={group.key} className="grid gap-0.5">
+              <h3 className="flex justify-between px-2 font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+                {group.title}
+                <span>
+                  <Var>{group.list.length}</Var>
+                </span>
+              </h3>
+              {group.list.map((agent) => (
+                <AgentPresence key={agent.name} agent={agent} own={byAgent.get(agent.name) ?? []} />
+              ))}
+            </section>
+          ) : null,
+        )}
+      </div>
+      <RunFooter thread={runningTask} />
+      <StatusStrip
+        working={agents.filter((agent) => stateOf(agent) === "working")}
+        needsYou={threads.filter((thread) => taskState(thread) === "needs-you").length}
+        branch={runningTask?.branch ?? null}
+      />
+      <AgentDialogHost />
+    </aside>
+  );
+}

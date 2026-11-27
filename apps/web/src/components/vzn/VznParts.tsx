@@ -38,6 +38,7 @@ import {
   type TaskState,
   type VznAgent,
 } from "./agents";
+import { getVznPrefs } from "./vznPrefs";
 
 export function VznPage({
   title,
@@ -290,7 +291,16 @@ export function NewTaskDialog({
 const MODEL_OPTIONS = ["inherit", "opus", "sonnet", "haiku"] as const;
 
 function emptyAgent(): ClaudeAgentDefinition {
-  return { name: "", description: "", prompt: "", color: "blue", face: "smile", model: "sonnet" };
+  const prefs = getVznPrefs();
+  return {
+    name: "",
+    description: "",
+    prompt: "",
+    color: "blue",
+    face: "smile",
+    model: prefs.defaultModel,
+    permissionMode: prefs.defaultPermission,
+  };
 }
 
 const toSlug = (value: string) =>
@@ -456,6 +466,17 @@ export function AgentEditorDialog({
                 value={draft.prompt}
                 placeholder={gt("You are Scout, a researcher…")}
                 onChange={(event) => set({ prompt: event.target.value })}
+              />
+            </label>
+            <label className="grid gap-1.5 text-xs">
+              <span className="text-muted-foreground">
+                <T>Tools</T>
+              </span>
+              <Input
+                size="sm"
+                value={draft.tools ?? ""}
+                placeholder={gt("All tools, or a list like Read, Grep, WebSearch")}
+                onChange={(event) => set({ tools: event.target.value || undefined })}
               />
             </label>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs">

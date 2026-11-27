@@ -181,8 +181,9 @@ const label = (name: string) =>
     .join(" ");
 
 /**
- * The persona a VZN task thread runs as: its `agent:<name>` tag, or the "[Name]" title a lead gives
- * a delegated thread. Kept in the system prompt so the user's message stays their own words.
+ * The persona a VZN task thread runs as: the "[Name]" title a lead gives a delegated thread, or its
+ * `agent:<name>` tag. Any other thread learns the crew so the user can hand work off from any chat.
+ * Kept in the system prompt so the user's message stays their own words.
  */
 export function claudeAgentInstructions(
   agents: ReadonlyArray<ClaudeAgentFile>,
@@ -193,10 +194,19 @@ export function claudeAgentInstructions(
     ?.trim()
     .toLowerCase()
     .replace(/\s+/g, "-");
+  // The title wins: a delegated thread inherits its lead's tags but is titled for its own agent.
   const agent =
-    agents.find((candidate) => candidate.name === tagged) ??
-    agents.find((candidate) => candidate.name === bracketed);
-  if (agent === undefined) return undefined;
+    agents.find((candidate) => candidate.name === bracketed) ??
+    agents.find((candidate) => candidate.name === tagged);
+  if (agent === undefined) {
+    if (agents.length === 0) return undefined;
+    const example = label(agents.find((member) => !member.lead)?.name ?? agents[0]!.name);
+    return [
+      "This app is VZN. The user keeps a crew of agents, each a Claude Code agent file:",
+      agents.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n"),
+      `When the user asks to work on something with an agent (for example "do this with ${example}" or "@${example.toLowerCase()} find X"), hand it to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. Tell the user who you handed it to.`,
+    ].join("\n\n");
+  }
   const persona = [
     `In this thread you are ${label(agent.name)}, an agent in the user's VZN crew. ${agent.description}`,
     agent.prompt,
@@ -217,10 +227,6 @@ export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.inst
     readonly title: string;
     readonly tags?: ReadonlyArray<string> | undefined;
   }) {
-    const mayBeAgent =
-      thread.tags?.some((tag) => tag.startsWith(AGENT_TAG)) === true ||
-      BRACKET_TITLE.test(thread.title);
-    if (!mayBeAgent) return undefined;
     const { agents } = yield* listClaudeAgents();
     return claudeAgentInstructions(agents, thread);
   },

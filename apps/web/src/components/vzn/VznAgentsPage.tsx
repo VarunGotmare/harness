@@ -5,7 +5,7 @@ import type {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { ArrowUpIcon, MessageSquareIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { ArrowUpIcon, MessageSquareIcon, PencilIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -22,6 +22,8 @@ import {
   taskRouteParams,
 } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { AgentSettingsDialog } from "./VznAgentSettings";
+import { ApproveButton } from "./VznApprovals";
 import { ActivityList } from "./VznActivityPage";
 import {
   AgentEditorDialog,
@@ -44,6 +46,7 @@ export function VznAgentsPage() {
   const [assigning, setAssigning] = useState<VznAgent | null | undefined>(undefined);
   const [editing, setEditing] = useState<VznAgent | null | undefined>(undefined);
   const [addingCrew, setAddingCrew] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const stateOf = (agent: VznAgent) => agentState(byAgent.get(agent.name) ?? []);
   const busy = new Set(agents.filter((agent) => stateOf(agent) === "working").map((a) => a.name));
   const needsYou = threads.filter(
@@ -73,10 +76,21 @@ export function VznAgentsPage() {
         ) : undefined
       }
       actions={
-        <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
-          <PlusIcon />
-          <T>New agent</T>
-        </Button>
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={agents.length === 0}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <SettingsIcon />
+            <T>Settings</T>
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+            <PlusIcon />
+            <T>New agent</T>
+          </Button>
+        </>
       }
     >
       {!loading && agents.length === 0 ? (
@@ -234,6 +248,9 @@ export function VznAgentsPage() {
           projects={projects}
           onStart={startTask}
         />
+      ) : null}
+      {settingsOpen ? (
+        <AgentSettingsDialog open onOpenChange={setSettingsOpen} agents={agents} />
       ) : null}
       {editing !== undefined ? (
         <AgentEditorDialog
@@ -396,17 +413,21 @@ function TaskRows({
       {threads.map((thread) => {
         const agent = agentForThread(thread, agents);
         return (
-          <li key={`${thread.environmentId}:${thread.id}`}>
+          <li
+            key={`${thread.environmentId}:${thread.id}`}
+            className="flex items-center gap-2 pr-3 transition-colors hover:bg-accent"
+          >
             <Link
               to="/task/$taskEnvironmentId/$taskId"
               params={taskRouteParams(thread)}
-              className="flex items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-accent"
+              className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-sm"
             >
               {agent ? <AgentFace agent={agent} size={18} /> : null}
               <span className="w-16 shrink-0 truncate text-muted-foreground">{agent?.label}</span>
               <span className="min-w-0 flex-1 truncate">{taskTitle(thread)}</span>
               <TaskStateLabel state={taskState(thread)} />
             </Link>
+            {taskState(thread) === "needs-you" ? <ApproveButton thread={thread} /> : null}
           </li>
         );
       })}

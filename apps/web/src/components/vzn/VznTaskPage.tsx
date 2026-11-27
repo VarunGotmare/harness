@@ -25,6 +25,7 @@ import {
   type VznAgent,
 } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { ApproveButton } from "./VznApprovals";
 import { SectionTitle, TaskStateLabel, VznPage } from "./VznParts";
 
 type Step = { readonly id: string; readonly text: string; readonly status: string };
@@ -199,6 +200,7 @@ export function VznTaskPage({
       }
       actions={
         <>
+          {state === "needs-you" ? <ApproveButton thread={shell} /> : null}
           {state === "running" ? (
             <Button
               size="sm"
@@ -268,6 +270,9 @@ export function VznTaskPage({
                 ) : null}
               </span>
               <span className="min-w-0 flex-1 truncate">{event.text}</span>
+              {event.to && taskState(event.to) === "needs-you" ? (
+                <ApproveButton thread={event.to} />
+              ) : null}
               {event.to ? (
                 <Link
                   to="/task/$taskEnvironmentId/$taskId"

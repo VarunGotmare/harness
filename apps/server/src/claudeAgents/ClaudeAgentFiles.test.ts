@@ -53,9 +53,15 @@ describe("Claude agent files", () => {
     expect(lead).toContain("you are Atlas");
     expect(lead).toContain("- Scout: Researches.");
     expect(lead).toContain('"[Scout] Research pricing pages"');
-    const delegated = claudeAgentInstructions(agents, { title: "[Scout] Find docs" });
+    const delegated = claudeAgentInstructions(agents, {
+      title: "[Scout] Find docs",
+      tags: ["agent:atlas"],
+    });
     expect(delegated).toContain("you are Scout");
     expect(delegated).not.toContain("Your crew");
-    expect(claudeAgentInstructions(agents, { title: "[Nobody] Find docs" })).toBeUndefined();
+    const plain = claudeAgentInstructions(agents, { title: "Fix the build" });
+    expect(plain).toContain("- Scout: Researches.");
+    expect(plain).toContain("delegate_task");
+    expect(claudeAgentInstructions([], { title: "Fix the build" })).toBeUndefined();
   });
 });

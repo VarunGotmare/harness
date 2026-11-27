@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
@@ -9,22 +9,51 @@ import { agentForThread, taskRouteParams, taskState, taskTitle, type VznAgent } 
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { VznPage } from "./VznParts";
 
-type ActivityKind = "started" | "finished" | "failed" | "needs-you";
+type ActivityKind = "assigned" | "handed" | "started" | "finished" | "failed" | "needs-you";
+type ActivityEvent = {
+  readonly at: string;
+  readonly kind: ActivityKind;
+  readonly thread: EnvironmentThreadShell;
+  /** Who the row is about: the agent, or you for work you assigned. */
+  readonly who: VznAgent | "you" | undefined;
+  readonly to?: VznAgent;
+};
 
-function activityEvents(threads: ReadonlyArray<EnvironmentThreadShell>, limit: number) {
+function activityEvents(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  agents: ReadonlyArray<VznAgent>,
+  limit: number,
+): ReadonlyArray<ActivityEvent> {
+  const byId = new Map(threads.map((thread) => [thread.id, thread]));
   return threads
     .flatMap((thread) => {
-      const list: Array<{ at: string; kind: ActivityKind }> = [
-        { at: thread.createdAt, kind: "started" },
-      ];
+      const agent = agentForThread(thread, agents);
+      const parent = thread.lineage.parentThreadId
+        ? byId.get(thread.lineage.parentThreadId)
+        : undefined;
+      const from = parent ? agentForThread(parent, agents) : undefined;
+      const list: ActivityEvent[] = [];
+      if (from && agent && from.name !== agent.name) {
+        list.push({ at: thread.createdAt, kind: "handed", thread, who: from, to: agent });
+      } else if (!parent && agent) {
+        list.push({ at: thread.createdAt, kind: "assigned", thread, who: "you", to: agent });
+      }
+      list.push({
+        at: thread.latestRun?.startedAt ?? thread.createdAt,
+        kind: "started",
+        thread,
+        who: agent,
+      });
       const state = taskState(thread);
       const completedAt = thread.latestRun?.completedAt;
-      if (state === "needs-you") list.push({ at: thread.updatedAt, kind: "needs-you" });
-      else if (state === "failed") list.push({ at: thread.updatedAt, kind: "failed" });
+      if (state === "needs-you")
+        list.push({ at: thread.updatedAt, kind: "needs-you", thread, who: agent });
+      else if (state === "failed")
+        list.push({ at: thread.updatedAt, kind: "failed", thread, who: agent });
       else if (state === "completed" && completedAt) {
-        list.push({ at: completedAt, kind: "finished" });
+        list.push({ at: completedAt, kind: "finished", thread, who: agent });
       }
-      return list.map((event) => ({ ...event, thread }));
+      return list;
     })
     .toSorted((a, b) => b.at.localeCompare(a.at))
     .slice(0, limit);
@@ -41,14 +70,25 @@ export function ActivityList({
 }) {
   const gt = useGT();
   const { timestampFormat } = usePrimarySettings();
-  const events = activityEvents(threads, limit);
-  const verb = (kind: ActivityKind) =>
-    ({
-      started: gt("Started"),
-      finished: gt("Finished"),
-      failed: gt("Got stuck on"),
-      "needs-you": gt("Needs you for"),
-    })[kind];
+  const events = activityEvents(threads, agents, limit);
+  const describe = (event: ActivityEvent) => {
+    const task = taskTitle(event.thread);
+    const to = event.to?.label ?? "";
+    switch (event.kind) {
+      case "assigned":
+        return gt("Assigned {task} to {to}", { task, to });
+      case "handed":
+        return gt("Handed {task} to {to}", { task, to });
+      case "started":
+        return gt("Started {task}", { task });
+      case "finished":
+        return gt("Finished {task}", { task });
+      case "failed":
+        return gt("Got stuck on {task}", { task });
+      case "needs-you":
+        return gt("Needs you for {task}", { task });
+    }
+  };
 
   if (events.length === 0) {
     return (
@@ -59,29 +99,30 @@ export function ActivityList({
   }
   return (
     <ol className="grid">
-      {events.map(({ at, kind, thread }) => {
-        const agent = agentForThread(thread, agents);
-        return (
-          <li key={`${thread.environmentId}:${thread.id}:${kind}`}>
-            <Link
-              to="/task/$taskEnvironmentId/$taskId"
-              params={taskRouteParams(thread)}
-              className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent"
-            >
-              <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums">
-                {formatShortTimestamp(at, timestampFormat)}
-              </span>
-              {agent ? <AgentFace agent={agent} size={18} /> : null}
-              <span className="w-16 shrink-0 truncate text-muted-foreground">{agent?.label}</span>
-              <span className="min-w-0 flex-1 truncate">
-                <T>
-                  <Var>{verb(kind)}</Var> <Var>{taskTitle(thread)}</Var>
-                </T>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
+      {events.map((event) => (
+        <li key={`${event.thread.environmentId}:${event.thread.id}:${event.kind}`}>
+          <Link
+            to="/task/$taskEnvironmentId/$taskId"
+            params={taskRouteParams(event.thread)}
+            className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent"
+          >
+            <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums">
+              {formatShortTimestamp(event.at, timestampFormat)}
+            </span>
+            <span className="flex w-20 shrink-0 items-center gap-1.5 truncate text-muted-foreground">
+              {event.who === "you" ? (
+                <T>You</T>
+              ) : event.who ? (
+                <>
+                  <AgentFace agent={event.who} size={16} />
+                  {event.who.label}
+                </>
+              ) : null}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{describe(event)}</span>
+          </Link>
+        </li>
+      ))}
     </ol>
   );
 }

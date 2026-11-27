@@ -2996,3 +2996,7 @@ code {
     transform: translateX(6%);
   }
 }
+
+:root[data-vzn-motion="reduced"] .vzn-face * {
+  animation: none !important;
+}

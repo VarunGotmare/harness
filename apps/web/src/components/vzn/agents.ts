@@ -65,17 +65,18 @@ export function leadAgent(agents: ReadonlyArray<VznAgent>): VznAgent | undefined
 
 export const agentTag = (agent: Pick<VznAgent, "name">) => `agent:${agent.name}`;
 
-/** A thread belongs to an agent by its tag, or by the `[Name]` title prefix the lead gives work it delegates. */
+/** A thread belongs to an agent by the `[Name]` title prefix the lead gives work it delegates, or its tag. */
 export function agentForThread(
   thread: Pick<EnvironmentThreadShell, "title" | "source">,
   agents: ReadonlyArray<VznAgent>,
 ): VznAgent | undefined {
-  const tags = thread.source.tags ?? [];
-  const tagged = agents.find((agent) => tags.includes(agentTag(agent)));
-  if (tagged) return tagged;
+  // The title wins: a delegated thread inherits its lead's tags but is titled for its own agent.
   const prefix = /^\s*\[([^\]]+)\]/.exec(thread.title)?.[1]?.trim().toLowerCase();
-  if (!prefix) return undefined;
-  return agents.find((agent) => agent.name === prefix || agent.label.toLowerCase() === prefix);
+  const titled = prefix
+    ? agents.find((agent) => agent.name === prefix || agent.label.toLowerCase() === prefix)
+    : undefined;
+  const tags = thread.source.tags ?? [];
+  return titled ?? agents.find((agent) => tags.includes(agentTag(agent)));
 }
 
 export const taskRouteParams = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) => ({
@@ -103,6 +104,14 @@ export function agentModel(agent: Pick<VznAgent, "model">): string {
   if (!model || model === "inherit") return "claude-opus-5-5";
   if (model === "opus" || model === "sonnet" || model === "haiku") return `claude-${model}-5-5`;
   return model;
+}
+
+/** "claude-opus-5-5" reads as "Opus 5.5"; anything else is shown as written. */
+export function modelLabel(model: string): string {
+  const match = /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(model);
+  if (!match) return model;
+  const [, family = "", major, minor] = match;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}.${minor}`;
 }
 
 export const PERMISSION_MODES = ["default", "acceptEdits", "bypassPermissions"] as const;
