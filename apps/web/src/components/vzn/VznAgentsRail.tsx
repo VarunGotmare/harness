@@ -436,7 +436,7 @@ export function VznAgentsRail() {
     <aside className="hidden w-72 shrink-0 flex-col border-l bg-background lg:flex">
       <div
         className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between border-b pl-3"
-        style={{ paddingRight: "calc(var(--workspace-native-controls-inset) + 0.75rem)" }}
+        style={{ paddingRight: "calc(var(--vzn-native-controls-width, 0px) + 0.75rem)" }}
       >
         <span className="font-medium text-sm">
           <T>Agents</T>
