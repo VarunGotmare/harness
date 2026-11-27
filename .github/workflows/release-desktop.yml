@@ -18,8 +18,6 @@ name: Release VZN desktop
 on:
   push:
     tags: ["v*.*.*"]
-    # TEMP: dry-run build of this branch; remove before merge.
-    branches: ["claude/project-thread-ijey7g"]
   workflow_dispatch:
     inputs:
       version:
@@ -58,9 +56,6 @@ jobs:
           if [[ "$EVENT" == "workflow_dispatch" ]]; then
             version="${INPUT_VERSION#v}"
             publish="$INPUT_PUBLISH"
-          elif [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            version="0.0.1"
-            publish="false"
           else
             version="${REF_NAME#v}"
             publish="true"
