@@ -901,7 +901,7 @@ export function remoteProjectInputPlaceholder(
     return resolve(msg("Enter Git clone URL"));
   }
   return resolve(
-    msg("Enter {source} repository ({hint})", {
+    msg("Search your {source} repositories or enter {hint}", {
       source: addProjectRemoteSourceLabel(flow.source, resolve),
       hint: addProjectRemoteSourcePathHint(flow.source, resolve),
     }),

@@ -19,6 +19,7 @@ import {
   type ChangeRequest,
   type SourceControlProviderDiscoveryItem,
   type SourceControlRepositoryCloneUrls,
+  type SourceControlRepositorySummary,
 } from "@t3tools/contracts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -431,6 +432,21 @@ function repositoryCloneUrls(
 ): SourceControlRepositoryCloneUrls {
   return { nameWithOwner: raw.full_name, url: raw.html_url, sshUrl: raw.ssh_url };
 }
+
+const decodeRepositoryListing = decodeJsonResult(
+  Schema.Array(
+    Schema.Struct({
+      full_name: TrimmedNonEmptyString,
+      html_url: TrimmedNonEmptyString,
+      ssh_url: TrimmedNonEmptyString,
+      description: Schema.optional(Schema.NullOr(Schema.String)),
+      private: Schema.optional(Schema.Boolean),
+      pushed_at: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+// Five pages of 100 cover nearly every account and keep one listing within a few requests.
+const REPOSITORY_LISTING_PAGES = 5;
 
 const decodeViewerLogin = decodeJsonResult(Schema.Struct({ login: TrimmedNonEmptyString }));
 
@@ -1201,6 +1217,37 @@ export const make = Effect.gen(function* () {
             }),
           ),
         ),
+    ),
+    listRepositories: Effect.fn("GitHubSourceControlProvider.listRepositories")(
+      function* (_input: { readonly cwd: string }) {
+        const host = (environment.GH_HOST?.trim() || "github.com").toLowerCase();
+        const repositories: Array<SourceControlRepositorySummary> = [];
+        for (let page = 1; page <= REPOSITORY_LISTING_PAGES; page++) {
+          const response = yield* rest({
+            host,
+            operation: "listRepositories",
+            allowReserve: true,
+            path: `user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member&page=${page}`,
+          });
+          const decoded = decodeRepositoryListing(response.body);
+          if (Result.isFailure(decoded)) {
+            return yield* failure("GitHub returned an invalid repository list.", decoded.failure);
+          }
+          for (const raw of decoded.success) {
+            repositories.push({
+              nameWithOwner: raw.full_name,
+              url: raw.html_url,
+              sshUrl: raw.ssh_url,
+              description: raw.description ?? null,
+              isPrivate: raw.private ?? false,
+              pushedAt: raw.pushed_at ?? null,
+            });
+          }
+          if (decoded.success.length < 100) break;
+        }
+        return repositories;
+      },
+      (effect, input) => effect.pipe(Effect.mapError(providerError("listRepositories", input.cwd))),
     ),
     createRepository: Effect.fn("GitHubSourceControlProvider.createRepository")(
       function* (input) {

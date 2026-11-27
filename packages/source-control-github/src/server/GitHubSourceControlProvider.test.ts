@@ -666,6 +666,44 @@ describe("GitHubSourceControlProvider writes", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("lists the signed-in account's repositories across pages", () => {
+    const requests: Array<string> = [];
+    const repository = (index: number) => ({
+      full_name: `me/repo-${index}`,
+      html_url: `https://github.com/me/repo-${index}`,
+      ssh_url: `git@github.com:me/repo-${index}.git`,
+      description: index === 0 ? "First" : null,
+      private: index === 0,
+      pushed_at: "2026-11-27T00:00:00Z",
+    });
+    return Effect.gen(function* () {
+      const gh = yield* makeProvider({
+        rest: (input) =>
+          Effect.sync(() => {
+            requests.push(input.path);
+            const page = Number(new URL(`https://x/${input.path}`).searchParams.get("page"));
+            const size = page === 1 ? 100 : 2;
+            return restResponse(
+              Array.from({ length: size }, (_, offset) => repository((page - 1) * 100 + offset)),
+            );
+          }),
+      });
+
+      const listed = yield* gh.listRepositories!({ cwd: "/repo" });
+
+      assert.strictEqual(listed.length, 102);
+      assert.deepStrictEqual(listed[0], {
+        nameWithOwner: "me/repo-0",
+        url: "https://github.com/me/repo-0",
+        sshUrl: "git@github.com:me/repo-0.git",
+        description: "First",
+        isPrivate: true,
+        pushedAt: "2026-11-27T00:00:00Z",
+      });
+      assert.strictEqual(requests.length, 2);
+    });
+  });
+
   it.effect("looks up a bare repository name under the signed-in account on that host", () => {
     const requests: Array<string> = [];
     return Effect.gen(function* () {

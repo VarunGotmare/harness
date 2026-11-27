@@ -14,6 +14,7 @@ import { threadEnvironment, useEnvironmentThread } from "../../state/threads";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
+import ThreadGitActionsControl from "../GitActionsControl";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
 import {
@@ -65,7 +66,7 @@ export function VznTaskPage({
 }) {
   const gt = useGT();
   const { timestampFormat } = usePrimarySettings();
-  const { agents, threads, allThreads } = useAgentWorkspace();
+  const { agents, threads, allThreads, projects } = useAgentWorkspace();
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn);
   const shell = allThreads.find(
     (thread) => thread.environmentId === environmentId && thread.id === threadId,
@@ -89,6 +90,10 @@ export function VznTaskPage({
     );
   }
 
+  const project = projects.find(
+    (candidate) => candidate.environmentId === environmentId && candidate.id === shell.projectId,
+  );
+  const gitCwd = shell.worktreePath ?? project?.workspaceRoot ?? null;
   const items: ReadonlyArray<OrchestrationV2TurnItem> = projection?.turnItems ?? [];
   const plan = items.findLast((item) => item.type === "todo_list");
   const steps: ReadonlyArray<Step> = plan?.type === "todo_list" ? plan.steps : [];
@@ -297,6 +302,21 @@ export function VznTaskPage({
             <T>Result</T>
           </SectionTitle>
           <ChatMarkdown text={result.text.trim()} cwd={undefined} environmentId={environmentId} />
+        </section>
+      ) : null}
+
+      {gitCwd !== null && project?.repositoryIdentity ? (
+        <section className="grid gap-3">
+          <SectionTitle>
+            <T>Branch and pull request</T>
+          </SectionTitle>
+          <div className="rounded-lg border p-2">
+            <ThreadGitActionsControl
+              gitCwd={gitCwd}
+              name={project.title}
+              activeThreadRef={scopeThreadRef(environmentId, threadId)}
+            />
+          </div>
         </section>
       ) : null}
     </VznPage>

@@ -107,7 +107,8 @@ export function useAgentWorkspace() {
     const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
     const runtimeMode = agentRuntimeMode(agent);
     // Two agents editing one checkout overwrite each other, so a task that starts while another
-    // runs in the same project gets its own worktree.
+    // runs in the same project gets its own worktree. A repository with a remote always does, so
+    // every task lands on its own branch, ready for a pull request.
     const busySibling = threads.find(
       (thread) =>
         thread.environmentId === project.environmentId &&
@@ -150,12 +151,12 @@ export function useAgentWorkspace() {
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         createdAt,
-        ...(busySibling
+        ...(busySibling || project.repositoryIdentity
           ? {
               bootstrap: {
                 prepareWorktree: {
                   projectCwd: project.workspaceRoot,
-                  baseBranch: busySibling.branch ?? "HEAD",
+                  baseBranch: busySibling?.branch ?? "HEAD",
                 },
                 runSetupScript: true,
               },

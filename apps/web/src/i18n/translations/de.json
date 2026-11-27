@@ -1835,7 +1835,7 @@
   "e1a353c384c700f1": "Suchen...",
   "12b6f022f21cad6e": "Pfad eingeben (z. B. ~/projects/my-app)",
   "8b2568d16b3c4862": "Git-Klon-URL eingeben",
-  "b405e5c74b9171a4": "{source}-Repository eingeben ({hint})",
+  "a70f31da06137217": "Search your {source} repositories or enter {hint}",
   "711be1156ddc8f81": "Design ändern",
   "d1cfebdc64096517": "Dateiauswahl",
   "c504287bfea90f78": "Projektinhalte durchsuchen",
@@ -1909,6 +1909,9 @@
   "7af67e84de71c3d6": "Privates Repository erstellen",
   "a38e643c4e6e3b57": "Privates Repository auf {host} erstellen",
   "597278551d5bdc78": "Dein {host}-Konto",
+  "7a73cfdff2d36528": "Private repository",
+  "0dcc4139d0a64a47": "Public repository",
+  "1ea22f3598101fab": "Your repositories",
   "ff73538617128859": "Projektname",
   "0eefaf4f6e43c290": "Erstellen & klonen",
   "c7584afcc1667aae": "Klonen",
@@ -12706,6 +12709,7 @@
     " projects"
   ],
   "faaf3fc1c97e4142": "Last task",
+  "3dcf1e399ed0187c": "No tasks or chats in this project yet.",
   "205f38af58ca5d1a": [
     "Files changed in the last ",
     {
@@ -12778,6 +12782,7 @@
   "c841a222041e458b": "No plan for this task.",
   "8223d8afe309f64e": "Execution",
   "0b5da43b5a664624": "Result",
+  "728e261f8fab0881": "Branch and pull request",
   "81d3d90769b0e8f2": [
     {
       "i": 1,

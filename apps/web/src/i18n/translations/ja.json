@@ -1835,7 +1835,7 @@
   "e1a353c384c700f1": "検索...",
   "12b6f022f21cad6e": "パスを入力 (例: ~/projects/my-app)",
   "8b2568d16b3c4862": "Git のクローン URL を入力",
-  "b405e5c74b9171a4": "{source} のリポジトリを入力 ({hint})",
+  "a70f31da06137217": "Search your {source} repositories or enter {hint}",
   "711be1156ddc8f81": "テーマを変更",
   "d1cfebdc64096517": "ファイル選択",
   "c504287bfea90f78": "プロジェクトの内容を検索",
@@ -1909,6 +1909,9 @@
   "7af67e84de71c3d6": "プライベートリポジトリを作成",
   "a38e643c4e6e3b57": "{host} にプライベートリポジトリを作成",
   "597278551d5bdc78": "あなたの {host} アカウント",
+  "7a73cfdff2d36528": "Private repository",
+  "0dcc4139d0a64a47": "Public repository",
+  "1ea22f3598101fab": "Your repositories",
   "ff73538617128859": "プロジェクト名",
   "0eefaf4f6e43c290": "作成してクローン",
   "c7584afcc1667aae": "クローン",
@@ -12661,6 +12664,7 @@
     " projects"
   ],
   "faaf3fc1c97e4142": "Last task",
+  "3dcf1e399ed0187c": "No tasks or chats in this project yet.",
   "205f38af58ca5d1a": [
     "Files changed in the last ",
     {
@@ -12733,6 +12737,7 @@
   "c841a222041e458b": "No plan for this task.",
   "8223d8afe309f64e": "Execution",
   "0b5da43b5a664624": "Result",
+  "728e261f8fab0881": "Branch and pull request",
   "81d3d90769b0e8f2": [
     {
       "i": 1,

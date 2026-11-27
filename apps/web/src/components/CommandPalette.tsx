@@ -337,6 +337,9 @@ function openIntentView(
 
 const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
+// Enough to scan; typing narrows the rest.
+const REPOSITORY_PICKER_LIMIT = 50;
+
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
@@ -727,6 +730,18 @@ function OpenCommandPaletteDialog(props: {
     browseEnvironment?.serverConfig?.environment.platform.os,
   );
   const isRemoteProjectCloneFlow = addProjectCloneFlow !== null;
+  const repositoryListProvider =
+    addProjectCloneFlow?.step === "repository"
+      ? addProjectRemoteSourceProvider(addProjectCloneFlow.source)
+      : null;
+  const repositoryListing = useEnvironmentQuery(
+    addProjectCloneFlow?.step === "repository" && repositoryListProvider
+      ? sourceControlEnvironment.repositories({
+          environmentId: addProjectCloneFlow.environmentId,
+          input: { provider: repositoryListProvider },
+        })
+      : null,
+  );
   const isRemoteProjectRepositoryStep = addProjectCloneFlow?.step === "repository";
   const pinnedCloneDirectoryName =
     addProjectCloneFlow?.step === "confirm"
@@ -2252,7 +2267,7 @@ function OpenCommandPaletteDialog(props: {
     }
 
     if (addProjectCloneFlow.step === "repository") {
-      const rawRepository = query.trim();
+      const rawRepository = (destinationPathInput ?? query).trim();
       if (rawRepository.length === 0 || isRemoteProjectLookingUp) {
         return;
       }
@@ -2624,6 +2639,27 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
+  const repositoryNeedle = query.trim().toLowerCase();
+  const repositoryPickerItems: CommandPaletteActionItem[] =
+    addProjectCloneFlow?.step === "repository"
+      ? (repositoryListing.data ?? [])
+          .filter((repository) => repository.nameWithOwner.toLowerCase().includes(repositoryNeedle))
+          .slice(0, REPOSITORY_PICKER_LIMIT)
+          .map((repository) => ({
+            kind: "action" as const,
+            value: `repo:${repository.nameWithOwner}`,
+            searchTerms: [repository.nameWithOwner],
+            title: repository.nameWithOwner,
+            description:
+              repository.description?.trim() ||
+              (repository.isPrivate ? gt("Private repository") : gt("Public repository")),
+            icon: remoteProjectSourceIcon(addProjectCloneFlow.source, ITEM_ICON_CLASS),
+            keepOpen: true,
+            run: async () => {
+              await submitAddProjectCloneFlow(repository.nameWithOwner);
+            },
+          }))
+      : [];
   let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
   if (newProjectFlow !== null) {
     displayedGroups = [
@@ -2632,7 +2668,10 @@ function OpenCommandPaletteDialog(props: {
       ...(newProjectExistingGroup ? [newProjectExistingGroup] : []),
     ];
   } else if (addProjectCloneFlow?.step === "repository") {
-    displayedGroups = [];
+    displayedGroups =
+      repositoryPickerItems.length > 0
+        ? [{ value: "repositories", label: gt("Your repositories"), items: repositoryPickerItems }]
+        : [];
   } else if (addProjectCloneFlow?.step === "confirm") {
     displayedGroups = relativePathNeedsActiveProject ? [] : cloneDestinationBrowseGroups;
   } else if (isBrowsing) {
@@ -2797,7 +2836,11 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    if (addProjectCloneFlow?.step === "repository" && event.key === "Enter") {
+    if (
+      addProjectCloneFlow?.step === "repository" &&
+      event.key === "Enter" &&
+      !highlightedItemValue?.startsWith("repo:")
+    ) {
       event.preventDefault();
       void submitAddProjectCloneFlow();
       return;
