@@ -1,4 +1,4 @@
-import type { SpeechStreamText } from "@t3tools/contracts";
+import type { SpeechStreamText, VoiceGlowStyle } from "@t3tools/contracts";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useGT } from "gt-react";
 import { memo, useEffect, useRef } from "react";
@@ -6,6 +6,14 @@ import { memo, useEffect, useRef } from "react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { readVoiceSpectrum, voiceSpectrumBinCount } from "../../speech/voiceSpectrum";
+import {
+  resolveVoiceGlowCode,
+  resolveVoiceGlowStyle,
+  voiceGlowColors,
+  type Rgb,
+} from "../../speech/voiceGlowStyles";
+import { VoiceGlowCodeFrame } from "./VoiceGlowCodeFrame";
+import { useClientSettings } from "../../hooks/useSettings";
 
 type Phase = VoiceInputState["phase"];
 
@@ -13,26 +21,18 @@ export function voiceGlowActive(phase: Phase) {
   return phase === "recording" || phase === "transcribing" || phase === "post-processing";
 }
 
-const CELL = 6;
-const DOT = 4;
-const ROWS = 8;
 const FRAME_MS = 1000 / 40;
-// Cyan, violet, orange, pink, then back to cyan so the slow drift wraps without a seam.
-const STOPS: ReadonlyArray<readonly [number, number, number]> = [
-  [34, 211, 238],
-  [167, 139, 250],
-  [251, 146, 60],
-  [244, 114, 182],
-  [34, 211, 238],
-];
 
-function colorAt(position: number): readonly [number, number, number] {
+function gradientAt(colors: readonly Rgb[], position: number): Rgb {
+  if (colors.length === 1) return colors[0]!;
+  // Wrap back to the first color so the slow drift has no seam.
+  const stops = [...colors, colors[0]!];
   const wrapped = ((position % 1) + 1) % 1;
-  const scaled = wrapped * (STOPS.length - 1);
+  const scaled = wrapped * (stops.length - 1);
   const index = Math.floor(scaled);
   const mix = scaled - index;
-  const from = STOPS[index]!;
-  const to = STOPS[Math.min(index + 1, STOPS.length - 1)]!;
+  const from = stops[index]!;
+  const to = stops[Math.min(index + 1, stops.length - 1)]!;
   return [
     from[0] + (to[0] - from[0]) * mix,
     from[1] + (to[1] - from[1]) * mix,
@@ -40,42 +40,61 @@ function colorAt(position: number): readonly [number, number, number] {
   ];
 }
 
+export function voiceGlowHeight(style: VoiceGlowStyle) {
+  return Math.round(style.rows * (style.dotSize + style.gap) + 12 + style.glow * 10);
+}
+
+type GlowMode = "live" | "thinking" | "demo";
+
 /**
- * A dot-matrix glow along the composer's bottom edge. Columns follow the microphone's
- * frequencies while recording and settle into a slow low wave while the transcript finishes.
- * It only paints while dictation is active, capped at 40 fps.
+ * Draws the dot-matrix glow. "live" follows the microphone's frequencies, "thinking" is a
+ * quiet travelling wave, "demo" fakes a voice for the settings preview. It paints only while
+ * mounted with a mode, capped at 40 fps.
  */
-export const VoiceGlowVisualizer = memo(function VoiceGlowVisualizer(props: {
-  phase: Phase;
-  level: number;
+export const VoiceGlowCanvas = memo(function VoiceGlowCanvas(props: {
+  mode: GlowMode | null;
+  level?: number;
+  style: VoiceGlowStyle;
+  className?: string;
 }) {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const levelRef = useRef(props.level);
-  const phaseRef = useRef(props.phase);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the latest level and phase to the running canvas loop without restarting it
+  const levelRef = useRef(props.level ?? 0);
+  const modeRef = useRef(props.mode);
+  const styleRef = useRef(props.style);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the latest level, mode and look to the running canvas loop without restarting it
   useEffect(() => {
-    levelRef.current = props.level;
-    phaseRef.current = props.phase;
-  }, [props.level, props.phase]);
-  const active = voiceGlowActive(props.phase);
+    levelRef.current = props.level ?? 0;
+    modeRef.current = props.mode;
+    styleRef.current = props.style;
+  }, [props.level, props.mode, props.style]);
+  const running = props.mode !== null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives a canvas from the live microphone analyser while dictation is active
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!active || !canvas) return;
+    if (!running || !canvas) return;
     const context = canvas.getContext("2d");
     if (!context) return;
     let frame = 0;
     let last = 0;
     let heights = new Float32Array(0);
     let spectrum = new Uint8Array(0);
+    let colorsFor: VoiceGlowStyle["colors"] | null = null;
+    let colors: Rgb[] = [];
     const start = performance.now();
 
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
       if (now - last < FRAME_MS) return;
       last = now;
+      const style = styleRef.current;
+      if (colorsFor !== style.colors) {
+        colorsFor = style.colors;
+        colors = voiceGlowColors(style, canvas);
+      }
+      const cell = style.dotSize + style.gap;
+      const rows = Math.round(style.rows);
       const ratio = window.devicePixelRatio || 1;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
@@ -89,75 +108,138 @@ export const VoiceGlowVisualizer = memo(function VoiceGlowVisualizer(props: {
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
 
-      const columns = Math.max(1, Math.floor(width / CELL));
+      const columns = Math.max(1, Math.floor(width / cell));
       if (heights.length !== columns) heights = new Float32Array(columns);
       const bins = voiceSpectrumBinCount();
       if (spectrum.length !== bins) spectrum = new Uint8Array(bins);
-      const live = phaseRef.current === "recording";
-      const hasSpectrum = live && bins > 0 && readVoiceSpectrum(spectrum);
-      const level = Math.min(1, levelRef.current * 1.6);
-      const t = (now - start) / 1000;
+      const mode = modeRef.current;
+      const hasSpectrum = mode === "live" && bins > 0 && readVoiceSpectrum(spectrum);
+      const t = ((now - start) / 1000) * (reducedMotion ? 0.3 : 1);
+      const speed = style.speed;
+      // A fake voice for the preview: syllable bursts with pauses.
+      const level =
+        mode === "demo"
+          ? Math.min(1, Math.max(0, Math.sin(t * 2.2) * 0.55 + Math.sin(t * 5.3) * 0.35 + 0.45))
+          : Math.min(1, levelRef.current * 1.6);
       const center = (columns - 1) / 2;
-      // Speech sits in the lowest ~40% of the bins; mirror them out from the middle.
+      // Speech sits in the lowest ~40% of the bins.
       const usefulBins = Math.max(1, Math.floor(bins * 0.42));
 
       for (let column = 0; column < columns; column++) {
-        const distance = Math.abs(column - center) / Math.max(1, center);
+        const distance =
+          style.layout === "center"
+            ? Math.abs(column - center) / Math.max(1, center)
+            : column / Math.max(1, columns - 1);
+        const falloff = style.layout === "center" ? 0.35 : 0.2;
         let target: number;
         if (hasSpectrum) {
           const bin = Math.min(bins - 1, 1 + Math.floor(distance * usefulBins));
           const magnitude = (spectrum[bin] ?? 0) / 255;
-          target = Math.pow(magnitude, 1.8) * (1 - distance * 0.35);
-        } else if (live) {
+          target = Math.pow(magnitude, 1.8) * (1 - distance * falloff);
+        } else if (mode === "live" || mode === "demo") {
           const ripple =
-            0.5 + 0.5 * Math.sin(column * 0.55 + t * 5.5) * Math.cos(column * 0.21 - t * 3.1);
-          target = level * (0.35 + 0.65 * ripple) * (1 - distance * 0.45);
+            0.5 +
+            0.5 *
+              Math.sin(column * 0.55 + t * 5.5 * Math.max(0.3, speed)) *
+              Math.cos(column * 0.21 - t * 3.1 * Math.max(0.3, speed));
+          target = level * (0.35 + 0.65 * ripple) * (1 - distance * (falloff + 0.1));
         } else {
-          // Thinking: a quiet travelling wave while the final transcript arrives.
-          target = 0.2 + 0.14 * Math.sin(column * 0.18 - t * 3.5);
+          target = 0.2 + 0.14 * Math.sin(column * 0.18 - t * 3.5 * Math.max(0.2, speed));
         }
+        if (mode !== "thinking") target *= style.sensitivity;
         if (reducedMotion) target = Math.min(target, 0.3);
         const current = heights[column] ?? 0;
         heights[column] =
           target > current ? current + (target - current) * 0.6 : current * 0.82 + target * 0.18;
       }
 
-      const offsetY = height - ROWS * CELL;
-      const drift = t * 0.04;
+      const offsetY = height - rows * cell - 2;
+      const drift = t * 0.04 * speed;
+      const dot = style.dotSize;
+      const inset = style.gap / 2;
       for (let column = 0; column < columns; column++) {
-        const lit = Math.max(1, Math.round(Math.min(1, heights[column] ?? 0) * ROWS));
-        const [r, g, b] = colorAt(column / columns + drift);
+        const lit = Math.max(1, Math.round(Math.min(1, heights[column] ?? 0) * rows));
+        const [r, g, b] = gradientAt(colors, column / columns + drift);
+        const x = column * cell + inset;
+        if (style.shape === "bar") {
+          const top = offsetY + (rows - lit) * cell + inset;
+          const bottom = offsetY + rows * cell - inset;
+          const fill = context.createLinearGradient(0, top, 0, bottom);
+          fill.addColorStop(0, `rgba(${r | 0},${g | 0},${b | 0},${lit === 1 ? 0.16 : 0.25})`);
+          fill.addColorStop(1, `rgba(${r | 0},${g | 0},${b | 0},${lit === 1 ? 0.16 : 0.9})`);
+          context.fillStyle = fill;
+          context.beginPath();
+          context.roundRect(x, top, dot, bottom - top, Math.min(dot / 2, 3));
+          context.fill();
+          continue;
+        }
         for (let row = 0; row < lit; row++) {
-          const alpha = lit === 1 ? 0.16 : 0.85 - (row / ROWS) * 0.6;
+          const alpha = lit === 1 ? 0.16 : 0.85 - (row / rows) * 0.6;
           context.fillStyle = `rgba(${r | 0},${g | 0},${b | 0},${alpha})`;
-          context.fillRect(column * CELL + 1, offsetY + (ROWS - 1 - row) * CELL + 1, DOT, DOT);
+          const y = offsetY + (rows - 1 - row) * cell + inset;
+          if (style.shape === "round") {
+            context.beginPath();
+            context.arc(x + dot / 2, y + dot / 2, dot / 2, 0, Math.PI * 2);
+            context.fill();
+          } else context.fillRect(x, y, dot, dot);
         }
       }
-      // Bloom: blur the dots back over themselves.
-      context.save();
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.globalCompositeOperation = "lighter";
-      context.globalAlpha = 0.9;
-      context.filter = `blur(${9 * ratio}px)`;
-      context.drawImage(canvas, 0, 0);
-      context.restore();
+      if (style.glow > 0) {
+        // Bloom: blur the dots back over themselves.
+        context.save();
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.globalCompositeOperation = "lighter";
+        context.globalAlpha = Math.min(1, style.glow);
+        context.filter = `blur(${(4 + style.glow * 5) * ratio}px)`;
+        context.drawImage(canvas, 0, 0);
+        if (style.glow > 1) {
+          context.globalAlpha = style.glow - 1;
+          context.drawImage(canvas, 0, 0);
+        }
+        context.restore();
+      }
     };
     frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
       context.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [active, reducedMotion]);
+  }, [running, reducedMotion]);
 
+  return <canvas ref={canvasRef} className={cn("size-full", props.className)} />;
+});
+
+/** The glow along the composer's bottom edge, in the look chosen in Settings → Voice. */
+export const VoiceGlowVisualizer = memo(function VoiceGlowVisualizer(props: {
+  phase: Phase;
+  level: number;
+}) {
+  const settings = useClientSettings((value) => value.voiceGlow);
+  const style = resolveVoiceGlowStyle(settings);
+  const code = resolveVoiceGlowCode(settings);
+  const active = settings.enabled && voiceGlowActive(props.phase);
+  const mode = active ? (props.phase === "recording" ? "live" : "thinking") : null;
   return (
     <div
       aria-hidden
+      style={{ height: code ? Math.max(96, voiceGlowHeight(style)) : voiceGlowHeight(style) }}
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-20 overflow-hidden rounded-b-2xl transition-opacity duration-500",
+        "pointer-events-none absolute inset-x-0 bottom-0 -z-10 overflow-hidden rounded-b-2xl transition-opacity duration-500",
         active ? "opacity-100" : "opacity-0",
       )}
     >
-      <canvas ref={canvasRef} className="size-full" />
+      {code ? (
+        active ? (
+          <VoiceGlowCodeFrame
+            code={code}
+            mode={mode}
+            level={props.level}
+            colors={style.colors === "theme" ? [] : style.colors}
+          />
+        ) : null
+      ) : (
+        <VoiceGlowCanvas mode={mode} level={props.level} style={style} />
+      )}
     </div>
   );
 });

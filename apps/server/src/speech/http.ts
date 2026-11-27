@@ -256,6 +256,23 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
               ),
             );
         }),
+      )
+      .handle(
+        "generateVisualizer",
+        Effect.fn("environment.voice.generateVisualizer")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* postProcessing
+            .generateVisualizer(args.payload)
+            .pipe(
+              Effect.catch((error) =>
+                failEnvironmentInternal(
+                  "internal_error",
+                  error,
+                  isTextGenerationError(error.cause) ? error.cause.detail : undefined,
+                ),
+              ),
+            );
+        }),
       );
   }),
 ).pipe(Layer.provide(bodyLimit), Layer.provide(SpeechPostProcessing.layer));

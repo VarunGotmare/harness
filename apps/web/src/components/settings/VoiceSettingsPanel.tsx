@@ -132,6 +132,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
+import { VoiceGlowSettings } from "./VoiceGlowSettings";
 import { CloudVoiceConfiguration } from "./CloudVoiceConfiguration";
 import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
@@ -1522,6 +1523,8 @@ export function VoiceSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <VoiceGlowSettings />
 
       <SettingsSection id="voice-transcription" title={gt("Transcription")}>
         <SettingsRow

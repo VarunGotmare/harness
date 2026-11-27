@@ -1,6 +1,8 @@
 import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentSpeechPostProcessingRequest,
+  type EnvironmentVoiceVisualizerRequest,
+  type EnvironmentVoiceVisualizerResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,6 +16,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/TranscriptionPostProcessing.ts";
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
+import { buildVoiceVisualizerPrompt, parseVoiceVisualizerReply } from "./visualizer.ts";
 
 export class SpeechPostProcessing extends Context.Service<
   SpeechPostProcessing,
@@ -21,6 +24,9 @@ export class SpeechPostProcessing extends Context.Service<
     readonly process: (
       input: EnvironmentSpeechPostProcessingRequest,
     ) => Effect.Effect<{ readonly text: string }, SpeechOperationError>;
+    readonly generateVisualizer: (
+      input: EnvironmentVoiceVisualizerRequest,
+    ) => Effect.Effect<EnvironmentVoiceVisualizerResult, SpeechOperationError>;
   }
 >()("t3/speech/postProcessing/SpeechPostProcessing") {}
 
@@ -58,6 +64,22 @@ const make = Effect.gen(function* () {
               ? applySpeechAliases(text, input.options.speechCustomWords)
               : input.transcript,
         };
+      },
+      Effect.scoped,
+      Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
+    ),
+    generateVisualizer: Effect.fn("SpeechPostProcessing.generateVisualizer")(
+      function* (input) {
+        const settings = yield* settingsService.getSettings;
+        const providers = yield* providerRegistry.getProviders;
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-visualizer-" });
+        // The cleanup operation is a plain text-in, text-out call, so it carries this prompt too.
+        const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+          cwd,
+          prompt: buildVoiceVisualizerPrompt(input.description, input.previous),
+          modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
+        });
+        return parseVoiceVisualizerReply(generated.transcription);
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
