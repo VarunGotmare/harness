@@ -470,9 +470,18 @@ export class CityScene {
     return null;
   }
 
+  onError: (msg: string) => void = () => {};
+  private errored = false;
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
-    if (document.hidden) return;
+    if (this.errored) return;
+    try { this.frame(now); } catch (e: any) {
+      this.errored = true;
+      console.error(e);
+      this.onError(String(e?.stack ?? e));
+    }
+  };
+  private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000) * this.opts.speed;
     this.last = now; this.t += dt;
     const t = this.t;

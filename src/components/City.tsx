@@ -37,6 +37,7 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
   const [hover, setHover] = useState<{ b: Bld; x: number; y: number } | null>(null);
   const [pick, setPick] = useState<Bld | null>(null);
   const [failed, setFailed] = useState(false);
+  const [crash, setCrash] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const labelBox = useRef<HTMLDivElement>(null);
@@ -52,7 +53,8 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
   useEffect(() => {
     if (!host.current) return;
     let sc: CityScene;
-    try { sc = new CityScene(host.current); } catch (e) { console.error(e); setFailed(true); return; }
+    try { sc = new CityScene(host.current); } catch (e) { console.error(e); setFailed(true); setCrash(String((e as any)?.stack ?? e)); return; }
+    sc.onError = setCrash;
     city.current = sc;
     const els = new Map<string, HTMLDivElement>();
     sc.onLabels = (ls: Label[]) => {
@@ -198,6 +200,7 @@ export function CityView({ sessions, projects, onOpen }: { sessions: Session[]; 
         <div ref={host} className="city-gl" />
         <div ref={labelBox} className="city-labels" />
         {failed && <div className="city-empty">3D view needs WebGL, which isn't available here.</div>}
+        {crash && <div className="city-empty city-crash sel">The 3D view hit an error. Send me this:<pre>{crash.slice(0, 1200)}</pre></div>}
         {!failed && !stats.length && <div className="city-empty">No buildings yet. Start a run and the first one goes up on the mat.</div>}
         <div className="city-hint">Drag to orbit · right-drag to pan · scroll to zoom · <button className="btn sm ghost" onClick={() => city.current?.fit()}>Reset view</button></div>
         {hover && !pick && (

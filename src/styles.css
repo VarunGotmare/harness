@@ -928,3 +928,5 @@ body.resizing .app { transition: none; }
 .slash-item.on, .ag-item:hover, .thread-row:hover { background: var(--hover); }
 .ag-item.on { background: var(--card-2); }
 .run-fold { padding: 0; width: 10px; height: 14px; }
+.city-crash { pointer-events: auto; max-width: 70%; top: 50%; }
+.city-crash pre { margin: 8px 0 0; font: 11px/1.45 var(--mono); white-space: pre-wrap; max-height: 260px; overflow: auto; color: #ffb4a8; }
