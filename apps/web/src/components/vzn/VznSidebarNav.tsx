@@ -5,6 +5,7 @@ import {
   FileIcon,
   FolderIcon,
   ListChecksIcon,
+  RepeatIcon,
   UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
@@ -25,6 +26,7 @@ export function VznSidebarNav() {
     { to: "/agents", label: gt("Agents"), icon: UsersIcon, badge: 0 },
     { to: "/agent-projects", label: gt("Projects"), icon: FolderIcon, badge: 0 },
     { to: "/tasks", label: gt("Tasks"), icon: ListChecksIcon, badge: needsYou },
+    { to: "/routines", label: gt("Routines"), icon: RepeatIcon, badge: 0 },
     { to: "/workflows", label: gt("Workflows"), icon: WorkflowIcon, badge: 0 },
     { to: "/files", label: gt("Files"), icon: FileIcon, badge: 0 },
     { to: "/activity", label: gt("Activity"), icon: ActivityIcon, badge: 0 },
@@ -38,7 +40,10 @@ export function VznSidebarNav() {
             <SidebarMenuItem key={page.to}>
               <SidebarMenuButton
                 size="sm"
-                isActive={pathname === page.to}
+                isActive={
+                  pathname === page.to ||
+                  (page.to === "/tasks" && (pathname === "/board" || pathname === "/calendar"))
+                }
                 render={<Link to={page.to} />}
               >
                 <page.icon />

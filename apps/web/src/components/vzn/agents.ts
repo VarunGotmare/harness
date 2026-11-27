@@ -8,6 +8,8 @@ export interface VznAgent extends ClaudeAgentFile {
   readonly label: string;
   readonly hex: string;
   readonly faceId: FaceId;
+  readonly shapeId: ShapeId;
+  readonly accessoryId: AccessoryId;
 }
 
 /** The colours Claude Code accepts in an agent's `color`, as VZN draws them. */
@@ -35,6 +37,42 @@ export const FACE_IDS = [
 ] as const;
 export type FaceId = (typeof FACE_IDS)[number];
 
+export const SHAPE_IDS = [
+  "round",
+  "square",
+  "wide",
+  "drop",
+  "triangle",
+  "diamond",
+  "heart",
+  "ghost",
+] as const;
+export type ShapeId = (typeof SHAPE_IDS)[number];
+
+export const ACCESSORY_IDS = [
+  "none",
+  "crown",
+  "tophat",
+  "cap",
+  "beanie",
+  "party",
+  "wizard",
+  "chef",
+  "hardhat",
+  "grad",
+  "headphones",
+  "glasses",
+  "bowtie",
+  "halo",
+  "bunny",
+  "antenna",
+  "flower",
+] as const;
+export type AccessoryId = (typeof ACCESSORY_IDS)[number];
+
+const pick = <Id extends string>(ids: ReadonlyArray<Id>, value: string | undefined, fallback: Id) =>
+  ids.find((id) => id === value) ?? fallback;
+
 const agentLabel = (name: string) =>
   name
     .split("-")
@@ -49,7 +87,14 @@ export function toVznAgent(file: ClaudeAgentFile): VznAgent {
     : FACE_IDS[
         [...file.name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_IDS.length
       ]!;
-  return { ...file, label: agentLabel(file.name), hex, faceId };
+  return {
+    ...file,
+    label: agentLabel(file.name),
+    hex,
+    faceId,
+    shapeId: pick(SHAPE_IDS, file.shape, "round"),
+    accessoryId: pick(ACCESSORY_IDS, file.accessory, "none"),
+  };
 }
 
 /** The lead first, then the rest by name. */

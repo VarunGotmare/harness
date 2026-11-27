@@ -1,6 +1,9 @@
+import { BanIcon } from "lucide-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
+import { CalendarDaysIcon, KanbanIcon, ListIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { isElectron } from "~/env";
@@ -29,7 +32,9 @@ import { AgentFace } from "./AgentFace";
 import {
   AGENT_COLORS,
   AGENT_STATE_TONE,
+  ACCESSORY_IDS,
   FACE_IDS,
+  SHAPE_IDS,
   PERMISSION_MODES,
   toVznAgent,
   type AgentColor,
@@ -45,11 +50,14 @@ export function VznPage({
   subtitle,
   actions,
   children,
+  fullWidth = false,
 }: {
   readonly title: string;
   readonly subtitle?: ReactNode;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
+  /** Boards and calendars use the whole width instead of a reading column. */
+  readonly fullWidth?: boolean;
 }) {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -62,12 +70,40 @@ export function VznPage({
         {actions}
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <WorkspacePageContainer width="wide">
+        <WorkspacePageContainer width="wide" className={fullWidth ? "max-w-none" : undefined}>
           {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
           {children}
         </WorkspacePageContainer>
       </div>
     </SidebarInset>
+  );
+}
+
+/** List, board and calendar are three views of the same tasks. */
+export function TaskViewSwitch({ current }: { readonly current: "list" | "board" | "calendar" }) {
+  const gt = useGT();
+  const views = [
+    { id: "list", to: "/tasks", label: gt("List"), icon: ListIcon },
+    { id: "board", to: "/board", label: gt("Board"), icon: KanbanIcon },
+    { id: "calendar", to: "/calendar", label: gt("Calendar"), icon: CalendarDaysIcon },
+  ] as const;
+  return (
+    <nav aria-label={gt("Task views")} className="flex rounded-lg border p-0.5">
+      {views.map((view) => (
+        <Link
+          key={view.id}
+          to={view.to}
+          aria-current={view.id === current ? "page" : undefined}
+          className={cn(
+            "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs transition-colors hover:text-foreground",
+            view.id === current && "bg-accent text-foreground",
+          )}
+        >
+          <view.icon className="size-3.5" />
+          {view.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -329,8 +365,16 @@ export function AgentEditorDialog({
   const gt = useGT();
   const [draft, setDraft] = useState<ClaudeAgentDefinition>(() => {
     if (!agent) return emptyAgent();
-    const { filePath: _filePath, label: _label, hex: _hex, faceId, ...definition } = agent;
-    return { ...definition, face: faceId };
+    const {
+      filePath: _filePath,
+      label: _label,
+      hex: _hex,
+      faceId,
+      shapeId,
+      accessoryId,
+      ...definition
+    } = agent;
+    return { ...definition, face: faceId, shape: shapeId, accessory: accessoryId };
   });
   const [saving, setSaving] = useState(false);
   const preview = toVznAgent({ ...draft, name: draft.name || "agent", filePath: "" });
@@ -421,7 +465,61 @@ export function AgentEditorDialog({
                       preview.faceId === face && "border-primary bg-accent",
                     )}
                   >
-                    <AgentFace agent={{ hex: preview.hex, faceId: face }} size={24} />
+                    <AgentFace
+                      agent={{ hex: preview.hex, faceId: face, shapeId: preview.shapeId }}
+                      size={24}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5 text-xs">
+              <span className="text-muted-foreground">
+                <T>Shape</T>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {SHAPE_IDS.map((shape) => (
+                  <button
+                    key={shape}
+                    type="button"
+                    aria-label={shape}
+                    aria-pressed={preview.shapeId === shape}
+                    onClick={() => set({ shape })}
+                    className={cn(
+                      "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
+                      preview.shapeId === shape && "border-primary bg-accent",
+                    )}
+                  >
+                    <AgentFace
+                      agent={{ hex: preview.hex, faceId: preview.faceId, shapeId: shape }}
+                      size={24}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5 text-xs">
+              <span className="text-muted-foreground">
+                <T>Accessory</T>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ACCESSORY_IDS.map((accessory) => (
+                  <button
+                    key={accessory}
+                    type="button"
+                    aria-label={accessory}
+                    aria-pressed={preview.accessoryId === accessory}
+                    onClick={() => set({ accessory })}
+                    className={cn(
+                      "flex size-10 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-accent",
+                      preview.accessoryId === accessory && "border-primary bg-accent",
+                    )}
+                  >
+                    {accessory === "none" ? (
+                      <BanIcon className="size-4 text-muted-foreground" />
+                    ) : (
+                      <AgentFace agent={{ ...preview, accessoryId: accessory }} size={30} />
+                    )}
                   </button>
                 ))}
               </div>
