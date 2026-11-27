@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { parseClaudeAgentFile, renderClaudeAgentFile } from "./ClaudeAgentFiles.ts";
+import {
+  claudeAgentInstructions,
+  parseClaudeAgentFile,
+  renderClaudeAgentFile,
+} from "./ClaudeAgentFiles.ts";
 
 describe("Claude agent files", () => {
   it("round-trips VZN fields and keeps keys VZN does not manage", () => {
@@ -38,5 +42,20 @@ describe("Claude agent files", () => {
 
   it("falls back to the file name when the frontmatter has none", () => {
     expect(parseClaudeAgentFile("Just a prompt", "/a/helper.md", "helper")?.name).toBe("helper");
+  });
+
+  it("runs a tagged or bracket-titled thread as its agent, and gives the lead its crew", () => {
+    const agents = [
+      { name: "atlas", description: "Leads.", prompt: "Plan first.", lead: true, filePath: "a" },
+      { name: "scout", description: "Researches.", prompt: "Cite sources.", filePath: "s" },
+    ];
+    const lead = claudeAgentInstructions(agents, { title: "Fix it", tags: ["agent:atlas"] });
+    expect(lead).toContain("you are Atlas");
+    expect(lead).toContain("- Scout: Researches.");
+    expect(lead).toContain('"[Scout] Research pricing pages"');
+    const delegated = claudeAgentInstructions(agents, { title: "[Scout] Find docs" });
+    expect(delegated).toContain("you are Scout");
+    expect(delegated).not.toContain("Your crew");
+    expect(claudeAgentInstructions(agents, { title: "[Nobody] Find docs" })).toBeUndefined();
   });
 });

@@ -2746,3 +2746,253 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* VZN agent faces. Each face has its own idle habit; state swaps in a reaction. Motion
+   is mostly still and steps between pixel positions, so it repaints only a few frames. */
+@media (prefers-reduced-motion: no-preference) {
+  .vzn-face[data-animated] {
+    --vzn-delay: 0s;
+  }
+  .vzn-face[data-animated] .vzn-body,
+  .vzn-face[data-animated] .vzn-eyes,
+  .vzn-face[data-animated] .vzn-mouth {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .vzn-face[data-animated] .vzn-body {
+    transform-origin: center bottom;
+  }
+  .vzn-face[data-animated][data-blink] .vzn-eyes {
+    animation: vzn-blink 5.2s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="sleepy"] .vzn-eyes {
+    animation: vzn-blink-slow 7s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="robot"] .vzn-eyes {
+    animation: vzn-scan 6s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="wink"] .vzn-eyes {
+    animation: vzn-wink 6.5s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="smile"] .vzn-body {
+    animation: vzn-bob 3.6s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="grin"] .vzn-body {
+    animation: vzn-hop 4.8s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="cool"] .vzn-body {
+    animation: vzn-lean 7s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="cat"] .vzn-body {
+    animation: vzn-tilt 5.5s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="calm"] .vzn-body {
+    animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="robot"] .vzn-body {
+    animation: vzn-busy 9s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="wink"] .vzn-body {
+    animation: vzn-tilt 6.5s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-face="sleepy"] .vzn-body {
+    animation: vzn-nod 8s steps(1, end) var(--vzn-delay) infinite;
+  }
+
+  /* State reactions replace the idle habit. */
+  .vzn-face[data-animated][data-state="working"] .vzn-body {
+    animation: vzn-busy 0.9s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-face[data-animated][data-state="working"] .vzn-mouth {
+    animation: vzn-talk 0.6s steps(1, end) infinite;
+  }
+  .vzn-face[data-animated][data-state="needs-you"] .vzn-body {
+    animation: vzn-wave 2.4s steps(1, end) infinite;
+  }
+  .vzn-face[data-animated][data-state="blocked"] .vzn-body {
+    animation: vzn-shake 3s steps(1, end) infinite;
+  }
+}
+
+@keyframes vzn-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  95%,
+  97% {
+    transform: scaleY(0.15);
+  }
+}
+@keyframes vzn-blink-slow {
+  0%,
+  80%,
+  100% {
+    transform: scaleY(1);
+  }
+  81%,
+  90% {
+    transform: scaleY(0.15);
+  }
+}
+@keyframes vzn-wink {
+  0%,
+  92%,
+  100% {
+    transform: scaleX(1) translateX(0);
+  }
+  93%,
+  97% {
+    transform: scaleX(0.9) translateX(4%);
+  }
+}
+@keyframes vzn-scan {
+  0%,
+  40%,
+  100% {
+    transform: translateX(0);
+  }
+  41%,
+  55% {
+    transform: translateX(-12%);
+  }
+  56%,
+  70% {
+    transform: translateX(12%);
+  }
+}
+@keyframes vzn-bob {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0);
+  }
+  51%,
+  62% {
+    transform: translateY(-6%);
+  }
+}
+@keyframes vzn-hop {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+  81% {
+    transform: translateY(0) scaleY(0.9);
+  }
+  82%,
+  88% {
+    transform: translateY(-14%) scaleY(1.04);
+  }
+  89% {
+    transform: translateY(0) scaleY(0.92);
+  }
+}
+@keyframes vzn-lean {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  61%,
+  80% {
+    transform: rotate(-8deg);
+  }
+}
+@keyframes vzn-tilt {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0);
+  }
+  56%,
+  64% {
+    transform: rotate(10deg);
+  }
+  65%,
+  70% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes vzn-breathe {
+  0%,
+  45%,
+  100% {
+    transform: scale(1);
+  }
+  46%,
+  70% {
+    transform: scale(1.05);
+  }
+}
+@keyframes vzn-nod {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  71%,
+  90% {
+    transform: translateY(6%) rotate(6deg);
+  }
+}
+@keyframes vzn-busy {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0);
+  }
+  51%,
+  75% {
+    transform: translateY(-8%);
+  }
+}
+@keyframes vzn-talk {
+  0%,
+  50%,
+  100% {
+    transform: scaleY(1);
+  }
+  51%,
+  99% {
+    transform: scaleY(0.4);
+  }
+}
+@keyframes vzn-wave {
+  0%,
+  30%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  31%,
+  38% {
+    transform: translateY(-14%) rotate(-8deg);
+  }
+  39%,
+  46% {
+    transform: translateY(-14%) rotate(8deg);
+  }
+  47%,
+  52% {
+    transform: translateY(0) rotate(0);
+  }
+}
+@keyframes vzn-shake {
+  0%,
+  70%,
+  100% {
+    transform: translateX(0);
+  }
+  71%,
+  74%,
+  80% {
+    transform: translateX(-6%);
+  }
+  75%,
+  79%,
+  85% {
+    transform: translateX(6%);
+  }
+}

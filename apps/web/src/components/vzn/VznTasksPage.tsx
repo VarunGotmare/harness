@@ -1,16 +1,21 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AgentFace } from "./AgentFace";
-import { agentForThread, agentState, taskState, taskTitle } from "./agents";
+import {
+  agentForThread,
+  agentState,
+  taskNumber,
+  taskRouteParams,
+  taskState,
+  taskTitle,
+} from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { NewTaskDialog, TaskStateLabel, VznPage } from "./VznParts";
 
@@ -71,7 +76,7 @@ export function VznTasksPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {threads.map((thread, index) => {
+            {threads.map((thread) => {
               const agent = agentForThread(thread, agents);
               return (
                 <TableRow
@@ -79,16 +84,14 @@ export function VznTasksPage() {
                   className="cursor-pointer"
                   onClick={() =>
                     void navigate({
-                      to: "/$environmentId/$threadId",
-                      params: buildThreadRouteParams(
-                        scopeThreadRef(thread.environmentId, thread.id),
-                      ),
+                      to: "/task/$taskEnvironmentId/$taskId",
+                      params: taskRouteParams(thread),
                     })
                   }
                 >
                   <TableCell>
                     <span className="font-mono text-muted-foreground text-xs">
-                      {gt("TASK-{number}", { number: threads.length - index })}
+                      {gt("TASK-{number}", { number: taskNumber(thread, threads) })}
                     </span>
                   </TableCell>
                   <TableCell>

@@ -78,31 +78,23 @@ export function agentForThread(
   return agents.find((agent) => agent.name === prefix || agent.label.toLowerCase() === prefix);
 }
 
+export const taskRouteParams = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) => ({
+  taskEnvironmentId: thread.environmentId,
+  taskId: thread.id,
+});
+
+/** Tasks are numbered in the order they started, so a number never changes once shown. */
+export function taskNumber(
+  thread: Pick<EnvironmentThreadShell, "id">,
+  tasks: ReadonlyArray<Pick<EnvironmentThreadShell, "id" | "createdAt">>,
+): number {
+  const oldestFirst = tasks.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return oldestFirst.findIndex((task) => task.id === thread.id) + 1;
+}
+
 /** A delegated title starts with `[Agent]`; the task itself is the rest. */
 export function taskTitle(thread: Pick<EnvironmentThreadShell, "title">): string {
   return thread.title.replace(/^\s*\[[^\]]+\]\s*/, "");
-}
-
-/**
- * The first message of an agent's task. A crew agent runs as the Claude Code subagent
- * of the same name. The lead runs in the main thread so it can start one thread per
- * crew member with `delegate_task`; subagents cannot start other agents.
- */
-export function agentPrompt(agent: VznAgent, task: string, crew: ReadonlyArray<VznAgent>): string {
-  if (!agent.lead) return `Use the ${agent.name} subagent for this task.\n\n${task}`;
-  const roster = crew
-    .filter((member) => member.name !== agent.name)
-    .map((member) => `- ${member.name}: ${member.description}`)
-    .join("\n");
-  return [
-    agent.prompt,
-    roster.length > 0
-      ? `Your crew (Claude Code subagents):\n${roster}\n\nFor work that suits a crew member, call delegate_task with a title that starts with their name in brackets, like "[${agentLabel(crew.find((member) => !member.lead)?.name ?? "scout")}] Research pricing pages", and a task that starts with "Use the <name> subagent for this task."`
-      : "",
-    `Task: ${task}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
 }
 
 /** Claude Code's `model` field, as the model this thread starts with. */

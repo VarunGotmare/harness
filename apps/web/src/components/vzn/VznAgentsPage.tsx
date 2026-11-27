@@ -19,6 +19,7 @@ import {
   taskState,
   taskTitle,
   type VznAgent,
+  taskRouteParams,
 } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { ActivityList } from "./VznActivityPage";
@@ -132,7 +133,7 @@ export function VznAgentsPage() {
               return (
                 <article key={agent.name} className="grid gap-3 rounded-xl border bg-card p-4">
                   <header className="flex items-center gap-3">
-                    <AgentFace agent={agent} state={stateOf(agent)} size={40} />
+                    <AgentFace agent={agent} state={stateOf(agent)} size={40} animated />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="truncate font-medium">{agent.label}</h3>
@@ -302,7 +303,7 @@ function LeadComposer({
           className="absolute top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 cursor-pointer justify-items-center gap-1 text-xs"
         >
           <span className="rounded-full" style={{ boxShadow: `0 0 60px 6px ${lead.hex}33` }}>
-            <AgentFace agent={lead} state={stateOf(lead)} size={80} />
+            <AgentFace agent={lead} state={stateOf(lead)} size={80} animated />
           </span>
           <span className="font-medium">{lead.label}</span>
         </button>
@@ -320,7 +321,7 @@ function LeadComposer({
                 top: `calc(50% + ${Math.sin(angle) * ORBIT_Y}px)`,
               }}
             >
-              <AgentFace agent={agent} state={stateOf(agent)} size={28} />
+              <AgentFace agent={agent} state={stateOf(agent)} size={28} animated />
               {agent.label}
             </button>
           );
@@ -397,8 +398,8 @@ function TaskRows({
         return (
           <li key={`${thread.environmentId}:${thread.id}`}>
             <Link
-              to="/$environmentId/$threadId"
-              params={threadParams(thread)}
+              to="/task/$taskEnvironmentId/$taskId"
+              params={taskRouteParams(thread)}
               className="flex items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-accent"
             >
               {agent ? <AgentFace agent={agent} size={18} /> : null}

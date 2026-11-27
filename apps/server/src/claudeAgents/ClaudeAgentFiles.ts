@@ -171,3 +171,57 @@ export const removeClaudeAgent = Effect.fn("ClaudeAgentFiles.remove")(function* 
   );
   return { removed };
 });
+
+const AGENT_TAG = "agent:";
+const BRACKET_TITLE = /^\[([^\]]+)\]/;
+const label = (name: string) =>
+  name
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+
+/**
+ * The persona a VZN task thread runs as: its `agent:<name>` tag, or the "[Name]" title a lead gives
+ * a delegated thread. Kept in the system prompt so the user's message stays their own words.
+ */
+export function claudeAgentInstructions(
+  agents: ReadonlyArray<ClaudeAgentFile>,
+  thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
+): string | undefined {
+  const tagged = thread.tags?.find((tag) => tag.startsWith(AGENT_TAG))?.slice(AGENT_TAG.length);
+  const bracketed = BRACKET_TITLE.exec(thread.title)?.[1]
+    ?.trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  const agent =
+    agents.find((candidate) => candidate.name === tagged) ??
+    agents.find((candidate) => candidate.name === bracketed);
+  if (agent === undefined) return undefined;
+  const persona = [
+    `In this thread you are ${label(agent.name)}, an agent in the user's VZN crew. ${agent.description}`,
+    agent.prompt,
+  ];
+  if (!agent.lead) return persona.join("\n\n");
+  const crew = agents.filter((member) => member.name !== agent.name);
+  if (crew.length === 0) return persona.join("\n\n");
+  const example = label(crew[0]!.name);
+  return [
+    ...persona,
+    `Your crew:\n${crew.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n")}`,
+    `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. Do small things yourself, and finish with a short summary of what each agent did.`,
+  ].join("\n\n");
+}
+
+export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
+  function* (thread: {
+    readonly title: string;
+    readonly tags?: ReadonlyArray<string> | undefined;
+  }) {
+    const mayBeAgent =
+      thread.tags?.some((tag) => tag.startsWith(AGENT_TAG)) === true ||
+      BRACKET_TITLE.test(thread.title);
+    if (!mayBeAgent) return undefined;
+    const { agents } = yield* listClaudeAgents();
+    return claudeAgentInstructions(agents, thread);
+  },
+);

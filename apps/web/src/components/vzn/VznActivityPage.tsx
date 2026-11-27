@@ -1,13 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { AgentFace } from "./AgentFace";
-import { agentForThread, taskState, taskTitle, type VznAgent } from "./agents";
+import { agentForThread, taskRouteParams, taskState, taskTitle, type VznAgent } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { VznPage } from "./VznParts";
 
@@ -66,8 +64,8 @@ export function ActivityList({
         return (
           <li key={`${thread.environmentId}:${thread.id}:${kind}`}>
             <Link
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
+              to="/task/$taskEnvironmentId/$taskId"
+              params={taskRouteParams(thread)}
               className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent"
             >
               <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums">

@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
   ProviderInstanceId,
@@ -17,12 +16,10 @@ import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
 import {
   agentModel,
-  agentPrompt,
   agentRuntimeMode,
   agentTag,
   sortAgents,
@@ -95,6 +92,7 @@ export function useAgentWorkspace() {
   const navigate = useNavigate();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
   const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+  const createThread = useOrchestrationCommand(threadEnvironment.create);
 
   const startTask = async (
     agent: VznAgent,
@@ -107,6 +105,26 @@ export function useAgentWorkspace() {
     const title = `[${agent.label}] ${task.split("\n")[0]!.slice(0, 80)}`;
     const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
     const runtimeMode = agentRuntimeMode(agent);
+    const created = await createThread({
+      environmentId: project.environmentId,
+      input: {
+        threadId,
+        projectId: project.id,
+        title,
+        modelSelection,
+        runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        branch: null,
+        worktreePath: null,
+        createdAt,
+      },
+    });
+    if (created._tag !== "Success") return false;
+    // The server reads this tag to run the thread as the agent, so it goes on before the turn.
+    await setTag({
+      environmentId: project.environmentId,
+      input: { threadId, tag: agentTag(agent), tagged: true },
+    });
     const started = await startTurn({
       environmentId: project.environmentId,
       input: {
@@ -115,40 +133,24 @@ export function useAgentWorkspace() {
           messageId: newMessageId(),
           role: "user",
           attachments: [],
-          text: agentPrompt(agent, task, agents),
+          text: task,
         },
         modelSelection,
         titleSeed: title,
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
-        bootstrap: {
-          createThread: {
-            projectId: project.id,
-            title,
-            modelSelection,
-            runtimeMode,
-            interactionMode: DEFAULT_INTERACTION_MODE,
-            branch: null,
-            worktreePath: null,
-            createdAt,
-          },
-        },
         createdAt,
       },
     });
     if (started._tag !== "Success") return false;
-    void setTag({
-      environmentId: project.environmentId,
-      input: { threadId, tag: agentTag(agent), tagged: true },
-    });
     if (options?.open !== false) {
       void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(project.environmentId, threadId)),
+        to: "/task/$taskEnvironmentId/$taskId",
+        params: { taskEnvironmentId: project.environmentId, taskId: threadId },
       });
     }
     return true;
   };
 
-  return { ...roster, threads, byAgent, projects, startTask };
+  return { ...roster, allThreads, threads, byAgent, projects, startTask };
 }

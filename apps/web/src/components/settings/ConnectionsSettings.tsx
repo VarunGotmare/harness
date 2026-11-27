@@ -1535,7 +1535,7 @@ function ConnectionsSettingsContent({
                         "Let your other devices connect to VZN over the network. Pair devices to give them access. VZN will restart.",
                       )
                     : gt(
-                        "Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. VZN will restart.",
+                        "Devices connected over your local network will disconnect. Existing tunnels, such as VZN Connect or Tailscale HTTPS, keep working. VZN will restart.",
                       )}
                 </AlertDialogDescription>
               </AlertDialogHeader>

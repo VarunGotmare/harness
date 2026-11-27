@@ -1,4 +1,3 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -12,10 +11,9 @@ import {
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { AgentFace } from "./AgentFace";
-import { AGENT_STATE_TONE, agentState, taskState } from "./agents";
+import { AGENT_STATE_TONE, agentState, taskRouteParams, taskState } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { useAgentStateLabel } from "./VznParts";
 
@@ -69,13 +67,14 @@ export function VznSidebarNav() {
             <ChevronRightIcon
               className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")}
             />
-            <span className="flex min-w-0 flex-1 gap-1 overflow-hidden">
+            <span className="flex min-w-0 flex-1 gap-1 overflow-hidden py-0.5">
               {agents.map((agent) => (
                 <AgentFace
                   key={agent.name}
                   agent={agent}
                   state={agentState(byAgent.get(agent.name) ?? [])}
                   size={16}
+                  animated
                 />
               ))}
             </span>
@@ -94,17 +93,15 @@ export function VznSidebarNav() {
                     render={
                       latest ? (
                         <Link
-                          to="/$environmentId/$threadId"
-                          params={buildThreadRouteParams(
-                            scopeThreadRef(latest.environmentId, latest.id),
-                          )}
+                          to="/task/$taskEnvironmentId/$taskId"
+                          params={taskRouteParams(latest)}
                         />
                       ) : (
                         <Link to="/agents" />
                       )
                     }
                   >
-                    <AgentFace agent={agent} state={state} size={16} />
+                    <AgentFace agent={agent} state={state} size={16} animated />
                     <span className="flex-1 truncate">{agent.label}</span>
                     <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
                       <span

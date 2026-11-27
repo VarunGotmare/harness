@@ -368,7 +368,7 @@ export function AgentEditorDialog({
           <div className="grid gap-4">
             <div className="flex items-start gap-4">
               <div className="grid justify-items-center gap-1.5 rounded-xl border bg-card p-3">
-                <AgentFace agent={preview} size={64} />
+                <AgentFace agent={preview} size={64} animated />
                 <span className="font-medium text-sm">{preview.label}</span>
               </div>
               <div className="grid min-w-0 flex-1 gap-3">

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { cn } from "~/lib/utils";
 
 import type { AgentState, FaceId, VznAgent } from "./agents";
@@ -130,63 +132,71 @@ function featuresFor(face: FaceId, state: AgentState): Pixels {
   return base;
 }
 
+const BLINKS = new Set<FaceId>(["smile", "grin", "calm", "cat"]);
+
+function delayFor(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 997;
+  // A negative delay starts each agent mid-cycle, so the crew never moves in unison.
+  return `-${(hash % 60) / 10}s`;
+}
+
+const pixel = (fill: string, opacity: string, key: string, x: number, y: number) => (
+  <rect fill={fill} fillOpacity={opacity} height="1" key={key} width="1" x={x} y={y} />
+);
+
 /** An agent's pixel face in its colour. Its mouth and eyes follow what the agent is doing. */
 export function AgentFace({
   agent,
   state = "idle",
   size = 20,
+  animated = false,
   className,
 }: {
-  readonly agent: Pick<VznAgent, "hex" | "faceId">;
+  readonly agent: Pick<VznAgent, "hex" | "faceId"> & { readonly name?: string };
   readonly state?: AgentState;
   readonly size?: number;
+  readonly animated?: boolean;
   readonly className?: string;
 }) {
+  const features = featuresFor(agent.faceId, state);
+  const ink = "var(--color-black)";
   return (
     <svg
       aria-hidden
-      className={cn("shrink-0", className)}
+      className={cn("vzn-face shrink-0", className)}
+      data-animated={animated || undefined}
+      data-blink={(animated && BLINKS.has(agent.faceId)) || undefined}
+      data-face={agent.faceId}
+      data-state={state}
       height={size}
+      overflow="visible"
       shapeRendering="crispEdges"
+      style={
+        animated
+          ? ({ "--vzn-delay": delayFor(agent.name ?? agent.faceId) } as CSSProperties)
+          : undefined
+      }
       viewBox="0 0 10 10"
       width={size}
     >
-      {BODY.map(({ from, to, y }) => (
-        <rect fill={agent.hex} height="1" key={`b${y}`} width={to - from + 1} x={from} y={y} />
-      ))}
-      {SHADE.map(([x, y]) => (
-        <rect
-          fill="var(--color-black)"
-          fillOpacity="0.22"
-          height="1"
-          key={`s${x}-${y}`}
-          width="1"
-          x={x}
-          y={y}
-        />
-      ))}
-      {SHINE.map(([x, y]) => (
-        <rect
-          fill="var(--color-white)"
-          fillOpacity="0.55"
-          height="1"
-          key={`h${x}-${y}`}
-          width="1"
-          x={x}
-          y={y}
-        />
-      ))}
-      {featuresFor(agent.faceId, state).map(([x, y]) => (
-        <rect
-          fill="var(--color-black)"
-          fillOpacity="0.88"
-          height="1"
-          key={`f${x}-${y}`}
-          width="1"
-          x={x}
-          y={y}
-        />
-      ))}
+      <g className="vzn-body">
+        {BODY.map(({ from, to, y }) => (
+          <rect fill={agent.hex} height="1" key={`b${y}`} width={to - from + 1} x={from} y={y} />
+        ))}
+        {SHADE.map(([x, y]) => pixel(ink, "0.22", `s${x}-${y}`, x, y))}
+        {SHINE.map(([x, y]) => pixel("var(--color-white)", "0.55", `h${x}-${y}`, x, y))}
+        <g className="vzn-eyes">
+          {features
+            .filter(([, y]) => y < 6)
+            .map(([x, y]) => pixel(ink, "0.88", `e${x}-${y}`, x, y))}
+        </g>
+        <g className="vzn-mouth">
+          {features
+            .filter(([, y]) => y >= 6)
+            .map(([x, y]) => pixel(ink, "0.88", `m${x}-${y}`, x, y))}
+        </g>
+      </g>
     </svg>
   );
 }
