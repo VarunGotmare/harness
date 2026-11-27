@@ -1,12 +1,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
+  BotIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
   PinIcon,
   PinOffIcon,
   SettingsIcon,
-  SparklesIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
@@ -20,7 +20,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../WorkspaceBre
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 import { clearModStorage } from "./modDocument";
 import { ModFrame } from "./ModFrame";
-import { modIcon, NewModDialog } from "./modParts";
+import { ModIcon, NewModDialog } from "./modParts";
 import { useMods } from "./useMods";
 
 /** A panel mod opened from the sidebar, full size, with its switches in the header. */
@@ -30,7 +30,6 @@ export function ModPage({ modId }: { readonly modId: string }) {
   const { mods, loading, setSwitches, removeMod } = useMods();
   const [changing, setChanging] = useState(false);
   const mod = mods.find((candidate) => candidate.id === modId);
-  const Icon = mod ? modIcon(mod) : null;
 
   return (
     <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden overscroll-y-none">
@@ -38,7 +37,7 @@ export function ModPage({ modId }: { readonly modId: string }) {
         <WorkspaceBreadcrumb ariaLabel={mod?.name ?? gt("Mod")} className="flex-1">
           <WorkspaceBreadcrumbItem current>
             <h1 className="flex items-center gap-2 truncate">
-              {Icon ? <Icon className="size-4 text-muted-foreground" /> : null}
+              {mod ? <ModIcon mod={mod} className="size-4 text-muted-foreground" /> : null}
               {mod?.name ?? gt("Mod")}
             </h1>
           </WorkspaceBreadcrumbItem>
@@ -46,7 +45,7 @@ export function ModPage({ modId }: { readonly modId: string }) {
         {mod ? (
           <div className="flex items-center gap-1">
             <Button size="xs" variant="outline" onClick={() => setChanging(true)}>
-              <SparklesIcon />
+              <BotIcon />
               <T>Change with Claude</T>
             </Button>
             <Menu>

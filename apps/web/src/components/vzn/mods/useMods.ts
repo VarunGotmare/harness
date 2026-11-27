@@ -48,9 +48,7 @@ export function useMods() {
     /** Rewrites every listed mod's order so the sidebar keeps the order the user dragged. */
     reorder: async (ids: ReadonlyArray<string>) => {
       if (environmentId === null) return;
-      await Promise.all(
-        ids.map((id, order) => update({ environmentId, input: { id, order } })),
-      );
+      await Promise.all(ids.map((id, order) => update({ environmentId, input: { id, order } })));
       refresh();
     },
     removeMod: async (id: string) => {

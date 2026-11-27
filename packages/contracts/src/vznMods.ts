@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 /**
  * A mod is something a user built on top of VZN: a sidebar panel (a sandboxed HTML page), a theme,
- * or a voice visualizer. Each is a folder `~/.claude/vzn/mods/<id>/` holding `mod.json` and, for
+ * or a voice visualizer. Each is a folder `~/.vzn/mods/<id>/` holding `mod.json` and, for
  * panels, `index.html`. Agents create mods by writing those files.
  */
 export const VznModId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)).annotate(

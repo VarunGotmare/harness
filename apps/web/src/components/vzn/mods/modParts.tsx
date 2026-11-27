@@ -22,7 +22,6 @@ import {
   NotebookPenIcon,
   PaletteIcon,
   RocketIcon,
-  SparklesIcon,
   StarIcon,
   TargetIcon,
   TimerIcon,
@@ -32,7 +31,7 @@ import {
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { createElement, useState } from "react";
 
 import { Button } from "../../ui/button";
 import {
@@ -46,6 +45,7 @@ import {
 } from "../../ui/dialog";
 import { Textarea } from "../../ui/textarea";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
+import { useMods } from "./useMods";
 import { useStartChat } from "./useStartChat";
 
 // A fixed set keeps the bundle small; an unknown name falls back to the kind's icon.
@@ -71,7 +71,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   "notebook-pen": NotebookPenIcon,
   palette: PaletteIcon,
   rocket: RocketIcon,
-  sparkles: SparklesIcon,
+  sparkles: StarIcon,
   star: StarIcon,
   target: TargetIcon,
   timer: TimerIcon,
@@ -87,24 +87,37 @@ const KIND_ICONS: Readonly<Record<VznModKind, LucideIcon>> = {
   visualizer: WavesIcon,
 };
 
-export function modIcon(mod: Pick<VznMod, "icon" | "kind">): LucideIcon {
+function modIcon(mod: Pick<VznMod, "icon" | "kind">): LucideIcon {
   return (mod.icon ? ICONS[mod.icon] : undefined) ?? KIND_ICONS[mod.kind] ?? BlocksIcon;
 }
 
-export const MOD_ICON_NAMES = Object.keys(ICONS);
+/** A mod's icon; drawn through createElement because the icon is looked up per mod. */
+export function ModIcon({
+  mod,
+  className,
+}: {
+  readonly mod: Pick<VznMod, "icon" | "kind">;
+  readonly className?: string;
+}) {
+  return createElement(modIcon(mod), { className });
+}
 
 /** The message that asks Claude to build or change a mod; the guide it names holds the details. */
-export function modBuildPrompt(kind: VznModKind, idea: string, existing?: VznMod): string {
-  const what =
-    kind === "theme"
-      ? "theme"
-      : kind === "visualizer"
-        ? "voice visualizer"
-        : "sidebar panel (a dashboard or tool pinned to the left sidebar)";
+function modBuildPrompt(
+  kind: VznModKind,
+  idea: string,
+  directory: string | null,
+  existing?: VznMod,
+): string {
+  const guide = directory ? `${directory}/README.md` : "README.md in the VZN mods folder";
   if (existing) {
-    return `Change my VZN mod "${existing.name}" in ${existing.directory}: ${idea.trim()}\n\nFollow the mods guide (README.md in the mods folder) and keep it working in the sandbox.`;
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- a message to Claude, which reads English
+    return `Change my VZN mod "${existing.name}" (${existing.directory}): ${idea.trim()}\n\nFollow ${guide}.`;
   }
-  return `Build me a VZN mod, a ${what}: ${idea.trim()}\n\nFollow the mods guide (README.md in the mods folder). Pick a short id and one of these icons: ${MOD_ICON_NAMES.join(", ")}. When it's done, tell me its name; it shows up in VZN by itself.`;
+  const what =
+    kind === "theme" ? "theme" : kind === "visualizer" ? "voice visualizer" : "sidebar panel";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a message to Claude, which reads English
+  return `Build me a VZN mod, a ${what}: ${idea.trim()}\n\nFollow ${guide}.`;
 }
 
 /** Describe a mod in a sentence; a new chat opens with the request for Claude to build it. */
@@ -119,12 +132,13 @@ export function NewModDialog({
 }) {
   const gt = useGT();
   const startChat = useStartChat();
+  const { directory } = useMods();
   const [kind, setKind] = useState<VznModKind>(existing?.kind ?? initialKind);
   const [idea, setIdea] = useState("");
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
-    const opened = await startChat(modBuildPrompt(kind, idea, existing));
+    const opened = await startChat(modBuildPrompt(kind, idea, directory, existing));
     setBusy(false);
     if (opened) onClose();
   };

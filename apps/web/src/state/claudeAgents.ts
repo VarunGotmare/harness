@@ -37,7 +37,7 @@ export const claudeProjectNotesSave = createEnvironmentRpcCommand(connectionAtom
   tag: WS_METHODS.claudeAgentsProjectNotesSet,
 });
 
-/** Mods (user-built panels, themes, visualizers) in the host's `~/.claude/vzn/mods`. */
+/** Mods (user-built panels, themes, visualizers) in the host's `~/.vzn/mods`. */
 export const vznModsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:vzn-mods:list",
   tag: WS_METHODS.vznModsList,

@@ -2,14 +2,14 @@ import type { VznMod } from "@t3tools/contracts";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { PlusIcon, SparklesIcon } from "lucide-react";
+import { BlocksIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../../lib/utils";
 import { contextMenuSourceOf } from "../../../contextMenuSource";
 import { readLocalApi } from "../../../localApi";
 import { SidebarMenuButton, SidebarMenuItem } from "../../ui/sidebar";
-import { modIcon, NewModDialog } from "./modParts";
+import { ModIcon, NewModDialog } from "./modParts";
 import { sidebarMods, useMods } from "./useMods";
 
 function moved(ids: ReadonlyArray<string>, from: string, to: string): string[] {
@@ -38,7 +38,7 @@ export function ModsSidebarSection() {
     if (!api) return;
     const clicked = await api.contextMenu.show(
       [
-        { id: "change", label: gt("Change with Claude"), icon: "sparkles" },
+        { id: "change", label: gt("Change with Claude"), icon: "bot" },
         { id: "unpin", label: gt("Unpin from sidebar"), icon: "pin-off" },
         { id: "off", label: gt("Turn off") },
         { id: "manage", label: gt("Manage mods"), icon: "settings", separatorBefore: true },
@@ -72,13 +72,12 @@ export function ModsSidebarSection() {
       {pinned.length === 0 ? (
         <SidebarMenuItem>
           <SidebarMenuButton size="sm" onClick={() => setBuilding(true)}>
-            <SparklesIcon />
+            <BlocksIcon />
             <span className="flex-1 text-muted-foreground">{gt("Build a mod")}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : null}
       {pinned.map((mod) => {
-        const Icon = modIcon(mod);
         const to = `/mods/${mod.id}`;
         return (
           <SidebarMenuItem
@@ -114,21 +113,29 @@ export function ModsSidebarSection() {
             }}
             onContextMenu={(event) => {
               event.preventDefault();
-              void openMenu(mod, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+              void openMenu(
+                mod,
+                { x: event.clientX, y: event.clientY },
+                contextMenuSourceOf(event),
+              );
             }}
-            className={cn(
-              dragging === mod.id && "opacity-50",
-              over === mod.id && "rounded-md ring-1 ring-primary/60",
-            )}
           >
-            <SidebarMenuButton
-              size="sm"
-              isActive={pathname === to}
-              render={<Link to="/mods/$modId" params={{ modId: mod.id }} />}
+            <div
+              className={cn(
+                "rounded-md",
+                dragging === mod.id && "opacity-50",
+                over === mod.id && "ring-1 ring-primary/60",
+              )}
             >
-              <Icon />
-              <span className="flex-1 truncate">{mod.name}</span>
-            </SidebarMenuButton>
+              <SidebarMenuButton
+                size="sm"
+                isActive={pathname === to}
+                render={<Link to="/mods/$modId" params={{ modId: mod.id }} />}
+              >
+                <ModIcon mod={mod} />
+                <span className="flex-1 truncate">{mod.name}</span>
+              </SidebarMenuButton>
+            </div>
           </SidebarMenuItem>
         );
       })}

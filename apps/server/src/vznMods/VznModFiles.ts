@@ -7,11 +7,10 @@ import {
   type VznModsRemoveInput,
   type VznModsUpdateInput,
 } from "@t3tools/contracts";
+import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-
-import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KINDS: ReadonlyArray<VznModKind> = ["panel", "theme", "visualizer"];
@@ -20,22 +19,18 @@ const MAX_HTML_BYTES = 512 * 1024;
 
 const fail = (message: string) => new VznModsError({ message });
 
-// Kept beside the agents and project notes so a Claude session can write a mod with its own tools.
-export const modsDirectory = Effect.fnUntraced(function* () {
+// Outside ~/.claude, which Claude Code treats as protected, so a session can write mods without
+// an approval for every file.
+const modsDirectory = Effect.fnUntraced(function* () {
   const path = yield* Path.Path;
-  const home = yield* resolveClaudeHomePath({ homePath: "" }, process.env);
-  return path.join(home, "vzn", "mods");
+  return path.join(NodeOS.homedir(), ".vzn", "mods");
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Reads a mod's `mod.json`; anything unreadable is skipped rather than failing the list. */
-export function parseVznManifest(
-  id: string,
-  contents: string,
-  directory: string,
-): VznMod | null {
+export function parseVznManifest(id: string, contents: string, directory: string): VznMod | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(contents);
@@ -63,6 +58,7 @@ export const listVznMods = Effect.fn("VznModFiles.list")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* modsDirectory();
+  yield* ensureVznModsGuide();
   const entries = yield* fileSystem
     .readDirectory(directory)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
@@ -146,7 +142,7 @@ export const removeVznMod = Effect.fn("VznModFiles.remove")(function* (input: Vz
 });
 
 /** What an agent reads before building a mod; kept in the mods folder so any session can find it. */
-export const VZN_MODS_GUIDE = `# Building a VZN mod
+const VZN_MODS_GUIDE = `# Building a VZN mod
 
 A mod is something the user adds to VZN. Each mod is a folder in this directory named by its id
 (lowercase letters, digits and hyphens, like \`spend-tracker\`). VZN lists it within a few seconds.
@@ -157,12 +153,16 @@ A mod is something the user adds to VZN. Each mod is a folder in this directory 
   "name": "Spend tracker",
   "description": "One line on what it shows",
   "kind": "panel",            // "panel" (a sidebar page), "theme" or "visualizer"
-  "icon": "chart-bar",        // optional lucide icon name in kebab case
+  "icon": "coins",            // optional, one of the icons listed below
   "enabled": true,
   "pinned": true,             // shows in the left sidebar
   "order": 0,
   "config": {}                // optional, kind-specific
 }
+
+Icons: activity, bar-chart, chart-pie, book-open, bot, calendar, check-square, clock, code, coins,
+flame, gauge, git-branch, heart, layout-dashboard, list, music, notebook-pen, palette, rocket, star,
+target, timer, trending-up, trophy, waves, zap.
 
 ## Panels: index.html
 
@@ -179,8 +179,8 @@ The page gets a \`vzn\` object (wait for it with \`await vzn.ready\`). Every cal
   models: [{ model, tokens, costUsd, share }] }
 - vzn.get("limits"): plan windows. [{ label, kind: "session"|"weekly"|"monthly"|"other",
   usedPercent, resetsAt, windowMinutes }]
-- vzn.get("threads"): chats, newest first. [{ id, title, createdAt, updatedAt, project, agent,
-  archived }]
+- vzn.get("threads"): chats, newest first; project and agent are names or null. [{ id, title,
+  createdAt, updatedAt, project, agent, archived }]
 - vzn.get("projects"): [{ id, name, chats }]
 - vzn.get("agents"): [{ name, role, description, model, chats }]
 - vzn.storage.get(key) / vzn.storage.set(key, value): JSON values kept for this mod.
@@ -217,10 +217,9 @@ export const ensureVznModsGuide = Effect.fn("VznModFiles.ensureGuide")(function*
     .readFileString(guidePath)
     .pipe(Effect.orElseSucceed(() => null));
   if (current !== VZN_MODS_GUIDE) {
-    yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(
-      Effect.andThen(fileSystem.writeFileString(guidePath, VZN_MODS_GUIDE)),
-      Effect.ignore,
-    );
+    yield* fileSystem
+      .makeDirectory(directory, { recursive: true })
+      .pipe(Effect.andThen(fileSystem.writeFileString(guidePath, VZN_MODS_GUIDE)), Effect.ignore);
   }
   return guidePath;
 });

@@ -3,10 +3,10 @@
  * cannot reach VZN's page, storage or RPC. This CSP also blocks every network request; the only
  * way out is the postMessage bridge below, which answers a fixed set of read calls.
  */
-export const MOD_CSP =
+const MOD_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
 
-export const MOD_TOKENS = [
+const MOD_TOKENS = [
   ["--vzn-bg", "--background"],
   ["--vzn-card", "--card"],
   ["--vzn-fg", "--foreground"],
@@ -19,7 +19,7 @@ export const MOD_TOKENS = [
   ["--vzn-font", "--font-sans"],
 ] as const;
 
-export const MOD_METHODS = ["get", "storage.get", "storage.set", "newChat", "openChat"] as const;
+const MOD_METHODS = ["get", "storage.get", "storage.set", "newChat", "openChat"] as const;
 export type ModMethod = (typeof MOD_METHODS)[number];
 
 export const MOD_DATA_KINDS = ["usage", "limits", "threads", "projects", "agents"] as const;

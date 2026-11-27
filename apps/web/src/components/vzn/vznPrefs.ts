@@ -8,10 +8,17 @@ export interface VznPrefs {
   /** What a new agent starts with; each agent can still set its own. */
   readonly defaultModel: "opus" | "sonnet" | "haiku";
   readonly defaultPermission: PermissionModeId;
+  /** Your usage, limits and streak under the composer of a new chat. */
+  readonly newChatStats: boolean;
 }
 
 const KEY = "vzn:prefs";
-const DEFAULTS: VznPrefs = { motion: "full", defaultModel: "sonnet", defaultPermission: "default" };
+const DEFAULTS: VznPrefs = {
+  motion: "full",
+  defaultModel: "sonnet",
+  defaultPermission: "default",
+  newChatStats: true,
+};
 
 function read(): VznPrefs {
   try {

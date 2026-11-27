@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId, VznMod } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -42,11 +43,10 @@ function answerGet(data: VznData, what: unknown) {
 
 /** A panel mod in its sandbox, answering the calls its page makes through `window.vzn`. */
 export function ModFrame({ mod }: { readonly mod: VznMod }) {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const page = useAtomValue(
-    environmentId === null
-      ? noPage
-      : vznModPage({ environmentId, input: { id: mod.id } }),
+    environmentId === null ? noPage : vznModPage({ environmentId, input: { id: mod.id } }),
   );
   const html = AsyncResult.getOrElse(page, () => null)?.html ?? null;
   const data = useVznData();
@@ -103,7 +103,9 @@ export function ModFrame({ mod }: { readonly mod: VznMod }) {
   if (page._tag === "Failure" || (html === null && !page.waiting && page._tag !== "Initial")) {
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground text-sm">
-        {`${mod.name} has no page to show. Its index.html is missing or over 512 KB.`}
+        {gt("{name} has no page to show. Its index.html is missing or over 512 KB.", {
+          name: mod.name,
+        })}
       </div>
     );
   }

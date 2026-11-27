@@ -59,7 +59,7 @@ export interface VznData {
   readonly agentList: ReadonlyArray<VznAgent>;
 }
 
-export function usageData(merged: MergedUsage): VznUsageData {
+function usageData(merged: MergedUsage): VznUsageData {
   return {
     totals: {
       tokens: merged.totalTokens,
