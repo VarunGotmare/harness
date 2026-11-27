@@ -70,7 +70,7 @@ export default function App() {
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const [allSessions, setSessions] = useState<Session[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -84,6 +84,8 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [mistakes, setMistakes] = useState(0);
   const [termOpened, setTermOpened] = useState(false);
+  // Sessions brought in from Claude Code stay out of every count, list and the City unless you switch CLI on.
+  const sessions = useMemo(() => (side.history ? allSessions : allSessions.filter((x) => x.kind !== "imported")), [allSessions, side.history]);
 
   const refreshTotals = useCallback(() => {
     api.totals().then(setTotals).catch(() => {});
@@ -158,7 +160,7 @@ export default function App() {
   const shown = useMemo(
     () =>
       sessions.filter(
-        (s) => (!projectId || s.project_id === projectId) && (filter ? (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase()) : side.history || s.kind !== "imported"),
+        (s) => (!projectId || s.project_id === projectId) && (!filter || (s.title + s.cwd).toLowerCase().includes(filter.toLowerCase())),
       ),
     [sessions, filter, projectId, side.history],
   );
@@ -269,7 +271,7 @@ export default function App() {
               {running} live
             </span>
           ) : null}
-          {sessions.some((x) => x.kind === "imported") && (
+          {allSessions.some((x) => x.kind === "imported") && (
             <button
               className={`hist-toggle ${side.history ? "on" : ""}`}
               title={side.history ? "Hide sessions brought in from Claude Code" : "Show sessions brought in from Claude Code"}

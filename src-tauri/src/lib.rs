@@ -330,7 +330,7 @@ fn daily(state: State<AppState>, days: i64) -> Res<Vec<Value>> {
     let mut st = c
         .prepare(
             "SELECT (created_at / 86400000) AS d, SUM(cost_usd), SUM(input_tokens + output_tokens), COUNT(*)
-             FROM sessions WHERE created_at >= ?1 GROUP BY d ORDER BY d",
+             FROM sessions WHERE created_at >= ?1 AND kind != 'imported' GROUP BY d ORDER BY d",
         )
         .map_err(e)?;
     let since = db::now_ms() - days * 86_400_000;
@@ -350,9 +350,9 @@ fn activity(state: State<AppState>, days: i64) -> Res<Vec<Value>> {
     let mut st = c
         .prepare(
             "SELECT d, SUM(s), SUM(t), SUM(f) FROM (
-                SELECT created_at / 86400000 AS d, 1 AS s, 0 AS t, 0 AS f FROM sessions WHERE created_at >= ?1
-                UNION ALL SELECT ts / 86400000, 0, 1, 0 FROM events WHERE kind = 'tool_use' AND ts >= ?1
-                UNION ALL SELECT ts / 86400000, 0, 0, 1 FROM file_touches WHERE ts >= ?1
+                SELECT created_at / 86400000 AS d, 1 AS s, 0 AS t, 0 AS f FROM sessions WHERE created_at >= ?1 AND kind != 'imported'
+                UNION ALL SELECT ts / 86400000, 0, 1, 0 FROM events WHERE kind = 'tool_use' AND ts >= ?1 AND session_id NOT IN (SELECT id FROM sessions WHERE kind = 'imported')
+                UNION ALL SELECT ts / 86400000, 0, 0, 1 FROM file_touches WHERE ts >= ?1 AND session_id NOT IN (SELECT id FROM sessions WHERE kind = 'imported')
              ) GROUP BY d ORDER BY d",
         )
         .map_err(e)?;
@@ -511,17 +511,7 @@ pub fn run() {
                 });
             }
             let _ = mcp::RUNNER.set(runner.clone());
-            {
-                let (r, a) = (runner.clone(), app.handle().clone());
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(4));
-                    if let Ok(rep) = import::run(&r, |_, _| {}) {
-                        if rep.imported + rep.updated > 0 {
-                            let _ = a.emit("harness://imported", json!({ "imported": rep.imported, "updated": rep.updated }));
-                        }
-                    }
-                });
-            }
+            // Claude Code history is imported only when you press Import in Settings.
             app.manage(AppState { db, runner, ptys: pty::Ptys::default() });
             Ok(())
         })

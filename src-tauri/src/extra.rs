@@ -237,7 +237,7 @@ pub fn ledger(db: &Db, limit: i64) -> R<Vec<Value>> {
          JOIN events u ON u.session_id = r.session_id AND u.kind = 'tool_use'
               AND json_extract(u.payload, '$.id') = json_extract(r.payload, '$.tool_use_id')
          JOIN sessions s ON s.id = r.session_id
-         WHERE r.kind = 'tool_result' AND json_extract(r.payload, '$.is_error') = 1
+         WHERE s.kind != 'imported' AND r.kind = 'tool_result' AND json_extract(r.payload, '$.is_error') = 1
          ORDER BY r.ts DESC LIMIT ?1",
     )?;
     let rows = st.query_map([limit], |r| {
@@ -258,7 +258,7 @@ pub fn ledger(db: &Db, limit: i64) -> R<Vec<Value>> {
     }
     let mut st = c.prepare(
         "SELECT r.session_id, r.ts, r.payload, s.title, s.cwd, s.project_id FROM events r JOIN sessions s ON s.id = r.session_id
-         WHERE r.kind = 'result' AND (json_extract(r.payload, '$.ok') = 0 OR json_array_length(json_extract(r.payload, '$.denials')) > 0)
+         WHERE s.kind != 'imported' AND r.kind = 'result' AND (json_extract(r.payload, '$.ok') = 0 OR json_array_length(json_extract(r.payload, '$.denials')) > 0)
          ORDER BY r.ts DESC LIMIT ?1",
     )?;
     let rows = st.query_map([limit], |r| {
@@ -335,7 +335,7 @@ pub fn brain_usage(db: &Db) -> R<Vec<Value>> {
     let mut st = c.prepare(
         "SELECT e.session_id, e.ts, json_extract(e.payload, '$.name'), json_extract(e.payload, '$.input'), s.title
          FROM events e JOIN sessions s ON s.id = e.session_id
-         WHERE e.kind = 'tool_use' AND (json_extract(e.payload, '$.name') LIKE '%Second_Brain%' OR json_extract(e.payload, '$.name') LIKE ?1)
+         WHERE s.kind != 'imported' AND e.kind = 'tool_use' AND (json_extract(e.payload, '$.name') LIKE '%Second_Brain%' OR json_extract(e.payload, '$.name') LIKE ?1)
          ORDER BY e.ts DESC LIMIT 2000",
     )?;
     let like = format!("mcp__{}__%", server.unwrap_or_else(|| "claude_ai_Second_Brain".into()));
@@ -640,11 +640,11 @@ pub fn city_stats(db: &Db) -> R<Vec<Value>> {
     let c = db.lock().unwrap();
     let mut st = c.prepare(
         "SELECT s.cwd, s.project_id, COUNT(DISTINCT s.id), SUM(s.status = 'running'), MAX(s.updated_at), SUM(s.cost_usd),
-                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND f.tool IN ('Edit','MultiEdit','NotebookEdit')),
-                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND f.tool = 'Write'),
-                (SELECT COUNT(DISTINCT f.path) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd),
-                (SELECT COUNT(*) FROM events e JOIN sessions s3 ON s3.id = e.session_id WHERE s3.cwd = s.cwd AND e.kind = 'tool_use')
-         FROM sessions s GROUP BY s.cwd ORDER BY MAX(s.updated_at) DESC LIMIT 40",
+                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND s2.kind != 'imported' AND f.tool IN ('Edit','MultiEdit','NotebookEdit')),
+                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND s2.kind != 'imported' AND f.tool = 'Write'),
+                (SELECT COUNT(DISTINCT f.path) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND s2.kind != 'imported'),
+                (SELECT COUNT(*) FROM events e JOIN sessions s3 ON s3.id = e.session_id WHERE s3.cwd = s.cwd AND s3.kind != 'imported' AND e.kind = 'tool_use')
+         FROM sessions s WHERE s.kind != 'imported' GROUP BY s.cwd ORDER BY MAX(s.updated_at) DESC LIMIT 40",
     )?;
     let rows = st.query_map([], |r| {
         Ok(json!({

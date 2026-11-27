@@ -299,7 +299,7 @@ pub fn file_stats(c: &Connection, session_id: Option<&str>) -> rusqlite::Result<
             SUM(CASE WHEN tool IN ('Edit','MultiEdit','NotebookEdit') THEN 1 ELSE 0 END),
             SUM(CASE WHEN tool = 'Write' THEN 1 ELSE 0 END),
             MAX(ts)
-        FROM file_touches WHERE (?1 IS NULL OR session_id = ?1)
+        FROM file_touches WHERE (?1 IS NOT NULL AND session_id = ?1) OR (?1 IS NULL AND session_id NOT IN (SELECT id FROM sessions WHERE kind = 'imported'))
         GROUP BY path ORDER BY path";
     let mut st = c.prepare(sql)?;
     let rows = st.query_map([session_id], |r| {
@@ -331,12 +331,12 @@ pub struct Totals {
 pub fn totals(c: &Connection) -> rusqlite::Result<Totals> {
     let day_start = now_ms() - (now_ms() % 86_400_000);
     let (sessions, running, cost, i, o, cr): (i64, i64, f64, i64, i64, i64) = c.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(status='running'),0), COALESCE(SUM(cost_usd),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cache_read_tokens),0) FROM sessions",
+        "SELECT COUNT(*), COALESCE(SUM(status='running'),0), COALESCE(SUM(cost_usd),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cache_read_tokens),0) FROM sessions WHERE kind != 'imported'",
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
     let cost_today: f64 = c.query_row(
-        "SELECT COALESCE(SUM(cost_usd),0) FROM sessions WHERE updated_at >= ?1",
+        "SELECT COALESCE(SUM(cost_usd),0) FROM sessions WHERE updated_at >= ?1 AND kind != 'imported'",
         [day_start],
         |r| r.get(0),
     )?;

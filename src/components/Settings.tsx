@@ -120,7 +120,7 @@ function ImportCard() {
       <div className="card-h"><h3>Claude Code history</h3><span className="sub">your terminal sessions, as VZN runs</span></div>
       <div className="card-b">
         <div className="sub" style={{ marginBottom: 10 }}>
-          VZN reads the transcripts in ~/.claude/projects on launch and adds new ones to your runs (marked CLI). Follow-ups continue the same Claude Code session, so you can pick up a terminal chat here. Nothing is uploaded and no tokens are used.
+          Bring in the transcripts in ~/.claude/projects as runs. They stay hidden, and out of counts and the City, unless you switch CLI on next to Runs. Follow-ups continue the same Claude Code session. Nothing is uploaded and no tokens are used.
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <button className="btn" onClick={run} disabled={!!prog}>{prog ? <><span className="spin" /> {prog.total ? `${prog.done} of ${prog.total}` : "Looking…"}</> : "Import now"}</button>
