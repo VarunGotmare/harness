@@ -1,4 +1,7 @@
+mod agents;
 mod brain;
+mod import;
+mod mcp;
 mod collector;
 mod db;
 mod engine;
@@ -13,7 +16,7 @@ use runner::Runner;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     db: Db,
@@ -38,6 +41,10 @@ pub struct StartArgs {
     effort: Option<String>,
     use_tasks: Option<bool>,
     project_id: Option<String>,
+    /// Run as one of your agents (`--agent`).
+    agent: Option<String>,
+    /// "orchestrator" for a project's main chat.
+    kind: Option<String>,
 }
 
 fn brain_tools(db: &Db) -> Vec<String> {
@@ -61,19 +68,27 @@ fn start_session(state: State<AppState>, args: StartArgs) -> Res<String> {
             sys.push(block);
         }
     }
+    // Default to the 1M-context Opus unless you picked something (Yuvraj's ask).
+    let model = args.model.filter(|m| !m.is_empty()).or_else(|| {
+        Some(db::get_setting(&state.db.lock().unwrap(), "default_model").filter(|m| !m.trim().is_empty()).unwrap_or_else(|| "opus[1m]".into()))
+    });
     let req = RunRequest {
         cwd: args.cwd,
-        model: args.model,
+        model,
         permission_mode: args.permission_mode,
         resume: None,
         append_system_prompt: (!sys.is_empty()).then(|| sys.join("\n\n")),
         allowed_tools: if taste { brain_tools(&state.db) } else { vec![] },
         effort: args.effort,
         tasks: args.use_tasks.unwrap_or(true),
-        plugin_dirs: vec![],
-        mcp_config: None,
+        agent: args.agent.filter(|a| !a.is_empty()),
+        ..Default::default()
     };
-    let id = state.runner.start(&args.engine, &args.prompt, None, req).map_err(e)?;
+    let kind = match args.kind.as_deref() { Some("orchestrator") => "orchestrator", _ => "run" };
+    let id = state
+        .runner
+        .start_with(&args.engine, &args.prompt, None, req, None, project.as_ref().map(|p| p.id.clone()), kind)
+        .map_err(e)?;
     if let Some(p) = project {
         let _ = state.db.lock().unwrap().execute("UPDATE sessions SET project_id = ?1 WHERE id = ?2", [&p.id, &id]);
     }
@@ -173,6 +188,76 @@ async fn save_url(src: String, name: Option<String>) -> Res<String> {
         .map_err(e)?
         .map_err(e)
 }
+// ----- questions and approvals from runs (VZN's permission prompt tool)
+#[tauri::command]
+fn list_asks() -> Vec<Value> {
+    mcp::pending()
+}
+#[tauri::command]
+fn answer_ask(id: String, reply: Value) -> Res<()> {
+    mcp::answer(&id, reply).map_err(e)
+}
+
+// ----- agents (Claude Code subagent files)
+#[tauri::command]
+fn list_agents(cwd: Option<String>) -> Vec<agents::Agent> {
+    agents::list(cwd.as_deref())
+}
+#[tauri::command]
+fn save_agent(agent: agents::Agent, cwd: Option<String>, previous: Option<String>) -> Res<agents::Agent> {
+    agents::save(agent, cwd.as_deref(), previous.as_deref()).map_err(e)
+}
+#[tauri::command]
+fn delete_agent(path: String) -> Res<()> {
+    agents::delete(&path).map_err(e)
+}
+/// Draft an agent from a sentence with one short Claude call (uses your plan).
+#[tauri::command]
+async fn draft_agent(state: State<'_, AppState>, description: String) -> Res<Value> {
+    let bin = paths::resolve_binary(&state.db, "claude").ok_or("claude CLI not found")?;
+    let prompt = agents::draft_prompt(&description);
+    tauri::async_runtime::spawn_blocking(move || -> Res<Value> {
+        let out = std::process::Command::new(&bin)
+            .args(["-p", "--output-format", "json", "--model", "sonnet", "--tools", ""])
+            .arg(&prompt)
+            .current_dir(std::env::temp_dir())
+            .output()
+            .map_err(e)?;
+        let v: Value = serde_json::from_slice(&out.stdout).map_err(|x| format!("claude: {x}: {}", String::from_utf8_lossy(&out.stderr)))?;
+        let text = v["result"].as_str().unwrap_or("");
+        let start = text.find('{').ok_or("no JSON in the reply")?;
+        let end = text.rfind('}').ok_or("no JSON in the reply")?;
+        serde_json::from_str(&text[start..=end]).map_err(e)
+    })
+    .await
+    .map_err(e)?
+}
+
+// ----- slash commands, skills and plugin commands for the composer
+#[tauri::command]
+fn list_commands(state: State<AppState>, cwd: Option<String>) -> Res<Vec<Value>> {
+    extra::slash_commands(&state.db, cwd.as_deref()).map_err(e)
+}
+
+#[tauri::command]
+fn city_stats(state: State<AppState>) -> Res<Vec<Value>> {
+    extra::city_stats(&state.db).map_err(e)
+}
+
+// ----- Claude Code history
+#[tauri::command]
+async fn import_claude(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Value> {
+    let runner = state.runner.clone();
+    let a2 = app.clone();
+    let rep = tauri::async_runtime::spawn_blocking(move || {
+        import::run(&runner, |i, n| { let _ = a2.emit("harness://import", json!({ "done": i, "total": n })); })
+    })
+    .await
+    .map_err(e)?
+    .map_err(e)?;
+    Ok(json!({ "imported": rep.imported, "updated": rep.updated, "skipped": rep.skipped }))
+}
+
 #[tauri::command]
 async fn frame_ok(url: String) -> Res<bool> {
     tauri::async_runtime::spawn_blocking(move || extra::frame_ok(&url)).await.map_err(e)
@@ -387,8 +472,7 @@ fn brain_action(state: State<AppState>, action: String, text: String, session_id
         allowed_tools: tools,
         effort: None,
         tasks: false,
-        plugin_dirs: vec![],
-        mcp_config: None,
+        ..Default::default()
     };
     state.runner.start("claude", &prompt, Some(title), req).map_err(e)
 }
@@ -414,8 +498,9 @@ pub fn run() {
             // E2E smoke test hook (debug builds only): HARNESS_E2E_PROMPT + HARNESS_E2E_CWD
             #[cfg(debug_assertions)]
             if let (Ok(p), Ok(cwd)) = (std::env::var("HARNESS_E2E_PROMPT"), std::env::var("HARNESS_E2E_CWD")) {
-                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true, plugin_dirs: vec![], mcp_config: None };
-                let _ = runner.start("claude", &p, None, req);
+                let req = RunRequest { cwd, model: None, permission_mode: Some("acceptEdits".into()), resume: None, append_system_prompt: None, allowed_tools: vec![], effort: None, tasks: true, ..Default::default() };
+                let kind = std::env::var("HARNESS_E2E_KIND").unwrap_or_else(|_| "run".into());
+                let _ = runner.start_with("claude", &p, None, req, None, None, &kind);
             }
             // Keep the Second Brain fresh: pull from GitHub on launch, then every 15 minutes.
             {
@@ -423,6 +508,18 @@ pub fn run() {
                 std::thread::spawn(move || loop {
                     let _ = brain::sync(&db, &dir);
                     std::thread::sleep(std::time::Duration::from_secs(900));
+                });
+            }
+            let _ = mcp::RUNNER.set(runner.clone());
+            {
+                let (r, a) = (runner.clone(), app.handle().clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    if let Ok(rep) = import::run(&r, |_, _| {}) {
+                        if rep.imported + rep.updated > 0 {
+                            let _ = a.emit("harness://imported", json!({ "imported": rep.imported, "updated": rep.updated }));
+                        }
+                    }
                 });
             }
             app.manage(AppState { db, runner, ptys: pty::Ptys::default() });
@@ -469,6 +566,15 @@ pub fn run() {
             save_url,
             brain_sync,
             frame_ok,
+            list_asks,
+            answer_ask,
+            list_agents,
+            save_agent,
+            delete_agent,
+            draft_agent,
+            list_commands,
+            import_claude,
+            city_stats,
             ui_get,
             ui_set
         ])

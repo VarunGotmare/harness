@@ -523,3 +523,136 @@ mod frame_tests {
         assert!(super::headers_allow_frame("HTTP/2 200\r\ncontent-security-policy: frame-ancestors *\r\n\r\n"));
     }
 }
+
+// ---------- slash commands ----------
+
+const BUILTIN: &[(&str, &str)] = &[
+    ("compact", "Summarise the conversation so far to free up context"),
+    ("context", "Show what's using the context window"),
+    ("init", "Write a CLAUDE.md for this repo"),
+    ("review", "Review the current changes"),
+    ("security-review", "Security review of the pending changes"),
+    ("code-review", "Review the diff for bugs"),
+    ("simplify", "Clean up the changed code"),
+    ("usage", "Plan usage"),
+    ("cost", "Cost of this session"),
+    ("mcp", "MCP servers and their status"),
+    ("goal", "Set a goal for this session"),
+    ("recap", "Recap of this session"),
+    ("insights", "Insights about how you work with Claude"),
+    ("debug", "Debug a problem step by step"),
+    ("verify", "Verify the change works"),
+    ("loop", "Run a prompt on a loop"),
+    ("batch", "Run a task across many files in parallel"),
+    ("advisor", "Ask a stronger model for advice"),
+    ("list-agents", "List the agents you can use"),
+    ("reload-plugins", "Reload plugins"),
+    ("reload-skills", "Reload skills"),
+];
+// Interactive terminal commands that make no sense in a headless run.
+const TERMINAL_ONLY: &[&str] = &["clear", "color", "config", "theme", "model", "fast", "focus", "rename", "exit", "login", "logout", "vim", "terminal-setup", "resume", "output-style", "effort", "autocompact", "import", "custom-theme", "fireworks", "statusline", "ide", "permissions", "agents", "hooks", "memory", "doctor", "team-onboarding", "skill-doctor"];
+
+fn frontmatter_desc(path: &Path) -> Option<String> {
+    let t = std::fs::read_to_string(path).ok()?;
+    let rest = t.strip_prefix("---")?;
+    let front = &rest[..rest.find("\n---")?];
+    let mut out = String::new();
+    let mut on = false;
+    for l in front.lines() {
+        if let Some(v) = l.strip_prefix("description:") {
+            out = v.trim().trim_matches('"').trim_matches('>').trim_matches('|').trim().to_string();
+            on = true;
+        } else if on && l.starts_with(' ') {
+            out = format!("{out} {}", l.trim());
+        } else {
+            on = false;
+        }
+    }
+    Some(out.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+fn scan_commands(dir: &Path, prefix: &str, kind: &str, out: &mut HashMap<String, (String, String)>) {
+    // skills/<name>/SKILL.md
+    if let Ok(rd) = std::fs::read_dir(dir.join("skills")) {
+        for e in rd.filter_map(Result::ok) {
+            let f = e.path().join("SKILL.md");
+            if let Some(d) = frontmatter_desc(&f) {
+                out.insert(format!("{prefix}{}", e.file_name().to_string_lossy()), (d, kind.into()));
+            }
+        }
+    }
+    // commands/<name>.md (one level of folders becomes name:sub)
+    if let Ok(rd) = std::fs::read_dir(dir.join("commands")) {
+        for e in rd.filter_map(Result::ok) {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) == Some("md") {
+                let n = p.file_stem().unwrap().to_string_lossy();
+                out.insert(format!("{prefix}{n}"), (frontmatter_desc(&p).unwrap_or_default(), kind.into()));
+            }
+        }
+    }
+}
+
+/// Everything you can type after "/" in a run: built-ins that work headless, your
+/// skills and commands, the project's, and every plugin's, with descriptions.
+pub fn slash_commands(db: &Db, cwd: Option<&str>) -> R<Vec<Value>> {
+    let load = last_loadout(db)?;
+    let names: Vec<String> = load["slash_commands"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let terminal: HashSet<String> = load["terminal_slash_commands"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mut desc: HashMap<String, (String, String)> = HashMap::new();
+    for (n, d) in BUILTIN {
+        desc.insert((*n).into(), ((*d).into(), "built-in".into()));
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    scan_commands(&Path::new(&home).join(".claude"), "", "yours", &mut desc);
+    if let Some(c) = cwd {
+        scan_commands(&Path::new(c).join(".claude"), "", "project", &mut desc);
+    }
+    for p in load["plugins"].as_array().into_iter().flatten() {
+        let (Some(name), Some(path)) = (p["name"].as_str(), p["path"].as_str()) else { continue };
+        if path == "builtin" {
+            continue;
+        }
+        scan_commands(Path::new(path), &format!("{name}:"), "plugin", &mut desc);
+    }
+    let mut all: Vec<String> = names;
+    for k in desc.keys() {
+        if !all.contains(k) && desc[k].1 != "built-in" {
+            all.push(k.clone());
+        }
+    }
+    let mut out: Vec<Value> = all
+        .into_iter()
+        .filter(|n| !terminal.contains(n) && !TERMINAL_ONLY.contains(&n.as_str()))
+        .map(|n| {
+            let (d, kind) = desc.get(&n).cloned().unwrap_or_else(|| (String::new(), if n.contains(':') { "plugin".into() } else { "skill".into() }));
+            json!({ "name": n, "description": d, "kind": kind })
+        })
+        .collect();
+    let rank = |k: &str| match k { "project" => 0, "yours" => 1, "built-in" => 2, "skill" => 3, _ => 4 };
+    out.sort_by(|a, b| rank(a["kind"].as_str().unwrap()).cmp(&rank(b["kind"].as_str().unwrap())).then(a["name"].as_str().cmp(&b["name"].as_str())));
+    Ok(out)
+}
+
+
+/// Per-folder progress for the City view: one building per project folder.
+pub fn city_stats(db: &Db) -> R<Vec<Value>> {
+    let c = db.lock().unwrap();
+    let mut st = c.prepare(
+        "SELECT s.cwd, s.project_id, COUNT(DISTINCT s.id), SUM(s.status = 'running'), MAX(s.updated_at), SUM(s.cost_usd),
+                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND f.tool IN ('Edit','MultiEdit','NotebookEdit')),
+                (SELECT COUNT(*) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd AND f.tool = 'Write'),
+                (SELECT COUNT(DISTINCT f.path) FROM file_touches f JOIN sessions s2 ON s2.id = f.session_id WHERE s2.cwd = s.cwd),
+                (SELECT COUNT(*) FROM events e JOIN sessions s3 ON s3.id = e.session_id WHERE s3.cwd = s.cwd AND e.kind = 'tool_use')
+         FROM sessions s GROUP BY s.cwd ORDER BY MAX(s.updated_at) DESC LIMIT 40",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok(json!({
+            "cwd": r.get::<_, String>(0)?, "project_id": r.get::<_, Option<String>>(1)?, "runs": r.get::<_, i64>(2)?,
+            "running": r.get::<_, Option<i64>>(3)?.unwrap_or(0), "last": r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+            "cost": r.get::<_, Option<f64>>(5)?.unwrap_or(0.0), "edits": r.get::<_, i64>(6)?, "writes": r.get::<_, i64>(7)?,
+            "files": r.get::<_, i64>(8)?, "tools": r.get::<_, i64>(9)?
+        }))
+    })?;
+    Ok(rows.filter_map(Result::ok).collect())
+}

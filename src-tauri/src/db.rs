@@ -117,6 +117,15 @@ pub fn open(path: &Path) -> anyhow::Result<Db> {
     if !has_project {
         conn.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT", [])?;
     }
+    // v0.6: orchestrated threads, run kinds, agents.
+    for (col, ty) in [("parent_id", "TEXT"), ("kind", "TEXT NOT NULL DEFAULT 'run'"), ("agent", "TEXT")] {
+        let has: bool = conn
+            .prepare(&format!("SELECT 1 FROM pragma_table_info('sessions') WHERE name = '{col}'"))?
+            .exists([])?;
+        if !has {
+            conn.execute(&format!("ALTER TABLE sessions ADD COLUMN {col} {ty}"), [])?;
+        }
+    }
     Ok(Arc::new(Mutex::new(conn)))
 }
 
@@ -140,9 +149,15 @@ pub struct SessionRow {
     pub turns: i64,
     pub duration_ms: i64,
     pub project_id: Option<String>,
+    /// The orchestrator that started this run, if any.
+    pub parent_id: Option<String>,
+    /// "run", "orchestrator" or "imported".
+    pub kind: String,
+    /// Claude Code agent the run uses, if any.
+    pub agent: Option<String>,
 }
 
-const SESSION_COLS: &str = "id, engine, engine_session_id, title, cwd, model, permission_mode, status, created_at, updated_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turns, duration_ms, project_id";
+const SESSION_COLS: &str = "id, engine, engine_session_id, title, cwd, model, permission_mode, status, created_at, updated_at, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, turns, duration_ms, project_id, parent_id, kind, agent";
 
 fn row_to_session(r: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
     Ok(SessionRow {
@@ -164,16 +179,19 @@ fn row_to_session(r: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
         turns: r.get(15)?,
         duration_ms: r.get(16)?,
         project_id: r.get(17)?,
+        parent_id: r.get(18)?,
+        kind: r.get::<_, Option<String>>(19)?.unwrap_or_else(|| "run".into()),
+        agent: r.get(20)?,
     })
 }
 
 pub fn insert_session(c: &Connection, s: &SessionRow) -> rusqlite::Result<()> {
     c.execute(
-        &format!("INSERT INTO sessions ({SESSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+        &format!("INSERT INTO sessions ({SESSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"),
         params![
             s.id, s.engine, s.engine_session_id, s.title, s.cwd, s.model, s.permission_mode, s.status,
             s.created_at, s.updated_at, s.cost_usd, s.input_tokens, s.output_tokens,
-            s.cache_read_tokens, s.cache_write_tokens, s.turns, s.duration_ms, s.project_id
+            s.cache_read_tokens, s.cache_write_tokens, s.turns, s.duration_ms, s.project_id, s.parent_id, s.kind, s.agent
         ],
     )?;
     Ok(())

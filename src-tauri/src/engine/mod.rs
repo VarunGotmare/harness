@@ -83,7 +83,7 @@ impl NormEvent {
 }
 
 /// What the UI asks for when it starts or continues a run.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RunRequest {
     pub cwd: String,
     pub model: Option<String>,
@@ -99,7 +99,11 @@ pub struct RunRequest {
     pub tasks: bool,
     /// Extra plugin folders (`--plugin-dir`) and an MCP config file (`--mcp-config`).
     pub plugin_dirs: Vec<String>,
-    pub mcp_config: Option<String>,
+    pub mcp_configs: Vec<String>,
+    /// Run the whole session as this Claude Code agent (`--agent`).
+    pub agent: Option<String>,
+    /// MCP tool that answers permission prompts (`--permission-prompt-tool`).
+    pub permission_tool: Option<String>,
 }
 
 /// Things the harness provides to every run.

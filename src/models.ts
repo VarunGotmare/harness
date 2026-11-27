@@ -5,7 +5,9 @@ export const MODELS: Record<string, ModelOpt[]> = {
   claude: [
     { id: "", label: "Default", note: "whatever Claude Code is set to" },
     { id: "fable", label: "Fable", note: "latest Fable · most capable" },
+    { id: "opus[1m]", label: "Opus 1M", note: "latest Opus · 1M context" },
     { id: "opus", label: "Opus", note: "latest Opus · deep work" },
+    { id: "sonnet[1m]", label: "Sonnet 1M", note: "latest Sonnet · 1M context" },
     { id: "sonnet", label: "Sonnet", note: "latest Sonnet · fast + strong" },
     { id: "haiku", label: "Haiku", note: "latest Haiku · quick and cheap" },
     { id: "claude-fable-5-2", label: "Fable 5.2", note: "pinned" },

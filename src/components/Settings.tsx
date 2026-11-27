@@ -10,7 +10,7 @@ const FIELDS: { key: keyof Settings; label: string; hint: string; dir?: boolean 
   { key: "brain_mcp_server", label: "Brain MCP server name", hint: "As Claude Code names it. Default claude_ai_Second_Brain" },
   { key: "claude_path", label: "claude binary", hint: "Leave empty to auto-detect" },
   { key: "codex_path", label: "codex binary", hint: "Leave empty to auto-detect" },
-  { key: "default_model", label: "Default model", hint: "e.g. opus, sonnet. Empty = CLI default" },
+  { key: "default_model", label: "Default model", hint: "Empty = opus[1m] (1M context). e.g. sonnet, opus[1m]" },
   { key: "default_permission_mode", label: "Default permission mode", hint: "auto, acceptEdits, plan, dontAsk, bypassPermissions" },
 ];
 

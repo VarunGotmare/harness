@@ -53,8 +53,14 @@ impl Engine for Claude {
         for d in &req.plugin_dirs {
             c.arg("--plugin-dir").arg(d);
         }
-        if let Some(m) = req.mcp_config.as_deref() {
+        for m in &req.mcp_configs {
             c.arg("--mcp-config").arg(m);
+        }
+        if let Some(a) = req.agent.as_deref().filter(|s| !s.is_empty()) {
+            c.arg("--agent").arg(a);
+        }
+        if let Some(t) = req.permission_tool.as_deref() {
+            c.arg("--permission-prompt-tool").arg(t);
         }
         if !req.allowed_tools.is_empty() {
             c.arg("--allowedTools").arg(req.allowed_tools.join(","));
@@ -100,6 +106,8 @@ impl Engine for Claude {
                         "skills": v.get("skills"),
                         "agents": v.get("agents"),
                         "version": v.get("claude_code_version"),
+                        "slash_commands": v.get("slash_commands"),
+                        "terminal_slash_commands": v.get("terminal_slash_commands"),
                     }),
                 });
             }

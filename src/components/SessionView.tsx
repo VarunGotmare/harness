@@ -181,7 +181,7 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
 
   const [pillCls, pillLabel] = STATUS[session.status] ?? ["", session.status];
   const ctxUsed = lastUsage ? lastUsage.input + lastUsage.cache_read + lastUsage.cache_write : 0;
-  const CTX = 200_000;
+  const CTX = /\[1m\]/i.test(model ?? session.model ?? "") || ctxUsed > 200_000 ? 1_000_000 : 200_000;
   const ctxCells = useMemo(() => {
     const cell = CTX / 200;
     const cached = Math.round((lastUsage?.cache_read ?? 0) / cell);
@@ -461,7 +461,7 @@ export function SessionView({ session, projects, onDeleted }: { session: Session
                       )}
 
                       <section>
-                        <h4>Context window <span>{fmt.tok(ctxUsed)} of 200k</span></h4>
+                        <h4>Context window <span>{fmt.tok(ctxUsed)} of {CTX === 1_000_000 ? "1M" : "200k"}</span></h4>
                         <div className="ctx-grid">{ctxCells.map((c, i) => <i key={i} style={c ? { background: c } : undefined} />)}</div>
                         {breakdown.length > 0 && (
                           <>

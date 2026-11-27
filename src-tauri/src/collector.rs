@@ -20,29 +20,40 @@ pub fn start(app: AppHandle, db: Db, preferred: u16) -> u16 {
     };
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
-            let url = req.url().to_string();
-            let mut body = String::new();
-            let _ = req.as_reader().read_to_string(&mut body);
-            let path = url.split('?').next().unwrap_or("");
-            let query = url.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let result = match path {
-                "/hook" => handle_hook(&app, &db, query, &body),
-                "/v1/metrics" => handle_metrics(&app, &db, &body),
-                "/v1/logs" => handle_logs(&app, &db, &body),
-                "/health" => Ok(()),
-                _ => Err(anyhow::anyhow!("not found")),
-            };
-            let (code, msg) = match result {
-                Ok(()) => (200, "{}".to_string()),
-                Err(e) => (400, json!({ "error": e.to_string() }).to_string()),
-            };
-            let _ = req.respond(
-                tiny_http::Response::from_string(msg)
-                    .with_status_code(code)
-                    .with_header(
-                        "Content-Type: application/json".parse::<tiny_http::Header>().unwrap(),
-                    ),
-            );
+            let (app, db) = (app.clone(), db.clone());
+            // One thread per request: an approval can wait minutes for you.
+            std::thread::spawn(move || {
+                let url = req.url().to_string();
+                let mut body = String::new();
+                let _ = req.as_reader().read_to_string(&mut body);
+                let path = url.split('?').next().unwrap_or("").to_string();
+                let query = url.split_once('?').map(|(_, q)| q).unwrap_or("").to_string();
+                let json_h = "Content-Type: application/json".parse::<tiny_http::Header>().unwrap();
+                if path == "/mcp" {
+                    let sid = query_param(&query, "s").unwrap_or("").to_string();
+                    if req.method() != &tiny_http::Method::Post {
+                        let _ = req.respond(tiny_http::Response::empty(405));
+                        return;
+                    }
+                    match crate::mcp::handle(&app, &db, &sid, &body) {
+                        Some(v) => { let _ = req.respond(tiny_http::Response::from_string(v.to_string()).with_header(json_h)); }
+                        None => { let _ = req.respond(tiny_http::Response::empty(202)); }
+                    }
+                    return;
+                }
+                let result = match path.as_str() {
+                    "/hook" => handle_hook(&app, &db, &query, &body),
+                    "/v1/metrics" => handle_metrics(&app, &db, &body),
+                    "/v1/logs" => handle_logs(&app, &db, &body),
+                    "/health" => Ok(()),
+                    _ => Err(anyhow::anyhow!("not found")),
+                };
+                let (code, msg) = match result {
+                    Ok(()) => (200, "{}".to_string()),
+                    Err(e) => (400, json!({ "error": e.to_string() }).to_string()),
+                };
+                let _ = req.respond(tiny_http::Response::from_string(msg).with_status_code(code).with_header(json_h));
+            });
         }
     });
     port

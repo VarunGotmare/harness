@@ -18,6 +18,8 @@ pub struct Runner {
     pub hooks_path: PathBuf,
     children: Mutex<HashMap<String, Arc<Mutex<Child>>>>,
     stopped: Mutex<HashSet<String>>,
+    /// Notes waiting for a busy orchestrator ("thread X finished").
+    inbox: Mutex<HashMap<String, Vec<String>>>,
 }
 
 const FILE_TOOLS: &[&str] = &["Read", "Edit", "MultiEdit", "Write", "NotebookEdit", "NotebookRead"];
@@ -31,6 +33,7 @@ impl Runner {
             hooks_path,
             children: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashSet::new()),
+            inbox: Mutex::new(HashMap::new()),
         }
     }
 
@@ -40,6 +43,20 @@ impl Runner {
         prompt: &str,
         title: Option<String>,
         req: RunRequest,
+    ) -> anyhow::Result<String> {
+        self.start_with(engine_id, prompt, title, req, None, None, "run")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with(
+        self: &Arc<Self>,
+        engine_id: &str,
+        prompt: &str,
+        title: Option<String>,
+        req: RunRequest,
+        parent: Option<String>,
+        project: Option<String>,
+        kind: &str,
     ) -> anyhow::Result<String> {
         let eng = engine::get(engine_id).ok_or_else(|| anyhow::anyhow!("unknown engine {engine_id}"))?;
         if !Path::new(&req.cwd).is_dir() {
@@ -65,12 +82,28 @@ impl Runner {
             cache_write_tokens: 0,
             turns: 0,
             duration_ms: 0,
-            project_id: None,
+            project_id: project,
+            parent_id: parent,
+            kind: kind.into(),
+            agent: req.agent.clone(),
         };
         db::insert_session(&self.db.lock().unwrap(), &row)?;
         self.emit_session(&id);
         self.spawn_run(&id, eng, prompt, req)?;
         Ok(id)
+    }
+
+    /// Start a run with a parent (an orchestrator's thread) and a project.
+    pub fn start_child(
+        self: &Arc<Self>,
+        engine_id: &str,
+        prompt: &str,
+        title: Option<String>,
+        req: RunRequest,
+        parent: &str,
+        project: Option<String>,
+    ) -> anyhow::Result<String> {
+        self.start_with(engine_id, prompt, title, req, Some(parent.to_string()), project, "run")
     }
 
     pub fn follow_up(self: &Arc<Self>, session_id: &str, prompt: &str, allowed_tools: Vec<String>, model: Option<String>, effort: Option<String>) -> anyhow::Result<()> {
@@ -83,6 +116,7 @@ impl Runner {
         if !eng.supports_resume() {
             anyhow::bail!("{} sessions can't be continued yet; start a new one", row.engine);
         }
+        let agent = row.agent.clone();
         let resume = row
             .engine_session_id
             .clone()
@@ -103,8 +137,8 @@ impl Runner {
             allowed_tools,
             effort: effort.filter(|e| !e.is_empty()),
             tasks,
-            plugin_dirs: vec![],
-            mcp_config: None,
+            agent,
+            ..Default::default()
         };
         self.spawn_run(session_id, eng, prompt, req)
     }
@@ -149,7 +183,7 @@ impl Runner {
             hooks_settings_path: self.hooks_path.clone(),
         };
         let mut req = req;
-        self.apply_integrations(&mut req);
+        self.apply_integrations(&mut req, session_id);
         let mut cmd = eng.command(&binary, &req, &ctx);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
@@ -259,12 +293,82 @@ impl Runner {
                 "error"
             };
             me.set_status(&sid, status);
+            crate::mcp::cancel_for(&me.app, &sid);
+            me.after_run(&sid, status);
         });
         Ok(())
     }
 
+    /// Tell an orchestrator its thread finished; deliver queued notes when it's free.
+    fn after_run(self: &Arc<Self>, sid: &str, status: &str) {
+        let row = db::get_session(&self.db.lock().unwrap(), sid).ok().flatten();
+        let Some(row) = row else { return };
+        if let Some(parent) = row.parent_id.clone() {
+            let summary = {
+                let c = self.db.lock().unwrap();
+                c.query_row(
+                    "SELECT json_extract(payload, '$.text') FROM events WHERE session_id = ?1 AND kind IN ('summary','text') ORDER BY id DESC LIMIT 1",
+                    [sid],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+            };
+            let short: String = summary.chars().take(500).collect();
+            let word = match status { "done" => "finished", "stopped" => "was stopped", _ => "failed" };
+            self.inbox.lock().unwrap().entry(parent.clone()).or_default().push(format!(
+                "Thread \"{}\" ({}) {word}. {}",
+                row.title, row.id, if short.is_empty() { String::new() } else { format!("Its last words: {short}") }
+            ));
+            self.deliver(&parent);
+        }
+        if row.kind == "orchestrator" {
+            self.deliver(sid);
+        }
+    }
+
+    fn deliver(self: &Arc<Self>, orchestrator: &str) {
+        if self.children.lock().unwrap().contains_key(orchestrator) {
+            return; // busy: it gets them when this turn ends
+        }
+        let notes = self.inbox.lock().unwrap().remove(orchestrator).unwrap_or_default();
+        if notes.is_empty() {
+            return;
+        }
+        let msg = format!("[VZN] {}\nRead the thread(s) if you need details, then carry on.", notes.join("\n"));
+        if self.follow_up(orchestrator, &msg, vec![], None, None).is_err() {
+            self.inbox.lock().unwrap().insert(orchestrator.to_string(), notes);
+        }
+    }
+
     /// Plugin folders and extra MCP servers from Integrations apply to every Claude run.
-    fn apply_integrations(&self, req: &mut RunRequest) {
+    fn apply_integrations(&self, req: &mut RunRequest, session_id: &str) {
+        // VZN's own MCP server: questions, approvals and (for orchestrators) threads.
+        if let Some(dir) = self.hooks_path.parent() {
+            if let Some(f) = crate::mcp::config_for(dir, self.port, session_id) {
+                req.mcp_configs.push(f);
+                req.allowed_tools.push("mcp__vzn".into());
+                if req.permission_mode.as_deref() != Some("bypassPermissions") {
+                    req.permission_tool = Some("mcp__vzn__approve".into());
+                }
+            }
+        }
+        let kind = db::get_session(&self.db.lock().unwrap(), session_id).ok().flatten().map(|s| s.kind);
+        if kind.as_deref() == Some("orchestrator") {
+            let p = crate::mcp::ORCHESTRATOR_PROMPT.to_string();
+            req.append_system_prompt = Some(match req.append_system_prompt.take() { Some(s) => format!("{p}\n\n{s}"), None => p });
+        }
+        // A run as one of your agents may rewrite that agent's file when you ask it to.
+        if let Some(a) = req.agent.clone().filter(|a| !a.is_empty()) {
+            if let Some(p) = crate::agents::file_of(&a, &req.cwd) {
+                // `//` marks an absolute path in permission rules.
+                req.allowed_tools.push(format!("Edit(/{})", p));
+                req.allowed_tools.push(format!("Write(/{})", p));
+                let note = format!("Your agent definition is the file {p}. If the user asks you to change how you work (your instructions, description, model or tools), edit that file directly, keep its frontmatter valid, and tell them it applies from the next message.");
+                req.append_system_prompt = Some(match req.append_system_prompt.take() { Some(s) => format!("{s}\n\n{note}"), None => note });
+            }
+        }
         let (dirs, mcp) = {
             let c = self.db.lock().unwrap();
             (db::get_setting(&c, "plugin_dirs"), db::get_setting(&c, "mcp_extra"))
@@ -283,7 +387,7 @@ impl Runner {
                 if let Some(dir) = self.hooks_path.parent() {
                     let f = dir.join("mcp.extra.json");
                     if std::fs::write(&f, &m).is_ok() {
-                        req.mcp_config = Some(f.to_string_lossy().into_owned());
+                        req.mcp_configs.push(f.to_string_lossy().into_owned());
                     }
                 }
             }
@@ -309,6 +413,19 @@ impl Runner {
                 }
             }
         }
+    }
+
+    /// Store an event with its own timestamp, without telling the UI (imports).
+    pub fn import_event(&self, session_id: &str, ts: i64, ev: &NormEvent) {
+        let mut payload = serde_json::to_value(ev).unwrap_or(Value::Null);
+        if matches!(ev, NormEvent::ToolResult { media, .. } if !media.is_empty()) {
+            self.store_media(&mut payload);
+        }
+        let c = self.db.lock().unwrap();
+        let _ = c.execute(
+            "INSERT INTO events (session_id, ts, kind, payload) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![session_id, ts, ev.kind(), payload.to_string()],
+        );
     }
 
     fn record(&self, session_id: &str, ev: &NormEvent) {
@@ -399,7 +516,7 @@ impl Runner {
     }
 }
 
-fn make_title(prompt: &str) -> String {
+pub fn make_title(prompt: &str) -> String {
     let first = prompt.lines().find(|l| !l.trim().is_empty()).unwrap_or("Untitled").trim();
     let mut t: String = first.chars().take(64).collect();
     if first.chars().count() > 64 {
