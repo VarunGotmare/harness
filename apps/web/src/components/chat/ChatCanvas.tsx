@@ -110,9 +110,11 @@ export function ChatCanvas({
       }
       const canvasBounds = element.getBoundingClientRect();
       const findBarBounds = findBar?.getBoundingClientRect();
+      const draftHero = element.querySelector<HTMLElement>("[data-draft-hero-headline]");
       const styles = getComputedStyle(probe);
       store.getState().setMeasurements(
         {
+          draftHeroTop: draftHero ? draftHero.getBoundingClientRect().top - canvasBounds.top : null,
           findBar:
             detailsCardTopInset > 0
               ? {

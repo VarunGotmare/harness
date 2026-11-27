@@ -2,7 +2,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { createStore } from "zustand";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";
-import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
+import {
+  DETAILS_CARD_CLEARANCE,
+  resolveChatCanvasLayout,
+  type ChatCanvasPreview,
+} from "./chatCanvasLayout";
 import { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
 
 interface CanvasEdges {
@@ -23,6 +27,8 @@ export interface ChatCanvasMeasurements {
   readonly timelineGutter: number;
   /** The find bar's box in canvas coordinates while it is shown. */
   readonly findBar: CanvasEdges | null;
+  /** The top of the empty-draft headline in canvas coordinates while it is shown. */
+  readonly draftHeroTop?: number | null;
 }
 
 interface ChatCanvasStoreState {
@@ -67,6 +73,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.minChatWidth === b.minChatWidth &&
   a.composerHeight === b.composerHeight &&
   a.timelineGutter === b.timelineGutter &&
+  (a.draftHeroTop ?? null) === (b.draftHeroTop ?? null) &&
   sameEdges(a.findBar, b.findBar);
 
 /**
@@ -155,6 +162,15 @@ export function resolveChatCanvasModel({
             Math.min(detailsCardMeasured.fullContentHeight, preferredDetailsCard.height),
         }
       : null;
+  // The empty-draft headline and composer sit mid-canvas; a card that ends above them must not
+  // push them off center.
+  const draftHeroTop = measurements.draftHeroTop ?? null;
+  const laneDetailsCard =
+    detailsCard &&
+    draftHeroTop !== null &&
+    detailsCard.bottom + DETAILS_CARD_CLEARANCE <= draftHeroTop
+      ? null
+      : detailsCard;
   const layout = resolveChatCanvasLayout({
     container,
     preview,
@@ -163,7 +179,7 @@ export function resolveChatCanvasModel({
     maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
     minChatWidth: measurements.minChatWidth,
     composerHeight: measurements.composerHeight,
-    detailsCard,
+    detailsCard: laneDetailsCard,
     findBar,
   });
   const detailsCardPlacement = resolveThreadDetailsCardLayout({

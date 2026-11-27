@@ -60,6 +60,22 @@ describe("chat canvas model", () => {
     expect(model.detailsCardMode).toBe("popover");
   });
 
+  // regression: the empty-draft composer sat left of center beside a details card that ended above it
+  it("centers the empty-draft composer when the details card ends above its headline", () => {
+    const resolve = (draftHeroTop: number | null) =>
+      resolveChatCanvasModel({
+        measurements: { ...measurements(1100), draftHeroTop },
+        detailsCardMeasurement: { threadRef, width: 280, fullContentHeight: 220 },
+        threadRef,
+        preview: null,
+        detailsCardInlineOpen: true,
+      }).layout.chat;
+    const centered = (1100 - 768) / 2;
+    expect(resolve(null).left).toBeLessThan(centered);
+    expect(resolve(340).left).toBe(centered);
+    expect(resolve(240).left).toBeLessThan(centered);
+  });
+
   it("ignores a details card measured for another thread", () => {
     const model = resolveChatCanvasModel({
       measurements: measurements(1100, 300),
