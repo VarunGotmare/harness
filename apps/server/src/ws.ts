@@ -304,6 +304,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as ClaudeAgentFiles from "./claudeAgents/ClaudeAgentFiles.ts";
+import * as VznModFiles from "./vznMods/VznModFiles.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -3234,6 +3235,10 @@ export const layerWsRpc = (
           ClaudeAgentFiles.readProjectNotes(input.projectId),
         [WS_METHODS.claudeAgentsProjectNotesSet]: (input) =>
           ClaudeAgentFiles.writeProjectNotes(input),
+        [WS_METHODS.vznModsList]: () => VznModFiles.listVznMods(),
+        [WS_METHODS.vznModsRead]: (input) => VznModFiles.readVznMod(input),
+        [WS_METHODS.vznModsUpdate]: (input) => VznModFiles.updateVznMod(input),
+        [WS_METHODS.vznModsRemove]: (input) => VznModFiles.removeVznMod(input),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

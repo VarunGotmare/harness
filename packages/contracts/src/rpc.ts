@@ -502,6 +502,17 @@ import {
   ClaudeAgentsSaveInput,
   ClaudeAgentsSaveResult,
 } from "./claudeAgents.ts";
+import {
+  VznModsError,
+  VznModsListInput,
+  VznModsListResult,
+  VznModsReadInput,
+  VznModsReadResult,
+  VznModsRemoveInput,
+  VznModsRemoveResult,
+  VznModsUpdateInput,
+  VznModsUpdateResult,
+} from "./vznMods.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -533,6 +544,10 @@ export const WS_METHODS = {
   claudeAgentsRemove: "claudeAgents.remove",
   claudeAgentsProjectNotesGet: "claudeAgents.projectNotesGet",
   claudeAgentsProjectNotesSet: "claudeAgents.projectNotesSet",
+  vznModsList: "vznMods.list",
+  vznModsRead: "vznMods.read",
+  vznModsUpdate: "vznMods.update",
+  vznModsRemove: "vznMods.remove",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1833,6 +1848,30 @@ const WsClaudeAgentsProjectNotesSetRpc = Rpc.make(WS_METHODS.claudeAgentsProject
   error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
 });
 
+const WsVznModsListRpc = Rpc.make(WS_METHODS.vznModsList, {
+  payload: VznModsListInput,
+  success: VznModsListResult,
+  error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznModsReadRpc = Rpc.make(WS_METHODS.vznModsRead, {
+  payload: VznModsReadInput,
+  success: VznModsReadResult,
+  error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznModsUpdateRpc = Rpc.make(WS_METHODS.vznModsUpdate, {
+  payload: VznModsUpdateInput,
+  success: VznModsUpdateResult,
+  error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznModsRemoveRpc = Rpc.make(WS_METHODS.vznModsRemove, {
+  payload: VznModsRemoveInput,
+  success: VznModsRemoveResult,
+  error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2734,6 +2773,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsClaudeAgentsRemoveRpc,
   WsClaudeAgentsProjectNotesGetRpc,
   WsClaudeAgentsProjectNotesSetRpc,
+  WsVznModsListRpc,
+  WsVznModsReadRpc,
+  WsVznModsUpdateRpc,
+  WsVznModsRemoveRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import { ensureVznModsGuide, vznModsInstructions } from "../vznMods/VznModFiles.ts";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -335,9 +336,10 @@ export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.inst
             ...(yield* readProjectNotes(thread.projectId)),
             memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
           });
-    const parts = [claudeAgentInstructions(agents, thread), notes].filter(
+    const mods = vznModsInstructions(yield* ensureVznModsGuide());
+    const parts = [claudeAgentInstructions(agents, thread), notes, mods].filter(
       (part): part is string => part !== undefined && part !== null,
     );
-    return parts.length === 0 ? undefined : parts.join("\n\n");
+    return parts.join("\n\n");
   },
 );

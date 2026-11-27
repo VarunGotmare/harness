@@ -26,6 +26,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A Claude Code agent file is a system prompt and tool list every Claude session can load.
   [WS_METHODS.claudeAgentsSave]: AuthProvidersManageScope,
   [WS_METHODS.claudeAgentsRemove]: AuthProvidersManageScope,
+  // A mod is HTML VZN renders and a theme it applies, so changing one is a settings write.
+  [WS_METHODS.vznModsUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.vznModsRemove]: AuthSettingsWriteScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

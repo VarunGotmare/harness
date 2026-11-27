@@ -14,6 +14,7 @@ import {
 
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { taskState } from "./agents";
+import { ModsSidebarSection } from "./mods/ModsSidebarSection";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
 /** The agent workspace pages. Each agent's live state is in the agents rail on the right. */
@@ -73,6 +74,7 @@ export function VznSidebarNav({
               </SidebarMenuButton>
             </SidebarMenuItem>
           ))}
+          <ModsSidebarSection />
         </SidebarMenu>
       </SidebarGroup>
     </div>
