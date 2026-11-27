@@ -1,0 +1,544 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type { ClaudeAgentDefinition } from "@t3tools/contracts";
+import { T, useGT, Var } from "gt-react";
+import { useState, type ReactNode } from "react";
+
+import { isElectron } from "~/env";
+import { requestConfirmDialog } from "../../confirmDialog";
+import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SidebarInset } from "../ui/sidebar";
+import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
+import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { AgentFace } from "./AgentFace";
+import {
+  AGENT_COLORS,
+  AGENT_STATE_TONE,
+  FACE_IDS,
+  PERMISSION_MODES,
+  toVznAgent,
+  type AgentColor,
+  type AgentState,
+  type PermissionModeId,
+  type TaskState,
+  type VznAgent,
+} from "./agents";
+
+export function VznPage({
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  readonly title: string;
+  readonly subtitle?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <WorkspacePageHeader electron={isElectron} className="border-b">
+        <WorkspaceBreadcrumb ariaLabel={title} className="flex-1">
+          <WorkspaceBreadcrumbItem current>
+            <h1 className="truncate">{title}</h1>
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+        {actions}
+      </WorkspacePageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <WorkspacePageContainer width="wide">
+          {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
+          {children}
+        </WorkspacePageContainer>
+      </div>
+    </SidebarInset>
+  );
+}
+
+export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between">
+      <h2 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+        {children}
+      </h2>
+      {action}
+    </div>
+  );
+}
+
+export function useAgentStateLabel() {
+  const gt = useGT();
+  return (state: AgentState) =>
+    ({
+      working: gt("Working"),
+      "needs-you": gt("Needs you"),
+      blocked: gt("Blocked"),
+      idle: gt("Idle"),
+    })[state];
+}
+
+export function AgentStateLabel({ state }: { readonly state: AgentState }) {
+  const label = useAgentStateLabel();
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: AGENT_STATE_TONE[state] }}
+      />
+      {label(state)}
+    </span>
+  );
+}
+
+const TASK_TONE: Record<TaskState, string> = {
+  running: "text-amber-400",
+  queued: "text-muted-foreground",
+  "needs-you": "text-orange-400",
+  failed: "text-red-400",
+  completed: "text-muted-foreground",
+};
+
+export function TaskStateLabel({ state }: { readonly state: TaskState }) {
+  const gt = useGT();
+  const label = {
+    running: gt("Running"),
+    queued: gt("Queued"),
+    "needs-you": gt("Needs you"),
+    failed: gt("Failed"),
+    completed: gt("Completed"),
+  }[state];
+  return <span className={cn("shrink-0 text-xs", TASK_TONE[state])}>{label}</span>;
+}
+
+const projectKey = (project: Pick<EnvironmentProject, "environmentId" | "id">) =>
+  `${project.environmentId}:${project.id}`;
+
+export function ProjectSelect({
+  projects,
+  value,
+  onChange,
+}: {
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly value: EnvironmentProject | undefined;
+  readonly onChange: (project: EnvironmentProject) => void;
+}) {
+  const gt = useGT();
+  return (
+    <Select
+      value={value ? projectKey(value) : null}
+      onValueChange={(key) => {
+        const next = projects.find((project) => projectKey(project) === key);
+        if (next) onChange(next);
+      }}
+    >
+      <SelectTrigger
+        aria-label={gt("Project")}
+        size="compact"
+        variant="ghost"
+        className="w-auto min-w-0"
+      >
+        <SelectValue>{value?.title ?? gt("Pick a project")}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {projects.map((project) => (
+          <SelectItem key={projectKey(project)} value={projectKey(project)}>
+            {project.title}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+export function NewTaskDialog({
+  open,
+  onOpenChange,
+  agents,
+  busy,
+  initialAgent,
+  projects,
+  onStart,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly agents: ReadonlyArray<VznAgent>;
+  readonly busy?: ReadonlySet<string>;
+  readonly initialAgent?: VznAgent;
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly onStart: (
+    agent: VznAgent,
+    task: string,
+    project: EnvironmentProject,
+  ) => Promise<boolean>;
+}) {
+  const gt = useGT();
+  const [task, setTask] = useState("");
+  const [agentName, setAgentName] = useState<string | null>(null);
+  const [project, setProject] = useState<EnvironmentProject | undefined>(undefined);
+  const [starting, setStarting] = useState(false);
+  const agent = agents.find((a) => a.name === (agentName ?? initialAgent?.name)) ?? agents[0];
+  const target = project ?? projects[0];
+  const canStart = task.trim().length > 0 && agent !== undefined && target !== undefined;
+
+  const start = async () => {
+    if (!canStart || starting) return;
+    setStarting(true);
+    try {
+      if (await onStart(agent, task.trim(), target)) {
+        setTask("");
+        onOpenChange(false);
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setAgentName(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogPopup className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            <T>New task</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Describe the outcome. The agent plans the steps and asks before anything irreversible.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="grid gap-4">
+            <Textarea
+              aria-label={gt("Task")}
+              placeholder={gt("Audit the pricing page for accessibility issues")}
+              value={task}
+              onChange={(event) => setTask(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void start();
+              }}
+              autoFocus
+            />
+            <div className="grid gap-2">
+              <span className="font-medium text-muted-foreground text-xs">
+                <T>Assign to</T>
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {agents.map((candidate) => (
+                  <button
+                    key={candidate.name}
+                    type="button"
+                    onClick={() => setAgentName(candidate.name)}
+                    aria-pressed={candidate.name === agent?.name}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent",
+                      candidate.name === agent?.name && "border-primary bg-accent",
+                    )}
+                  >
+                    <AgentFace agent={candidate} size={22} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{candidate.label}</span>
+                      <span className="block truncate text-muted-foreground text-xs">
+                        {busy?.has(candidate.name) ? gt("Busy") : (candidate.role ?? "")}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </DialogPanel>
+        <DialogFooter className="items-center sm:justify-between">
+          <ProjectSelect projects={projects} value={target} onChange={setProject} />
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button disabled={!canStart || starting} onClick={() => void start()}>
+              <T>
+                Assign to <Var>{agent?.label ?? ""}</Var>
+              </T>
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+const MODEL_OPTIONS = ["inherit", "opus", "sonnet", "haiku"] as const;
+
+function emptyAgent(): ClaudeAgentDefinition {
+  return { name: "", description: "", prompt: "", color: "blue", face: "smile", model: "sonnet" };
+}
+
+const toSlug = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+/** Edits one Claude Code agent file: its name, face, colour, role, model, permissions and prompt. */
+export function AgentEditorDialog({
+  open,
+  onOpenChange,
+  agent,
+  directory,
+  onSave,
+  onRemove,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly agent: VznAgent | null;
+  readonly directory: string | null;
+  readonly onSave: (agent: ClaudeAgentDefinition, previousName?: string) => Promise<boolean>;
+  readonly onRemove: (name: string) => Promise<void>;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState<ClaudeAgentDefinition>(() => {
+    if (!agent) return emptyAgent();
+    const { filePath: _filePath, label: _label, hex: _hex, faceId, ...definition } = agent;
+    return { ...definition, face: faceId };
+  });
+  const [saving, setSaving] = useState(false);
+  const preview = toVznAgent({ ...draft, name: draft.name || "agent", filePath: "" });
+  const set = (patch: Partial<ClaudeAgentDefinition>) =>
+    setDraft((prev) => ({ ...prev, ...patch }));
+  const valid =
+    /^[a-z0-9][a-z0-9-]*$/.test(draft.name) &&
+    draft.description.trim().length > 0 &&
+    draft.prompt.trim().length > 0;
+  const permissionLabel: Record<PermissionModeId, string> = {
+    default: gt("Ask first"),
+    acceptEdits: gt("Safe actions"),
+    bypassPermissions: gt("Full"),
+  };
+
+  const save = async () => {
+    if (!valid || saving) return;
+    setSaving(true);
+    try {
+      if (await onSave(draft, agent?.name)) onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>
+            {agent ? gt("Edit {name}", { name: agent.label }) : gt("New agent")}
+          </DialogTitle>
+          <DialogDescription>
+            {directory ? (
+              <T>
+                Saved as a Claude Code subagent in <Var>{directory}</Var>. Claude Code and VZN both
+                use it.
+              </T>
+            ) : (
+              <T>Saved as a Claude Code subagent. Claude Code and VZN both use it.</T>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="grid gap-4">
+            <div className="flex items-start gap-4">
+              <div className="grid justify-items-center gap-1.5 rounded-xl border bg-card p-3">
+                <AgentFace agent={preview} size={64} />
+                <span className="font-medium text-sm">{preview.label}</span>
+              </div>
+              <div className="grid min-w-0 flex-1 gap-3">
+                <label className="grid gap-1 text-xs">
+                  <span className="text-muted-foreground">
+                    <T>Name</T>
+                  </span>
+                  <Input
+                    value={draft.name}
+                    placeholder="scout"
+                    onChange={(event) => set({ name: toSlug(event.target.value) })}
+                  />
+                </label>
+                <label className="grid gap-1 text-xs">
+                  <span className="text-muted-foreground">
+                    <T>Role</T>
+                  </span>
+                  <Input
+                    value={draft.role ?? ""}
+                    placeholder={gt("Researcher")}
+                    onChange={(event) => set({ role: event.target.value })}
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="grid gap-1.5 text-xs">
+              <span className="text-muted-foreground">
+                <T>Face</T>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {FACE_IDS.map((face) => (
+                  <button
+                    key={face}
+                    type="button"
+                    aria-label={face}
+                    aria-pressed={preview.faceId === face}
+                    onClick={() => set({ face })}
+                    className={cn(
+                      "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
+                      preview.faceId === face && "border-primary bg-accent",
+                    )}
+                  >
+                    <AgentFace agent={{ hex: preview.hex, faceId: face }} size={24} />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5 text-xs">
+              <span className="text-muted-foreground">
+                <T>Colour</T>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(AGENT_COLORS) as AgentColor[]).map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={color}
+                    aria-pressed={draft.color === color}
+                    onClick={() => set({ color })}
+                    className={cn(
+                      "size-7 cursor-pointer rounded-md border-2 border-transparent",
+                      draft.color === color && "border-foreground",
+                    )}
+                    style={{ backgroundColor: AGENT_COLORS[color] }}
+                  />
+                ))}
+              </div>
+            </div>
+            <label className="grid gap-1 text-xs">
+              <span className="text-muted-foreground">
+                <T>When to use it</T>
+              </span>
+              <Input
+                value={draft.description}
+                placeholder={gt("Researches the web and docs before work starts.")}
+                onChange={(event) => set({ description: event.target.value })}
+              />
+            </label>
+            <label className="grid gap-1 text-xs">
+              <span className="text-muted-foreground">
+                <T>Instructions</T>
+              </span>
+              <Textarea
+                size="sm"
+                value={draft.prompt}
+                placeholder={gt("You are Scout, a researcher…")}
+                onChange={(event) => set({ prompt: event.target.value })}
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs">
+              <div className="grid gap-1.5">
+                <span className="text-muted-foreground">
+                  <T>Model</T>
+                </span>
+                <ToggleGroup
+                  aria-label={gt("Model")}
+                  variant="segmented"
+                  value={[draft.model ?? "inherit"]}
+                  onValueChange={(next) => {
+                    if (next[0]) set({ model: next[0] === "inherit" ? undefined : next[0] });
+                  }}
+                >
+                  {MODEL_OPTIONS.map((model) => (
+                    <Toggle key={model} value={model}>
+                      {model === "inherit"
+                        ? gt("Default")
+                        : model[0]!.toUpperCase() + model.slice(1)}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </div>
+              <div className="grid gap-1.5">
+                <span className="text-muted-foreground">
+                  <T>Permissions</T>
+                </span>
+                <ToggleGroup
+                  aria-label={gt("Permissions")}
+                  variant="segmented"
+                  value={[draft.permissionMode ?? "bypassPermissions"]}
+                  onValueChange={(next) => {
+                    if (next[0]) set({ permissionMode: next[0] });
+                  }}
+                >
+                  {PERMISSION_MODES.map((mode) => (
+                    <Toggle key={mode} value={mode}>
+                      {permissionLabel[mode]}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </div>
+              <label className="flex items-center gap-2 self-end pb-1.5">
+                <Switch checked={draft.lead === true} onCheckedChange={(lead) => set({ lead })} />
+                <span>
+                  <T>Lead agent</T>
+                </span>
+              </label>
+            </div>
+          </div>
+        </DialogPanel>
+        <DialogFooter className="items-center sm:justify-between">
+          {agent ? (
+            <Button
+              variant="destructive-outline"
+              onClick={async () => {
+                const message = gt("Delete {name}? This removes {path}.", {
+                  name: agent.label,
+                  path: agent.filePath,
+                });
+                const confirmed =
+                  (await requestConfirmDialog(message, { variant: "destructive" })) ?? false;
+                if (!confirmed) return;
+                await onRemove(agent.name);
+                onOpenChange(false);
+              }}
+            >
+              <T>Delete</T>
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button disabled={!valid || saving} onClick={() => void save()}>
+              <T>Save</T>
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

@@ -488,6 +488,15 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  ClaudeAgentsError,
+  ClaudeAgentsListInput,
+  ClaudeAgentsListResult,
+  ClaudeAgentsRemoveInput,
+  ClaudeAgentsRemoveResult,
+  ClaudeAgentsSaveInput,
+  ClaudeAgentsSaveResult,
+} from "./claudeAgents.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -514,6 +523,9 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  claudeAgentsList: "claudeAgents.list",
+  claudeAgentsSave: "claudeAgents.save",
+  claudeAgentsRemove: "claudeAgents.remove",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1776,6 +1788,24 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsClaudeAgentsListRpc = Rpc.make(WS_METHODS.claudeAgentsList, {
+  payload: ClaudeAgentsListInput,
+  success: ClaudeAgentsListResult,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
+const WsClaudeAgentsSaveRpc = Rpc.make(WS_METHODS.claudeAgentsSave, {
+  payload: ClaudeAgentsSaveInput,
+  success: ClaudeAgentsSaveResult,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
+const WsClaudeAgentsRemoveRpc = Rpc.make(WS_METHODS.claudeAgentsRemove, {
+  payload: ClaudeAgentsRemoveInput,
+  success: ClaudeAgentsRemoveResult,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2671,6 +2701,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsClaudeAgentsListRpc,
+  WsClaudeAgentsSaveRpc,
+  WsClaudeAgentsRemoveRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

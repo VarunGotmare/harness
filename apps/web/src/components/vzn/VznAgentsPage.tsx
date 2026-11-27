@@ -1,0 +1,414 @@
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { T, useGT, Var } from "gt-react";
+import { ArrowUpIcon, MessageSquareIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { useState } from "react";
+
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { Button } from "../ui/button";
+import { AgentFace } from "./AgentFace";
+import {
+  agentForThread,
+  agentState,
+  leadAgent,
+  STARTER_CREW,
+  taskState,
+  taskTitle,
+  type VznAgent,
+} from "./agents";
+import { useAgentWorkspace } from "./useAgentWorkspace";
+import { ActivityList } from "./VznActivityPage";
+import {
+  AgentEditorDialog,
+  AgentStateLabel,
+  NewTaskDialog,
+  ProjectSelect,
+  SectionTitle,
+  TaskStateLabel,
+  VznPage,
+} from "./VznParts";
+
+const threadParams = (thread: EnvironmentThreadShell) =>
+  buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id));
+
+export function VznAgentsPage() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const workspace = useAgentWorkspace();
+  const { agents, byAgent, threads, projects, startTask, directory, loading } = workspace;
+  const [assigning, setAssigning] = useState<VznAgent | null | undefined>(undefined);
+  const [editing, setEditing] = useState<VznAgent | null | undefined>(undefined);
+  const [addingCrew, setAddingCrew] = useState(false);
+  const stateOf = (agent: VznAgent) => agentState(byAgent.get(agent.name) ?? []);
+  const busy = new Set(agents.filter((agent) => stateOf(agent) === "working").map((a) => a.name));
+  const needsYou = threads.filter(
+    (thread) => thread.archivedAt === null && taskState(thread) === "needs-you",
+  );
+
+  const addStarterCrew = async () => {
+    setAddingCrew(true);
+    try {
+      const taken = new Set(agents.map((agent) => agent.name));
+      for (const agent of STARTER_CREW) {
+        if (!taken.has(agent.name)) await workspace.saveAgent(agent);
+      }
+    } finally {
+      setAddingCrew(false);
+    }
+  };
+
+  return (
+    <VznPage
+      title={gt("Agents")}
+      subtitle={
+        agents.length > 0 ? (
+          <T>
+            <Var>{agents.length}</Var> Claude Code agents · <Var>{busy.size}</Var> working
+          </T>
+        ) : undefined
+      }
+      actions={
+        <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
+          <PlusIcon />
+          <T>New agent</T>
+        </Button>
+      }
+    >
+      {!loading && agents.length === 0 ? (
+        <div className="grid justify-items-center gap-3 rounded-xl border border-dashed p-10 text-center">
+          <div className="flex gap-1.5">
+            {STARTER_CREW.map((agent) => (
+              <AgentFace
+                key={agent.name}
+                agent={{ hex: "#5a5a60", faceId: (agent.face ?? "smile") as VznAgent["faceId"] }}
+                size={28}
+              />
+            ))}
+          </div>
+          <p className="max-w-md text-muted-foreground text-sm">
+            <T>
+              Agents are Claude Code subagents in your Claude folder. Add VZN's starter crew, a lead
+              and six specialists, or make your own.
+            </T>
+          </p>
+          <Button disabled={addingCrew} onClick={() => void addStarterCrew()}>
+            <T>Add the starter crew</T>
+          </Button>
+        </div>
+      ) : null}
+
+      {agents.length > 0 ? (
+        <LeadComposer
+          agents={agents}
+          stateOf={stateOf}
+          projects={projects}
+          onEdit={setEditing}
+          onStart={startTask}
+        />
+      ) : null}
+
+      {needsYou.length > 0 ? (
+        <section className="grid gap-2">
+          <SectionTitle>
+            <T>Needs you</T>
+          </SectionTitle>
+          <TaskRows threads={needsYou} agents={agents} />
+        </section>
+      ) : null}
+
+      {agents.length > 0 ? (
+        <section className="grid gap-2">
+          <SectionTitle>
+            <T>Crew</T>
+          </SectionTitle>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {agents.map((agent) => {
+              const own = byAgent.get(agent.name) ?? [];
+              const latest = own[0];
+              return (
+                <article key={agent.name} className="grid gap-3 rounded-xl border bg-card p-4">
+                  <header className="flex items-center gap-3">
+                    <AgentFace agent={agent} state={stateOf(agent)} size={40} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="truncate font-medium">{agent.label}</h3>
+                        <AgentStateLabel state={stateOf(agent)} />
+                      </div>
+                      <p className="truncate text-muted-foreground text-xs">
+                        {[agent.lead ? gt("Lead") : agent.role, agent.model ?? gt("Default model")]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={gt("Edit {name}", { name: agent.label })}
+                      onClick={() => setEditing(agent)}
+                    >
+                      <PencilIcon />
+                    </Button>
+                  </header>
+                  <p className="line-clamp-2 min-h-8 text-muted-foreground text-xs">
+                    {latest ? taskTitle(latest) : agent.description}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="flex-1"
+                      disabled={!latest}
+                      onClick={() => {
+                        if (latest) {
+                          void navigate({
+                            to: "/$environmentId/$threadId",
+                            params: threadParams(latest),
+                          });
+                        }
+                      }}
+                    >
+                      <MessageSquareIcon />
+                      <T>Message</T>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => setAssigning(agent)}
+                    >
+                      <PlusIcon />
+                      <T>Assign task</T>
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {threads.length > 0 ? (
+        <section className="grid gap-2">
+          <SectionTitle
+            action={
+              <Link to="/tasks" className="text-muted-foreground text-xs hover:text-foreground">
+                <T>View all</T>
+              </Link>
+            }
+          >
+            <T>Tasks</T>
+          </SectionTitle>
+          <TaskRows threads={threads.slice(0, 5)} agents={agents} />
+        </section>
+      ) : null}
+
+      {threads.length > 0 ? (
+        <section className="grid gap-2">
+          <SectionTitle
+            action={
+              <Link to="/activity" className="text-muted-foreground text-xs hover:text-foreground">
+                <T>View all</T>
+              </Link>
+            }
+          >
+            <T>Recent activity</T>
+          </SectionTitle>
+          <ActivityList threads={threads} agents={agents} limit={6} />
+        </section>
+      ) : null}
+
+      {assigning !== undefined ? (
+        <NewTaskDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAssigning(undefined);
+          }}
+          agents={agents}
+          busy={busy}
+          {...(assigning ? { initialAgent: assigning } : {})}
+          projects={projects}
+          onStart={startTask}
+        />
+      ) : null}
+      {editing !== undefined ? (
+        <AgentEditorDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditing(undefined);
+          }}
+          agent={editing}
+          directory={directory}
+          onSave={workspace.saveAgent}
+          onRemove={workspace.removeAgent}
+        />
+      ) : null}
+    </VznPage>
+  );
+}
+
+const ORBIT_X = 210;
+const ORBIT_Y = 84;
+
+/** The lead with the crew around it, and a box that hands the lead a task. */
+function LeadComposer({
+  agents,
+  stateOf,
+  projects,
+  onEdit,
+  onStart,
+}: {
+  readonly agents: ReadonlyArray<VznAgent>;
+  readonly stateOf: (agent: VznAgent) => ReturnType<typeof agentState>;
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly onEdit: (agent: VznAgent) => void;
+  readonly onStart: ReturnType<typeof useAgentWorkspace>["startTask"];
+}) {
+  const gt = useGT();
+  const lead = leadAgent(agents) ?? agents[0]!;
+  const crew = agents.filter((agent) => agent !== lead);
+  const [task, setTask] = useState("");
+  const [project, setProject] = useState<EnvironmentProject | undefined>(undefined);
+  const [starting, setStarting] = useState(false);
+  const target = project ?? projects[0];
+  const canSend = target !== undefined && task.trim().length > 0 && !starting;
+  const suggestions = [
+    gt("Research competitor pricing pages"),
+    gt("Design an onboarding empty state"),
+    gt("Fix the flaky checkout test"),
+    gt("Summarize this week's customer feedback"),
+  ];
+
+  const send = async () => {
+    if (!canSend) return;
+    setStarting(true);
+    try {
+      if (await onStart(lead, task.trim(), target)) setTask("");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <section className="grid gap-3">
+      <div className="relative mx-auto h-56 w-full max-w-xl">
+        <button
+          type="button"
+          aria-label={gt("Edit {name}", { name: lead.label })}
+          onClick={() => onEdit(lead)}
+          className="absolute top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 cursor-pointer justify-items-center gap-1 text-xs"
+        >
+          <span className="rounded-full" style={{ boxShadow: `0 0 60px 6px ${lead.hex}33` }}>
+            <AgentFace agent={lead} state={stateOf(lead)} size={80} />
+          </span>
+          <span className="font-medium">{lead.label}</span>
+        </button>
+        {crew.map((agent, index) => {
+          // Offset by half a step so nobody sits directly above or below the lead.
+          const angle = ((index + 0.5) / crew.length) * Math.PI * 2 - Math.PI / 2;
+          return (
+            <button
+              key={agent.name}
+              type="button"
+              onClick={() => onEdit(agent)}
+              className="absolute grid -translate-x-1/2 -translate-y-1/2 cursor-pointer justify-items-center gap-0.5 text-2xs text-muted-foreground transition-colors hover:text-foreground"
+              style={{
+                left: `calc(50% + ${Math.cos(angle) * ORBIT_X}px)`,
+                top: `calc(50% + ${Math.sin(angle) * ORBIT_Y}px)`,
+              }}
+            >
+              <AgentFace agent={agent} state={stateOf(agent)} size={28} />
+              {agent.label}
+            </button>
+          );
+        })}
+      </div>
+      <form
+        className="mx-auto w-full max-w-2xl rounded-2xl border bg-card p-3 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          aria-label={gt("Task")}
+          className="min-h-14 w-full resize-none bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
+          placeholder={gt("Ask {name} anything, or describe a task…", { name: lead.label })}
+          value={task}
+          onChange={(event) => setTask(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="mt-2 flex items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground text-xs">
+            <AgentFace agent={lead} size={16} />
+            <span className="truncate">
+              {lead.lead ? (
+                <T>
+                  <Var>{lead.label}</Var> routes it to the right agent
+                </T>
+              ) : (
+                <T>
+                  Mark an agent as lead to route tasks; <Var>{lead.label}</Var> takes this one
+                </T>
+              )}
+            </span>
+          </span>
+          <ProjectSelect projects={projects} value={target} onChange={setProject} />
+          <Button type="submit" size="icon-sm" aria-label={gt("Start task")} disabled={!canSend}>
+            <ArrowUpIcon />
+          </Button>
+        </div>
+      </form>
+      <div className="mx-auto flex max-w-2xl flex-wrap justify-center gap-2">
+        {suggestions.map((suggestion) => (
+          <Button key={suggestion} variant="outline" size="xs" onClick={() => setTask(suggestion)}>
+            {suggestion}
+          </Button>
+        ))}
+      </div>
+      {projects.length === 0 ? (
+        <p className="text-center text-muted-foreground text-sm">
+          <T>Add a project first. Agents work inside a project folder.</T>
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function TaskRows({
+  threads,
+  agents,
+}: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly agents: ReadonlyArray<VznAgent>;
+}) {
+  return (
+    <ul className="divide-y rounded-xl border">
+      {threads.map((thread) => {
+        const agent = agentForThread(thread, agents);
+        return (
+          <li key={`${thread.environmentId}:${thread.id}`}>
+            <Link
+              to="/$environmentId/$threadId"
+              params={threadParams(thread)}
+              className="flex items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-accent"
+            >
+              {agent ? <AgentFace agent={agent} size={18} /> : null}
+              <span className="w-16 shrink-0 truncate text-muted-foreground">{agent?.label}</span>
+              <span className="min-w-0 flex-1 truncate">{taskTitle(thread)}</span>
+              <TaskStateLabel state={taskState(thread)} />
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

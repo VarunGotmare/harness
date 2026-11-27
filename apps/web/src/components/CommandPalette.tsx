@@ -86,6 +86,9 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  ActivityIcon,
+  ListChecksIcon,
+  UsersIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -1797,6 +1800,38 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  for (const page of [
+    {
+      to: "/agents",
+      title: gt("Open agents"),
+      terms: ["agents", "crew", "subagents", "lead", "team"],
+      icon: UsersIcon,
+    },
+    {
+      to: "/tasks",
+      title: gt("Open tasks"),
+      terms: ["tasks", "assign", "todo", "agents"],
+      icon: ListChecksIcon,
+    },
+    {
+      to: "/activity",
+      title: gt("Open agent activity"),
+      terms: ["activity", "feed", "agents", "log"],
+      icon: ActivityIcon,
+    },
+  ] as const) {
+    actionItems.push({
+      kind: "action",
+      value: `action:vzn${page.to}`,
+      searchTerms: [...page.terms],
+      title: page.title,
+      icon: <page.icon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: page.to });
       },
     });
   }

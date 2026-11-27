@@ -303,6 +303,7 @@ import {
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
+import * as ClaudeAgentFiles from "./claudeAgents/ClaudeAgentFiles.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -3224,6 +3225,9 @@ export const layerWsRpc = (
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        [WS_METHODS.claudeAgentsList]: () => ClaudeAgentFiles.listClaudeAgents(),
+        [WS_METHODS.claudeAgentsSave]: (input) => ClaudeAgentFiles.saveClaudeAgent(input),
+        [WS_METHODS.claudeAgentsRemove]: (input) => ClaudeAgentFiles.removeClaudeAgent(input),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

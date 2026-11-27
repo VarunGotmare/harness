@@ -1,0 +1,154 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import {
+  ProviderInstanceId,
+  type ClaudeAgentDefinition,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useContext } from "react";
+
+import { newMessageId, newThreadId } from "~/lib/utils";
+import { claudeAgentsList, claudeAgentsRemove, claudeAgentsSave } from "../../state/claudeAgents";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
+import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
+import {
+  agentModel,
+  agentPrompt,
+  agentRuntimeMode,
+  agentTag,
+  sortAgents,
+  threadsByAgent,
+  toVznAgent,
+  type VznAgent,
+} from "./agents";
+
+const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
+const noAgents = Atom.make(AsyncResult.initial(true));
+const listAtom = (environmentId: EnvironmentId | null) =>
+  environmentId === null ? noAgents : claudeAgentsList({ environmentId, input: {} });
+
+/** The Claude Code agents on the primary environment's host. */
+function useVznAgents() {
+  const environmentId = usePrimaryEnvironmentId();
+  const registry = useContext(RegistryContext);
+  const atom = listAtom(environmentId);
+  const result = useAtomValue(atom);
+  const list = AsyncResult.getOrElse(result, () => null);
+  const save = useAtomCommand(claudeAgentsSave);
+  const remove = useAtomCommand(claudeAgentsRemove);
+  const refresh = () => registry.refresh(atom);
+
+  return {
+    agents: sortAgents((list?.agents ?? []).map(toVznAgent)),
+    directory: list?.directory ?? null,
+    loading: list === null && result._tag !== "Failure",
+    saveAgent: async (agent: ClaudeAgentDefinition, previousName?: string) => {
+      if (environmentId === null) return false;
+      const saved = await save({
+        environmentId,
+        input: { agent, ...(previousName ? { previousName } : {}) },
+      });
+      if (saved._tag === "Success" && agent.lead) {
+        // One lead at a time: the lead is who the Agents page hands new work to.
+        for (const other of list?.agents ?? []) {
+          if (other.lead && other.name !== agent.name && other.name !== previousName) {
+            const { filePath: _filePath, ...definition } = other;
+            await save({ environmentId, input: { agent: { ...definition, lead: false } } });
+          }
+        }
+      }
+      refresh();
+      return saved._tag === "Success";
+    },
+    removeAgent: async (name: string) => {
+      if (environmentId === null) return;
+      await remove({ environmentId, input: { name } });
+      refresh();
+    },
+    refresh,
+  };
+}
+
+/** Agents, their threads, the projects a task can run in, and a way to start one. */
+export function useAgentWorkspace() {
+  const roster = useVznAgents();
+  const { agents } = roster;
+  const allThreads = useVisibleThreadShells();
+  const projects = sortScopedProjectsForSidebar(
+    useProjects().filter((project) => project.archivedAt == null && !project.isScratch),
+    allThreads,
+    "updated_at",
+  );
+  const byAgent = threadsByAgent(allThreads, agents);
+  const threads = [...byAgent.values()]
+    .flat()
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const navigate = useNavigate();
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
+  const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+
+  const startTask = async (
+    agent: VznAgent,
+    task: string,
+    project: EnvironmentProject,
+    options?: { readonly open?: boolean },
+  ) => {
+    const threadId = newThreadId();
+    const createdAt = new Date().toISOString();
+    const title = `[${agent.label}] ${task.split("\n")[0]!.slice(0, 80)}`;
+    const modelSelection = { instanceId: CLAUDE_INSTANCE, model: agentModel(agent) };
+    const runtimeMode = agentRuntimeMode(agent);
+    const started = await startTurn({
+      environmentId: project.environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          attachments: [],
+          text: agentPrompt(agent, task, agents),
+        },
+        modelSelection,
+        titleSeed: title,
+        runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        bootstrap: {
+          createThread: {
+            projectId: project.id,
+            title,
+            modelSelection,
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            branch: null,
+            worktreePath: null,
+            createdAt,
+          },
+        },
+        createdAt,
+      },
+    });
+    if (started._tag !== "Success") return false;
+    void setTag({
+      environmentId: project.environmentId,
+      input: { threadId, tag: agentTag(agent), tagged: true },
+    });
+    if (options?.open !== false) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(project.environmentId, threadId)),
+      });
+    }
+    return true;
+  };
+
+  return { ...roster, threads, byAgent, projects, startTask };
+}

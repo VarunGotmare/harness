@@ -1,0 +1,64 @@
+import * as Schema from "effect/Schema";
+
+/**
+ * A Claude Code subagent: one Markdown file in the Claude home's `agents` folder
+ * (`~/.claude/agents/<name>.md`). Claude Code reads `name`, `description`, `model`,
+ * `color`, `tools` and `permissionMode`; VZN adds `role`, `face` and `lead`, which
+ * Claude Code ignores.
+ */
+export const ClaudeAgentName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/),
+).annotate({ description: "Lowercase letters, digits and hyphens; also the file name." });
+export type ClaudeAgentName = typeof ClaudeAgentName.Type;
+
+export const ClaudeAgentDefinition = Schema.Struct({
+  name: ClaudeAgentName,
+  /** When Claude should use this agent. Claude Code needs it to pick the agent. */
+  description: Schema.String.check(Schema.isMaxLength(2_000)),
+  /** The agent's system prompt: the file's body. */
+  prompt: Schema.String.check(Schema.isMaxLength(100_000)),
+  model: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  color: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  tools: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  permissionMode: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  role: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+  face: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  lead: Schema.optional(Schema.Boolean),
+});
+export type ClaudeAgentDefinition = typeof ClaudeAgentDefinition.Type;
+
+export const ClaudeAgentFile = Schema.Struct({
+  ...ClaudeAgentDefinition.fields,
+  filePath: Schema.String,
+});
+export type ClaudeAgentFile = typeof ClaudeAgentFile.Type;
+
+export const ClaudeAgentsListInput = Schema.Struct({});
+export type ClaudeAgentsListInput = typeof ClaudeAgentsListInput.Type;
+
+export const ClaudeAgentsListResult = Schema.Struct({
+  directory: Schema.String,
+  agents: Schema.Array(ClaudeAgentFile),
+});
+export type ClaudeAgentsListResult = typeof ClaudeAgentsListResult.Type;
+
+export const ClaudeAgentsSaveInput = Schema.Struct({
+  agent: ClaudeAgentDefinition,
+  /** The agent's name before this save, when it is being renamed. */
+  previousName: Schema.optional(ClaudeAgentName),
+});
+export type ClaudeAgentsSaveInput = typeof ClaudeAgentsSaveInput.Type;
+
+export const ClaudeAgentsSaveResult = Schema.Struct({ agent: ClaudeAgentFile });
+export type ClaudeAgentsSaveResult = typeof ClaudeAgentsSaveResult.Type;
+
+export const ClaudeAgentsRemoveInput = Schema.Struct({ name: ClaudeAgentName });
+export type ClaudeAgentsRemoveInput = typeof ClaudeAgentsRemoveInput.Type;
+
+export const ClaudeAgentsRemoveResult = Schema.Struct({ removed: Schema.Boolean });
+export type ClaudeAgentsRemoveResult = typeof ClaudeAgentsRemoveResult.Type;
+
+export class ClaudeAgentsError extends Schema.TaggedError<ClaudeAgentsError>()(
+  "ClaudeAgentsError",
+  { message: Schema.String },
+) {}
