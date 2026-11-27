@@ -287,6 +287,25 @@ export const postProcessEnvironmentTranscript = (
       client.postProcess({ headers, payload: { transcript, draft, options } }),
   });
 
+/** Asks a provider on `prepared` to write a voice visualizer from a description. */
+export const generateEnvironmentVoiceVisualizer = (
+  prepared: PreparedConnection,
+  description: string,
+  previous?: string,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.generateVisualizer(),
+    timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
+    run: ({ client, headers }) =>
+      client.generateVisualizer({
+        headers,
+        payload: { description, ...(previous ? { previous } : {}) },
+      }),
+  });
+
 export const updateEnvironmentSpeechAcceleration = (
   prepared: PreparedConnection,
   acceleration: SpeechAcceleration,

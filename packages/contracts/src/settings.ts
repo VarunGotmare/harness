@@ -413,6 +413,46 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+const VOICE_GLOW_CODE_MAX_LENGTH = 20_000;
+const VoiceGlowColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i));
+const voiceGlowNumber = (min: number, max: number) =>
+  Schema.Finite.check(Schema.isGreaterThanOrEqualTo(min), Schema.isLessThanOrEqualTo(max));
+/** How the dictation glow along the composer draws. Colors "theme" follow the app's accent. */
+export const VoiceGlowStyle = Schema.Struct({
+  colors: Schema.Union([
+    Schema.Literal("theme"),
+    Schema.Array(VoiceGlowColor).check(Schema.isMinLength(1), Schema.isMaxLength(6)),
+  ]),
+  shape: Schema.Literals(["square", "round", "bar"]),
+  dotSize: voiceGlowNumber(2, 10),
+  gap: voiceGlowNumber(1, 6),
+  rows: voiceGlowNumber(3, 16),
+  glow: voiceGlowNumber(0, 2),
+  speed: voiceGlowNumber(0, 3),
+  sensitivity: voiceGlowNumber(0.3, 3),
+  layout: Schema.Literals(["center", "spread"]),
+});
+export type VoiceGlowStyle = typeof VoiceGlowStyle.Type;
+export const VoiceGlowTheme = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+  style: VoiceGlowStyle,
+  /** A generated visualizer: the body of a `draw` function run in a sandboxed frame. */
+  code: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(VOICE_GLOW_CODE_MAX_LENGTH))),
+  /** What the person asked for, so they can refine it. */
+  prompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+export type VoiceGlowTheme = typeof VoiceGlowTheme.Type;
+export const VoiceGlowSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** A built-in preset id or the id of one of `saved`. */
+  active: Schema.String,
+  /** Edits to the active look that are not saved as a theme yet. */
+  style: Schema.NullOr(VoiceGlowStyle),
+  saved: Schema.Array(VoiceGlowTheme).check(Schema.isMaxLength(50)),
+});
+export type VoiceGlowSettings = typeof VoiceGlowSettings.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -592,6 +632,11 @@ export const ClientSettingsSchema = Schema.Struct({
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   speechSilenceFiltering: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechStreaming: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  voiceGlow: VoiceGlowSettings.pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({ enabled: true, active: "aurora", style: null, saved: [] }),
+    ),
+  ),
   speechRemoveFillerWords: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechPostProcessingPrompt: SpeechPostProcessingPromptSettings.pipe(
     Schema.withDecodingDefault(
@@ -2197,6 +2242,7 @@ export const ClientSettingsPatch = Schema.Struct({
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechSilenceFiltering: Schema.optionalKey(Schema.Boolean),
   speechStreaming: Schema.optionalKey(Schema.Boolean),
+  voiceGlow: Schema.optionalKey(VoiceGlowSettings),
   speechRemoveFillerWords: Schema.optionalKey(Schema.Boolean),
   speechPostProcessingPrompt: Schema.optionalKey(SpeechPostProcessingPromptSettings),
   speechCorrectionWord: Schema.optionalKey(SpeechCorrectionCue),
