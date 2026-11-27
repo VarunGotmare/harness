@@ -163,8 +163,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem +
       var(--vzn-rail-width)
   );
-  --workspace-native-controls-inset: calc(
+  --vzn-native-controls-width: calc(
     100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
+  );
+  /* The window controls float over the VZN agents rail, so headers left of it only
+     reserve what the rail does not cover. */
+  --workspace-native-controls-inset: max(
+    0px,
+    calc(var(--vzn-native-controls-width) - var(--vzn-rail-width))
   );
 }
 
