@@ -43,8 +43,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../ui/dialog";
-import { Textarea } from "../../ui/textarea";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
+import { VoiceTextarea } from "../VoiceTextarea";
 import { useMods } from "./useMods";
 import { useStartChat } from "./useStartChat";
 
@@ -136,9 +136,10 @@ export function NewModDialog({
   const [kind, setKind] = useState<VznModKind>(existing?.kind ?? initialKind);
   const [idea, setIdea] = useState("");
   const [busy, setBusy] = useState(false);
-  const start = async () => {
+  const start = async (text = idea) => {
+    if (!text.trim() || busy) return;
     setBusy(true);
-    const opened = await startChat(modBuildPrompt(kind, idea, directory, existing));
+    const opened = await startChat(modBuildPrompt(kind, text, directory, existing));
     setBusy(false);
     if (opened) onClose();
   };
@@ -180,16 +181,13 @@ export function NewModDialog({
                 <Toggle value="visualizer">{gt("Voice visualizer")}</Toggle>
               </ToggleGroup>
             )}
-            <Textarea
+            <VoiceTextarea
+              ownerKey={`mod:${existing?.id ?? "new"}`}
               aria-label={gt("What it should do")}
               placeholder={existing ? gt("What should change?") : examples}
               value={idea}
-              onChange={(event) => setIdea(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && idea.trim()) {
-                  void start();
-                }
-              }}
+              onValueChange={setIdea}
+              onSend={(text) => void start(text)}
               autoFocus
             />
           </div>

@@ -21,8 +21,8 @@ import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { isCoordinatorThread, modelLabel, taskState, type TaskState } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
@@ -240,11 +240,12 @@ export function ProjectSettingsDialog({
         title={<T>Goal</T>}
         description={<T>What this project is for. Every thread reads it before it starts.</T>}
       >
-        <Textarea
+        <VoiceTextarea
+          ownerKey="project-goal"
           rows={3}
           value={current.goal}
           placeholder={gt("For example: ship the v2 landing page by Friday.")}
-          onChange={(event) => edit({ goal: event.target.value })}
+          onValueChange={(goal) => edit({ goal })}
         />
       </Field>
       <Field
@@ -327,11 +328,12 @@ export function ProjectSettingsDialog({
           <T>Like a CLAUDE.md: every new thread in this project reads and follows these.</T>
         }
       >
-        <Textarea
+        <VoiceTextarea
+          ownerKey="project-instructions"
           rows={6}
           value={current.instructions}
           placeholder={gt("For example: use pnpm, keep PRs small, never touch the billing folder.")}
-          onChange={(event) => edit({ instructions: event.target.value })}
+          onValueChange={(instructions) => edit({ instructions })}
         />
       </Field>
       <div className="flex items-center gap-3">
@@ -359,11 +361,12 @@ export function ProjectSettingsDialog({
           { count: memoryLines },
         )}
       >
-        <Textarea
+        <VoiceTextarea
+          ownerKey="project-memory"
           rows={8}
           value={current.memory}
           placeholder={gt("Empty so far.")}
-          onChange={(event) => edit({ memory: event.target.value })}
+          onValueChange={(memory) => edit({ memory })}
         />
       </Field>
     </div>

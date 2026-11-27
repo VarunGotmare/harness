@@ -39,8 +39,8 @@ import {
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import { agentModel, agentRuntimeMode, type VznAgent } from "./agents";
 import {
@@ -458,11 +458,12 @@ export function RoutineDialog({
               onChange={(event) => setName(event.target.value)}
               autoFocus
             />
-            <Textarea
+            <VoiceTextarea
+              ownerKey="routine-prompt"
               aria-label={gt("What it does")}
               placeholder={gt("Summarize yesterday's commits and anything that needs me")}
               value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
+              onValueChange={setPrompt}
             />
             <div className="grid gap-2">
               <span className="font-medium text-muted-foreground text-xs">

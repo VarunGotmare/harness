@@ -9,8 +9,8 @@ import { claudeProjectNotes } from "../../state/claudeAgents";
 import { useEnvironmentQuery } from "../../state/query";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import { COORDINATOR_TAG, isCoordinatorThread } from "./agents";
 import { ProjectContext, ProjectThreadList } from "./ProjectPanels";
@@ -68,8 +68,8 @@ export function VznProjectWorkspace({
     );
   }
 
-  const send = async () => {
-    const text = message.trim();
+  const send = async (draft = message) => {
+    const text = draft.trim();
     if (text === "" || !lead || sending) return;
     setSending(true);
     const ok = await startTask(lead, text, project, {
@@ -102,7 +102,8 @@ export function VznProjectWorkspace({
           <h2 className="font-semibold text-xl">{project.title}</h2>
         </div>
         <div className="grid gap-2 rounded-2xl border bg-card p-3">
-          <Textarea
+          <VoiceTextarea
+            ownerKey={`project-message:${project.id}`}
             rows={3}
             unstyled
             value={message}
@@ -110,13 +111,9 @@ export function VznProjectWorkspace({
             placeholder={
               lead ? gt("Ask Claude a question or start a task…") : gt("Add a lead agent first.")
             }
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void send();
-              }
-            }}
+            onValueChange={setMessage}
+            submitKey="enter"
+            onSend={(text) => void send(text)}
           />
           <div className="flex items-center gap-2">
             {lead ? <AgentFace agent={lead} size={18} /> : null}

@@ -18,8 +18,8 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import { ProjectRepositoriesSettings } from "../settings/ProjectRepositoriesSettings";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import { agentForThread, modelLabel, taskState, taskTitle, type TaskState } from "./agents";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
@@ -207,22 +207,24 @@ function ProjectNotesFields({
         <p className="text-muted-foreground text-xs">
           <T>Like a CLAUDE.md: every new thread in this project reads and follows these.</T>
         </p>
-        <Textarea
+        <VoiceTextarea
+          ownerKey="project-panel-instructions"
           rows={5}
           value={current.instructions}
           placeholder={gt("For example: use pnpm, keep PRs small, never touch the billing folder.")}
-          onChange={(event) => setDraft({ ...current, instructions: event.target.value })}
+          onValueChange={(instructions) => setDraft({ ...current, instructions })}
         />
       </Section>
       <Section title={<T>Memory</T>} count={memoryLines}>
         <p className="text-muted-foreground text-xs">
           <T>Notes agents write as they work here. Every thread reads them.</T>
         </p>
-        <Textarea
+        <VoiceTextarea
+          ownerKey="project-panel-memory"
           rows={6}
           value={current.memory}
           placeholder={gt("Empty so far.")}
-          onChange={(event) => setDraft({ ...current, memory: event.target.value })}
+          onValueChange={(memory) => setDraft({ ...current, memory })}
         />
       </Section>
       {saveButton}
