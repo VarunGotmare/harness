@@ -13961,6 +13961,7 @@
   "b5e1a518babe2868": "Tem uma pergunta para você",
   "9c0a8129eb2c5961": "Precisa da sua aprovação",
   "74a70575448e22cd": "Responder",
+  "926c1bc5333519eb": "Este computador não pode enviar alertas para o celular agora. Atualize o VZN nele e abra esta página de novo.",
   "30522fb3ff0f5cff": "Alertas neste dispositivo quando um thread precisa da sua aprovação, faz uma pergunta ou termina, mesmo com o VZN fechado.",
   "73255f0267bdf728": "No iPhone, toque em Compartilhar e depois em Adicionar à Tela de Início. Abra o VZN pela tela de início e ative ali.",
   "12592b05051d9b8c": "Os alertas do celular precisam de HTTPS. Ative o Tailscale HTTPS em Compartilhamento e acesso e abra o VZN por esse endereço.",
