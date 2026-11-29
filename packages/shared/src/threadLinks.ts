@@ -2,16 +2,15 @@ import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contract
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
-
 export const THREAD_LINK_PROTOCOL = "vzn-thread";
 /** Links written before the rename still open their threads. */
 export const LEGACY_THREAD_LINK_PROTOCOL = "t3-thread";
 const LEGACY_PREFIX = `${LEGACY_THREAD_LINK_PROTOCOL}://`;
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
-// Hosted links from before the rename still parse; VZN itself copies vzn-thread links.
-const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
+// Read-only: thread links pasted from older builds still parse. VZN never builds these; it copies
+// vzn-thread links.
+const HOSTED_PREFIX = "https://app.t3.codes/threads/";
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+";
 const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 const THREAD_HREF = String.raw`(?:vzn|t3)-thread:\/\/v[12]\/`;
