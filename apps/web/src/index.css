@@ -2816,6 +2816,10 @@ code {
     animation: vzn-nod 8s steps(1, end) var(--vzn-delay) infinite;
   }
 
+  .vzn-portrait[data-animated] .vzn-body {
+    animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
+  }
+
   /* State reactions replace the idle habit. */
   .vzn-face[data-animated][data-state="working"] .vzn-body {
     animation: vzn-busy 0.9s steps(1, end) var(--vzn-delay) infinite;

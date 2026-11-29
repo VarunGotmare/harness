@@ -43,6 +43,8 @@ import {
   type TaskState,
   type VznAgent,
 } from "./agents";
+import { CharacterPicker } from "./portraits/CharacterPicker";
+import { characterSkin } from "./portraits/characters";
 import { getVznPrefs } from "./vznPrefs";
 
 export function VznPage({
@@ -371,10 +373,15 @@ export function AgentEditorDialog({
       faceId,
       shapeId,
       accessoryId,
+      character,
+      portraitSpec: _portraitSpec,
       ...definition
     } = agent;
-    return { ...definition, face: faceId, shape: shapeId, accessory: accessoryId };
+    return { ...definition, face: character?.id ?? faceId, shape: shapeId, accessory: accessoryId };
   });
+  const [faceMode, setFaceMode] = useState<"character" | "buddy">(() =>
+    agent && !agent.portraitSpec ? "buddy" : "character",
+  );
   const [saving, setSaving] = useState(false);
   const preview = toVznAgent({ ...draft, name: draft.name || "agent", filePath: "" });
   const set = (patch: Partial<ClaudeAgentDefinition>) =>
@@ -448,81 +455,122 @@ export function AgentEditorDialog({
               </div>
             </div>
             <div className="grid gap-1.5 text-xs">
-              <span className="text-muted-foreground">
-                <T>Face</T>
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {FACE_IDS.map((face) => (
-                  <button
-                    key={face}
-                    type="button"
-                    aria-label={face}
-                    aria-pressed={preview.faceId === face}
-                    onClick={() => set({ face })}
-                    className={cn(
-                      "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
-                      preview.faceId === face && "border-primary bg-accent",
-                    )}
-                  >
-                    <AgentFace
-                      agent={{ hex: preview.hex, faceId: face, shapeId: preview.shapeId }}
-                      size={24}
-                    />
-                  </button>
-                ))}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  <T>Face</T>
+                </span>
+                <ToggleGroup
+                  aria-label={gt("Kind of face")}
+                  value={[faceMode]}
+                  onValueChange={(value) => {
+                    const next = value[0] as "character" | "buddy" | undefined;
+                    if (!next) return;
+                    setFaceMode(next);
+                    if (next === "buddy") {
+                      const { portrait: _portrait, ...rest } = draft;
+                      setDraft({ ...rest, face: preview.faceId });
+                    }
+                  }}
+                  variant="segmented"
+                >
+                  <Toggle value="character">{gt("Character")}</Toggle>
+                  <Toggle value="buddy">{gt("Pixel buddy")}</Toggle>
+                </ToggleGroup>
               </div>
+              {faceMode === "character" ? (
+                <CharacterPicker
+                  selectedId={draft.portrait ? undefined : characterSkin(draft.face)?.id}
+                  customSelected={Boolean(draft.portrait)}
+                  agentName={agent?.name ?? draft.name}
+                  filePath={agent?.filePath}
+                  onPick={(skin) => {
+                    const { portrait: _portrait, ...rest } = draft;
+                    // A crew member takes the name of the character they become.
+                    setDraft({ ...rest, face: skin.id, name: skin.id });
+                  }}
+                />
+              ) : null}
             </div>
-            <div className="grid gap-1.5 text-xs">
-              <span className="text-muted-foreground">
-                <T>Shape</T>
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {SHAPE_IDS.map((shape) => (
-                  <button
-                    key={shape}
-                    type="button"
-                    aria-label={shape}
-                    aria-pressed={preview.shapeId === shape}
-                    onClick={() => set({ shape })}
-                    className={cn(
-                      "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
-                      preview.shapeId === shape && "border-primary bg-accent",
-                    )}
-                  >
-                    <AgentFace
-                      agent={{ hex: preview.hex, faceId: preview.faceId, shapeId: shape }}
-                      size={24}
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid gap-1.5 text-xs">
-              <span className="text-muted-foreground">
-                <T>Accessory</T>
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {ACCESSORY_IDS.map((accessory) => (
-                  <button
-                    key={accessory}
-                    type="button"
-                    aria-label={accessory}
-                    aria-pressed={preview.accessoryId === accessory}
-                    onClick={() => set({ accessory })}
-                    className={cn(
-                      "flex size-10 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-accent",
-                      preview.accessoryId === accessory && "border-primary bg-accent",
-                    )}
-                  >
-                    {accessory === "none" ? (
-                      <BanIcon className="size-4 text-muted-foreground" />
-                    ) : (
-                      <AgentFace agent={{ ...preview, accessoryId: accessory }} size={30} />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {faceMode === "buddy" ? (
+              <>
+                <div className="grid gap-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    <T>Face</T>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FACE_IDS.map((face) => (
+                      <button
+                        key={face}
+                        type="button"
+                        aria-label={face}
+                        aria-pressed={preview.faceId === face}
+                        onClick={() => set({ face })}
+                        className={cn(
+                          "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
+                          preview.faceId === face && "border-primary bg-accent",
+                        )}
+                      >
+                        <AgentFace
+                          agent={{ hex: preview.hex, faceId: face, shapeId: preview.shapeId }}
+                          size={24}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    <T>Shape</T>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SHAPE_IDS.map((shape) => (
+                      <button
+                        key={shape}
+                        type="button"
+                        aria-label={shape}
+                        aria-pressed={preview.shapeId === shape}
+                        onClick={() => set({ shape })}
+                        className={cn(
+                          "cursor-pointer rounded-lg border p-1.5 transition-colors hover:bg-accent",
+                          preview.shapeId === shape && "border-primary bg-accent",
+                        )}
+                      >
+                        <AgentFace
+                          agent={{ hex: preview.hex, faceId: preview.faceId, shapeId: shape }}
+                          size={24}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-1.5 text-xs">
+                  <span className="text-muted-foreground">
+                    <T>Accessory</T>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCESSORY_IDS.map((accessory) => (
+                      <button
+                        key={accessory}
+                        type="button"
+                        aria-label={accessory}
+                        aria-pressed={preview.accessoryId === accessory}
+                        onClick={() => set({ accessory })}
+                        className={cn(
+                          "flex size-10 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-accent",
+                          preview.accessoryId === accessory && "border-primary bg-accent",
+                        )}
+                      >
+                        {accessory === "none" ? (
+                          <BanIcon className="size-4 text-muted-foreground" />
+                        ) : (
+                          <AgentFace agent={{ ...preview, accessoryId: accessory }} size={30} />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : null}
             <div className="grid gap-1.5 text-xs">
               <span className="text-muted-foreground">
                 <T>Colour</T>

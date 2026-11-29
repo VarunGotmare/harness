@@ -195,7 +195,7 @@ function useRoutineStarters() {
   return [
     {
       name: gt("Morning briefing"),
-      agentName: "scout",
+      agentName: "batman",
       prompt: gt(
         "Look at what changed in this project since yesterday: commits, open pull requests and failing checks. Write a short briefing with anything that needs me.",
       ),
@@ -204,7 +204,7 @@ function useRoutineStarters() {
     },
     {
       name: gt("Security sweep"),
-      agentName: "ward",
+      agentName: "kratos",
       prompt: gt(
         "Review this week's changes and the dependencies for security issues. List each finding with its risk and a fix. Do not change files.",
       ),
@@ -213,7 +213,7 @@ function useRoutineStarters() {
     },
     {
       name: gt("Weekly changelog"),
-      agentName: "quill",
+      agentName: "saul",
       prompt: gt(
         "Write release notes for everything merged this week, in plain language, grouped by feature.",
       ),

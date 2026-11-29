@@ -3,6 +3,13 @@ import type { CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 
 import type { AccessoryId, AgentState, FaceId, ShapeId, VznAgent } from "./agents";
+import { AGENT_STATE_TONE } from "./agents";
+import {
+  drawPortrait,
+  portraitRuns,
+  type PortraitRun,
+  type PortraitSpec,
+} from "./portraits/portrait";
 
 type Pixels = ReadonlyArray<readonly [number, number]>;
 
@@ -428,6 +435,77 @@ const pixel = (fill: string, opacity: string, key: string, x: number, y: number)
   <rect fill={fill} fillOpacity={opacity} height="1" key={key} width="1" x={x} y={y} />
 );
 
+const runCache = new WeakMap<PortraitSpec, ReadonlyArray<PortraitRun>>();
+
+function runsFor(spec: PortraitSpec) {
+  let runs = runCache.get(spec);
+  if (!runs) {
+    runs = portraitRuns(drawPortrait(spec));
+    runCache.set(spec, runs);
+  }
+  return runs;
+}
+
+/** A character portrait. Small sizes crop to the head so the face stays readable. */
+export function PortraitFace({
+  spec,
+  state = "idle",
+  size = 20,
+  animated = false,
+  className,
+  name,
+}: {
+  readonly spec: PortraitSpec;
+  readonly state?: AgentState;
+  readonly size?: number;
+  readonly animated?: boolean;
+  readonly className?: string | undefined;
+  readonly name?: string;
+}) {
+  const cropped = size < 40;
+  const flagged = state === "blocked" || state === "needs-you";
+  return (
+    <svg
+      aria-hidden
+      className={cn("vzn-face vzn-portrait shrink-0", className)}
+      data-animated={animated || undefined}
+      data-state={state}
+      height={size}
+      shapeRendering="crispEdges"
+      style={
+        animated ? ({ "--vzn-delay": delayFor(name ?? "portrait") } as CSSProperties) : undefined
+      }
+      viewBox={cropped ? "4 2 24 24" : "0 0 32 32"}
+      width={size}
+    >
+      <g className="vzn-body">
+        {runsFor(spec).map((run) => (
+          <rect
+            fill={run.fill}
+            height="1"
+            key={`${run.x}-${run.y}`}
+            width={run.width}
+            x={run.x}
+            y={run.y}
+          />
+        ))}
+      </g>
+      {flagged ? (
+        <rect
+          fill={AGENT_STATE_TONE[state]}
+          height={cropped ? 6 : 8}
+          rx={cropped ? 3 : 4}
+          stroke="var(--color-background)"
+          strokeWidth={cropped ? 1.2 : 1.5}
+          width={cropped ? 6 : 8}
+          x={cropped ? 21.5 : 23.5}
+          y={cropped ? 19.5 : 23.5}
+        />
+      ) : null}
+    </svg>
+  );
+}
+
 /** An agent's pixel face in its colour and shape. Its mouth and eyes follow what it is doing. */
 export function AgentFace({
   agent,
@@ -437,12 +515,26 @@ export function AgentFace({
   className,
 }: {
   readonly agent: Pick<VznAgent, "hex" | "faceId"> &
-    Partial<Pick<VznAgent, "shapeId" | "accessoryId">> & { readonly name?: string };
+    Partial<Pick<VznAgent, "shapeId" | "accessoryId" | "portraitSpec">> & {
+      readonly name?: string;
+    };
   readonly state?: AgentState;
   readonly size?: number;
   readonly animated?: boolean;
   readonly className?: string;
 }) {
+  if (agent.portraitSpec) {
+    return (
+      <PortraitFace
+        spec={agent.portraitSpec}
+        state={state}
+        size={size}
+        animated={animated}
+        className={className}
+        {...(agent.name ? { name: agent.name } : {})}
+      />
+    );
+  }
   const spans = SHAPES[agent.shapeId ?? "round"];
   const accessory =
     agent.accessoryId === undefined || agent.accessoryId === "none"
