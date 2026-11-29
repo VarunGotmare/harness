@@ -224,6 +224,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vznPluginsMcpStatus]: "workspace",
   [WS_METHODS.vznPluginsOptions]: "workspace",
   [WS_METHODS.vznPluginsRun]: "workspace",
+  [WS_METHODS.vznClaudeSetup]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",
   [WS_METHODS.assetsCreateUrl]: "workspace",

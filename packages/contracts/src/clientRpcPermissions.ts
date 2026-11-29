@@ -31,6 +31,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vznModsRemove]: AuthSettingsWriteScope,
   // Installs plugins and edits the MCP servers every Claude session on the host loads.
   [WS_METHODS.vznPluginsRun]: AuthProvidersManageScope,
+  // Runs Claude's installer and sign-in on the host.
+  [WS_METHODS.vznClaudeSetup]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

@@ -212,6 +212,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vznPluginsMcpStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.vznPluginsOptions]: AuthOrchestrationReadScope,
   [WS_METHODS.vznPluginsRun]: AuthProvidersManageScope,
+  [WS_METHODS.vznClaudeSetup]: AuthProvidersManageScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,
   [WS_METHODS.assetsPersistChatAttachments]: AuthOrchestrationOperateScope,
   [WS_METHODS.attachmentsCreateUploadUrl]: AuthOrchestrationOperateScope,

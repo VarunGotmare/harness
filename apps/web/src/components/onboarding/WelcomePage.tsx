@@ -100,6 +100,7 @@ import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
+import { ClaudeSetupCard } from "./ClaudeSetupCard";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -137,7 +138,16 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt("this computer");
-  const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
+  const welcomeAgents = useWelcomeAgents(environmentId);
+  const agentReady = welcomeAgents.readyCount > 0;
+  // Claude Code is VZN's engine, so a new computer gets the guided install and sign-in first.
+  const claudeProvider = welcomeAgents.providers?.find(
+    (provider) => provider.driver === "claudeAgent" && provider.enabled,
+  );
+  const [claudeReady, setClaudeReady] = useState(false);
+  const [showOtherAgents, setShowOtherAgents] = useState(false);
+  const claudeGuided = claudeProvider !== undefined;
+  const showRest = !claudeGuided || claudeReady || agentReady || showOtherAgents;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
@@ -281,7 +291,7 @@ export function WelcomePage({
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               <T>Welcome to VZN</T>
             </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-sm text-muted-foreground" hidden={!showRest}>
               <T>
                 Setting up{" "}
                 <span className="text-foreground">
@@ -290,22 +300,46 @@ export function WelcomePage({
                 .
               </T>
             </p>
-            <div className="mt-10 border-t border-border/60">
-              <AgentsSection
-                environmentId={environmentId}
-                label={label}
-                isPrimary={isPrimary}
-                onImportSourceEnabled={() => scans[0]?.refresh()}
-              />
-              <ProjectsSection
-                scan={scans[0]}
-                projectImport={projectImport}
-                isImporting={isImporting}
-              />
-              {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
-            </div>
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {agentReady ? (
+            {claudeGuided ? (
+              <div className="mt-8">
+                <ClaudeSetupCard
+                  environmentId={environmentId}
+                  onReady={() => setClaudeReady(true)}
+                />
+                {showRest ? null : (
+                  <button
+                    type="button"
+                    className="mt-3 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    onClick={() => setShowOtherAgents(true)}
+                  >
+                    <T>Use a different agent or set up Claude myself</T>
+                  </button>
+                )}
+              </div>
+            ) : null}
+            {showRest ? (
+              <>
+                <div className="mt-10 border-t border-border/60">
+                  <AgentsSection
+                    environmentId={environmentId}
+                    label={label}
+                    isPrimary={isPrimary}
+                    onImportSourceEnabled={() => scans[0]?.refresh()}
+                  />
+                  <ProjectsSection
+                    scan={scans[0]}
+                    projectImport={projectImport}
+                    isImporting={isImporting}
+                  />
+                  {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+                </div>
+              </>
+            ) : null}
+            <div
+              className="mt-6 flex flex-wrap items-center justify-between gap-3"
+              hidden={!showRest}
+            >
+              {agentReady || !showRest ? (
                 <span />
               ) : (
                 <Button variant="ghost-muted" disabled={isImporting} onClick={start}>
@@ -313,12 +347,12 @@ export function WelcomePage({
                 </Button>
               )}
               <div className="flex items-center gap-3">
-                {agentReady ? null : (
+                {agentReady || !showRest ? null : (
                   <span className="text-xs text-muted-foreground">
                     <T>Set up one agent to start.</T>
                   </span>
                 )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
+                <Button disabled={!(agentReady || claudeReady) || isImporting} onClick={start}>
                   {isImporting
                     ? selected.length > 0
                       ? gt("Importing…")
