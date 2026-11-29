@@ -61,3 +61,35 @@ export const vznModPage = createEnvironmentRpcQueryAtomFamily(connectionAtomRunt
   staleTimeMs: 0,
   idleTtlMs: 60_000,
 });
+
+/** Claude Code plugins, MCP servers and Claude app connectors on the host. */
+export const vznPluginsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-plugins:list",
+  tag: WS_METHODS.vznPluginsList,
+  staleTimeMs: 60_000,
+  idleTtlMs: 10 * 60_000,
+});
+
+export const vznPluginsFingerprint = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-plugins:fingerprint",
+  tag: WS_METHODS.vznPluginsFingerprint,
+  staleTimeMs: 0,
+  idleTtlMs: 60_000,
+});
+
+export const vznMcpStatus = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-plugins:mcp-status",
+  tag: WS_METHODS.vznPluginsMcpStatus,
+  staleTimeMs: 5 * 60_000,
+  idleTtlMs: 10 * 60_000,
+});
+
+export const vznPluginOptions = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-plugins:options",
+  tag: WS_METHODS.vznPluginsOptions,
+});
+
+export const vznPluginsRun = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-plugins:run",
+  tag: WS_METHODS.vznPluginsRun,
+});

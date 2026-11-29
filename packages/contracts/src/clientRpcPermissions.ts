@@ -29,6 +29,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A mod is HTML VZN renders and a theme it applies, so changing one is a settings write.
   [WS_METHODS.vznModsUpdate]: AuthSettingsWriteScope,
   [WS_METHODS.vznModsRemove]: AuthSettingsWriteScope,
+  // Installs plugins and edits the MCP servers every Claude session on the host loads.
+  [WS_METHODS.vznPluginsRun]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

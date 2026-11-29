@@ -513,6 +513,19 @@ import {
   VznModsUpdateInput,
   VznModsUpdateResult,
 } from "./vznMods.ts";
+import {
+  VznMcpStatusInput,
+  VznMcpStatusResult,
+  VznPluginOptionsInput,
+  VznPluginOptionsResult,
+  VznPluginsError,
+  VznPluginsFingerprintInput,
+  VznPluginsFingerprintResult,
+  VznPluginsListInput,
+  VznPluginsListResult,
+  VznPluginsRunInput,
+  VznPluginsRunResult,
+} from "./vznPlugins.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -548,6 +561,11 @@ export const WS_METHODS = {
   vznModsRead: "vznMods.read",
   vznModsUpdate: "vznMods.update",
   vznModsRemove: "vznMods.remove",
+  vznPluginsList: "vznPlugins.list",
+  vznPluginsFingerprint: "vznPlugins.fingerprint",
+  vznPluginsMcpStatus: "vznPlugins.mcpStatus",
+  vznPluginsOptions: "vznPlugins.options",
+  vznPluginsRun: "vznPlugins.run",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1872,6 +1890,36 @@ const WsVznModsRemoveRpc = Rpc.make(WS_METHODS.vznModsRemove, {
   error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
 });
 
+const WsVznPluginsListRpc = Rpc.make(WS_METHODS.vznPluginsList, {
+  payload: VznPluginsListInput,
+  success: VznPluginsListResult,
+  error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPluginsFingerprintRpc = Rpc.make(WS_METHODS.vznPluginsFingerprint, {
+  payload: VznPluginsFingerprintInput,
+  success: VznPluginsFingerprintResult,
+  error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPluginsMcpStatusRpc = Rpc.make(WS_METHODS.vznPluginsMcpStatus, {
+  payload: VznMcpStatusInput,
+  success: VznMcpStatusResult,
+  error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPluginsOptionsRpc = Rpc.make(WS_METHODS.vznPluginsOptions, {
+  payload: VznPluginOptionsInput,
+  success: VznPluginOptionsResult,
+  error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPluginsRunRpc = Rpc.make(WS_METHODS.vznPluginsRun, {
+  payload: VznPluginsRunInput,
+  success: VznPluginsRunResult,
+  error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2777,6 +2825,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsVznModsReadRpc,
   WsVznModsUpdateRpc,
   WsVznModsRemoveRpc,
+  WsVznPluginsListRpc,
+  WsVznPluginsFingerprintRpc,
+  WsVznPluginsMcpStatusRpc,
+  WsVznPluginsOptionsRpc,
+  WsVznPluginsRunRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

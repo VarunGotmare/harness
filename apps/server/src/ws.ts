@@ -1,4 +1,8 @@
-import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import {
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+  VznPluginsError,
+} from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -305,6 +309,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as ClaudeAgentFiles from "./claudeAgents/ClaudeAgentFiles.ts";
 import * as VznModFiles from "./vznMods/VznModFiles.ts";
+import * as ClaudePluginManager from "./vznPlugins/ClaudePluginManager.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -1593,6 +1598,13 @@ export const layerWsRpc = (
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
+      const claudeCli = () =>
+        serverSettings.getSettings.pipe(
+          Effect.mapError(() => new VznPluginsError({ message: "Couldn't read VZN's settings." })),
+          Effect.flatMap((settings) =>
+            ClaudePluginManager.resolveClaudeCli(settings, hostEnvironment),
+          ),
+        );
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3239,6 +3251,23 @@ export const layerWsRpc = (
         [WS_METHODS.vznModsRead]: (input) => VznModFiles.readVznMod(input),
         [WS_METHODS.vznModsUpdate]: (input) => VznModFiles.updateVznMod(input),
         [WS_METHODS.vznModsRemove]: (input) => VznModFiles.removeVznMod(input),
+        [WS_METHODS.vznPluginsList]: () =>
+          claudeCli().pipe(Effect.flatMap(ClaudePluginManager.listPlugins)),
+        [WS_METHODS.vznPluginsFingerprint]: () =>
+          claudeCli().pipe(
+            Effect.flatMap(ClaudePluginManager.pluginsFingerprint),
+            Effect.map((fingerprint) => ({ fingerprint })),
+          ),
+        [WS_METHODS.vznPluginsMcpStatus]: () =>
+          claudeCli().pipe(Effect.flatMap(ClaudePluginManager.mcpStatus)),
+        [WS_METHODS.vznPluginsOptions]: (input) =>
+          claudeCli().pipe(
+            Effect.flatMap((cli) => ClaudePluginManager.pluginOptions(cli, input.pluginId)),
+          ),
+        [WS_METHODS.vznPluginsRun]: (input) =>
+          claudeCli().pipe(
+            Effect.flatMap((cli) => ClaudePluginManager.runPluginAction(cli, input.action)),
+          ),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

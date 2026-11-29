@@ -26,6 +26,7 @@ import {
   KeyRoundIcon,
   MicIcon,
   PaletteIcon,
+  PlugIcon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
@@ -118,6 +119,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
   "/settings/mods": BlocksIcon,
+  "/settings/plugins": PlugIcon,
 };
 
 // Detail pages without a nav entry highlight the page that links to them.

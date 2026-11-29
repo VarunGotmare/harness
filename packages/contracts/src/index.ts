@@ -58,6 +58,7 @@ export * from "./filesystem.ts";
 export * from "./agentSessions.ts";
 export * from "./claudeAgents.ts";
 export * from "./vznMods.ts";
+export * from "./vznPlugins.ts";
 export * from "./assets.ts";
 export * from "./review.ts";
 export * from "./mcpApps.ts";

@@ -41,7 +41,8 @@ export type SettingsPath =
   | "/settings/labs"
   | "/settings/about"
   | "/settings/archived"
-  | "/settings/mods";
+  | "/settings/mods"
+  | "/settings/plugins";
 
 export type SettingsSearchScope =
   | "environment"
@@ -122,6 +123,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
   "/settings/mods": msg("Mods"),
+  "/settings/plugins": msg("Plugins & connectors"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -159,6 +161,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/plugins",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -1532,6 +1535,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     secretProvidersOnly: true,
   },
   {
+    id: "plugins",
+    title: msg("Plugins & connectors"),
+    to: "/settings/plugins",
+    searchTerms: [
+      msg("mcp servers claude code extensions marketplace install connectors claude.ai"),
+    ],
+  },
+  {
     id: "archive",
     title: msg("Archived threads"),
     to: "/settings/archived",
@@ -1549,6 +1560,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/general": null,
   "/settings/voice": null,
   "/settings/mods": null,
+  "/settings/plugins": null,
   "/settings/appearance": null,
   "/settings/chat": null,
   "/settings/diffs": null,
