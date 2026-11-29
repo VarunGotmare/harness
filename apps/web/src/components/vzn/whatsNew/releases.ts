@@ -50,6 +50,15 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         ),
         target: '[data-tour="spaces"]',
       },
+      {
+        id: "fresh-headlines",
+        icon: SmileIcon,
+        title: msg("Fresh headlines"),
+        body: msg(
+          "Each new chat opens with a new headline written by Claude Haiku from your name, crew, project and recent chats. It stays put instead of changing while you sit there. Turn it off in Settings, Mods.",
+        ),
+        settingsPage: "/settings/mods",
+      },
     ],
   },
   {

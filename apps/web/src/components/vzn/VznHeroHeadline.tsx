@@ -1,26 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import * as Option from "effect/Option";
 import { type CSSProperties, useEffect, useState } from "react";
 
+import { useVisibleThreadShells } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { usePreparedConnection } from "../../state/session";
 import { AgentFace } from "./AgentFace";
+import { heroLinesKey, heroWhen, refillHeroLines, takeHeroLines } from "./freshHeroLines";
 import { heroLines, heroWords, nameRuns } from "./heroLines";
 import { useVznAgents } from "./useAgentWorkspace";
 import { useVznPrefs } from "./vznPrefs";
 
-const ROTATE_MS = 7000;
 const STACK = 5;
+const RECENT_CHATS = 4;
 
 /**
- * The new chat headline: your crew on deck, and a line that names you and them, changing every
- * few seconds while the composer is empty. Clicking the line shows the next one.
+ * The new chat headline: your crew on deck, and a line that names you and them. The line is picked
+ * once when the page opens and stays put; clicking it shows the next one.
  */
-export function VznHeroHeadline({
-  projectName,
-  paused,
-}: {
-  readonly projectName: string | null;
-  readonly paused: boolean;
-}) {
+export function VznHeroHeadline({ projectName }: { readonly projectName: string | null }) {
   const gt = useGT();
   const prefs = useVznPrefs();
   const { agents } = useVznAgents();
@@ -31,7 +30,7 @@ export function VznHeroHeadline({
   const lead = agents.find((agent) => agent.lead) ?? agents[0];
   const crew = agents.filter((agent) => agent !== lead);
   const you = prefs.yourName.trim() || null;
-  const lines = heroLines(
+  const fixed = heroLines(
     {
       you,
       lead: lead?.label ?? null,
@@ -42,16 +41,48 @@ export function VznHeroHeadline({
     gt,
     seed,
   );
-  const line = lines[(seed + step) % Math.max(1, lines.length)] ?? gt("What should we work on?");
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer is the external clock that turns the headline; it stops while the user types or the window is hidden
+  // Fresh lines from a small model lead the rotation; the fixed lines show until any arrive.
+  const fresh = prefs.freshHeadlines;
+  const prepared = Option.getOrNull(usePreparedConnection(usePrimaryEnvironmentId()));
+  const shells = useVisibleThreadShells(fresh);
+  const recent = shells
+    .filter((shell) => shell.latestUserMessageAt !== null && shell.title.trim().length > 0)
+    .toSorted((a, b) => (b.latestUserMessageAt ?? "").localeCompare(a.latestUserMessageAt ?? ""))
+    .slice(0, RECENT_CHATS)
+    .map((shell) => shell.title.slice(0, 200));
+  const leadLabel = lead?.label ?? null;
+  const key = heroLinesKey(you, leadLabel, projectName);
+  // One fresh line per opened page, from a queue filled in the background, so it never waits on
+  // the model; until a batch exists the fixed lines show.
+  const [taken] = useState(() => ({ key, lines: fresh ? takeHeroLines(key, 1) : [] }));
+  const generated = fresh && taken.key === key ? taken.lines : [];
+  // Joined so the effect below sees a stable value; it fetches only when the queue runs low.
+  const crewList = crew
+    .slice(0, 12)
+    .map((agent) => agent.label.slice(0, 80))
+    .join("\n");
+  const recentList = recent.join("\n");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the model call and its cache live outside React; it only refills the queue for the next new chat
   useEffect(() => {
-    if (paused || lines.length < 2) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") setStep((value) => value + 1);
-    }, ROTATE_MS);
-    return () => window.clearInterval(timer);
-  }, [paused, lines.length]);
+    if (!fresh || !prepared) return;
+    refillHeroLines(key, prepared, {
+      ...(you ? { you: you.slice(0, 80) } : {}),
+      ...(leadLabel ? { lead: leadLabel.slice(0, 80) } : {}),
+      ...(projectName ? { project: projectName.slice(0, 200) } : {}),
+      crew: crewList ? crewList.split("\n") : [],
+      recent: recentList ? recentList.split("\n") : [],
+      when: heroWhen(new Date()),
+      avoid: [],
+    });
+  }, [fresh, prepared, key, you, leadLabel, projectName, crewList, recentList]);
+
+  const lines = [...generated, ...fixed];
+  const line =
+    (generated.length > 0
+      ? lines[step % lines.length]
+      : fixed[(seed + step) % Math.max(1, fixed.length)]) ?? gt("What should we work on?");
 
   const colorOf = new Map<string, string>(agents.map((agent) => [agent.label, agent.hex]));
   const runs = nameRuns(line, [

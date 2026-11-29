@@ -76,9 +76,6 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
-  const isDraftEmpty = useComposerDraftStore((store) =>
-    draftId ? (store.getComposerDraft(draftId)?.prompt ?? "").trim() === "" : true,
-  );
   const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
@@ -397,10 +394,7 @@ export function DraftHeroHeadline({
   if (hasResolvedProject || isScratchDraft) {
     return (
       <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-        <VznHeroHeadline
-          projectName={isScratchDraft ? null : activeProjectTitle}
-          paused={!isDraftEmpty}
-        />
+        <VznHeroHeadline projectName={isScratchDraft ? null : activeProjectTitle} />
       </div>
     );
   }
