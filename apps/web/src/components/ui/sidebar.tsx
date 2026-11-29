@@ -19,6 +19,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useEdgeSwipeToOpen, useSwipeToDismiss } from "~/hooks/useSheetSwipe";
+import { isElectron } from "~/env";
 import { useClientSettings } from "~/hooks/useSettings";
 import {
   getLocalStorageItem,
@@ -307,6 +309,10 @@ function Sidebar({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const panelAnimationsActive = panelAnimationDurationMs > 0 && !prefersReducedMotion;
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
+  const closeMobile = () => setOpenMobile(false);
+  const openMobileSheet = () => setOpenMobile(true);
+  const swipeToClose = useSwipeToDismiss(side, closeMobile);
+  useEdgeSwipeToOpen(side, isMobile && !openMobile && !isElectron, openMobileSheet);
 
   const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
   const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
@@ -346,6 +352,7 @@ function Sidebar({
               "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
               className,
             )}
+            {...swipeToClose}
             data-mobile="true"
             data-sidebar="sidebar"
             data-slot="sidebar"
@@ -882,7 +889,7 @@ const sidebarMenuButtonVariants = cva(
     variants: {
       size: {
         default:
-          "h-8 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-1.5 text-sm",
+          "h-8 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-1.5 text-sm pointer-coarse:h-10",
         icon: "size-8 justify-center rounded-[var(--control-radius)] p-0",
         lg: "h-12 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-sm group-data-[collapsible=icon]:p-0!",
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs",

@@ -1684,80 +1684,82 @@ export function KeybindingsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection
-        {...searchableSetting("keybindings")}
-        headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}
-      >
-        <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">
-          <KeybindingsSearchInput query={query} onChange={setQuery} inputRef={searchInputRef} />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isAddingBinding || !canWriteSettings}
-            onClick={() => setIsAddingBinding(true)}
-          >
-            <PlusIcon aria-hidden className="size-4" />
-            <T>Add keybinding</T>
-          </Button>
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
-                onClick={openKeybindingsFile}
-                aria-label={gt("Open keybindings.json")}
-              >
-                <FileJsonIcon aria-hidden className="size-4" />
-              </Button>
-            }
-            label={
-              <>
-                <T>Open keybindings.json</T>
-              </>
-            }
-          />
-        </div>
-      </SettingsSection>
-
-      {!canWriteSettings ? (
-        <p className="text-xs text-muted-foreground">
-          {connectedEnvironments.length === 0
-            ? gt("Connect an environment to change keybindings.")
-            : gt("This connection can view keybindings but cannot change them.")}
-        </p>
-      ) : null}
-      <div inert={!canWriteSettings} className="flex flex-col gap-8">
-        {isAddingBinding ? (
-          <SettingsGroup>
-            <NewKeybindingSettingsRow
-              commandOptions={commandOptions}
-              allRows={allRows}
-              variables={whenVariables}
-              isSaving={savingCommand !== null}
-              onSave={saveKeybinding}
-              onCancel={cancelAdd}
+      <div data-keybindings-list className="contents">
+        <SettingsSection
+          {...searchableSetting("keybindings")}
+          headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}
+        >
+          <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-4">
+            <KeybindingsSearchInput query={query} onChange={setQuery} inputRef={searchInputRef} />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isAddingBinding || !canWriteSettings}
+              onClick={() => setIsAddingBinding(true)}
+            >
+              <PlusIcon aria-hidden className="size-4" />
+              <T>Add keybinding</T>
+            </Button>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  disabled={!keybindingsConfigPath || !canOpenKeybindingsFile}
+                  onClick={openKeybindingsFile}
+                  aria-label={gt("Open keybindings.json")}
+                >
+                  <FileJsonIcon aria-hidden className="size-4" />
+                </Button>
+              }
+              label={
+                <>
+                  <T>Open keybindings.json</T>
+                </>
+              }
             />
-          </SettingsGroup>
-        ) : null}
+          </div>
+        </SettingsSection>
 
-        {shownGroups === null ? (
-          <KeybindingsGroupsSkeleton />
-        ) : shownGroups.length > 0 ? (
-          <KeybindingsGroups
-            groups={shownGroups}
-            anchorIds={anchorIds}
-            savingCommand={savingCommand}
-            {...rowActions}
-          />
-        ) : (
-          <SettingsGroup>
-            <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-              <T>No keybindings match your search.</T>
-            </div>
-          </SettingsGroup>
-        )}
+        {!canWriteSettings ? (
+          <p className="text-xs text-muted-foreground">
+            {connectedEnvironments.length === 0
+              ? gt("Connect an environment to change keybindings.")
+              : gt("This connection can view keybindings but cannot change them.")}
+          </p>
+        ) : null}
+        <div inert={!canWriteSettings} className="flex flex-col gap-8">
+          {isAddingBinding ? (
+            <SettingsGroup>
+              <NewKeybindingSettingsRow
+                commandOptions={commandOptions}
+                allRows={allRows}
+                variables={whenVariables}
+                isSaving={savingCommand !== null}
+                onSave={saveKeybinding}
+                onCancel={cancelAdd}
+              />
+            </SettingsGroup>
+          ) : null}
+
+          {shownGroups === null ? (
+            <KeybindingsGroupsSkeleton />
+          ) : shownGroups.length > 0 ? (
+            <KeybindingsGroups
+              groups={shownGroups}
+              anchorIds={anchorIds}
+              savingCommand={savingCommand}
+              {...rowActions}
+            />
+          ) : (
+            <SettingsGroup>
+              <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+                <T>No keybindings match your search.</T>
+              </div>
+            </SettingsGroup>
+          )}
+        </div>
       </div>
     </SettingsPageContainer>
   );

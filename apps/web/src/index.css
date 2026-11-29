@@ -16,6 +16,16 @@
   }
 }
 
+/* Touch screens have no keys to press, so shortcut hints are noise there. The keybindings
+   editor keeps them because it lists the shortcuts themselves. */
+@media (pointer: coarse) {
+  :is([data-slot="kbd"], [data-slot="kbd-group"], [data-shortcut-hint]):not(
+    [data-keybindings-list] *
+  ) {
+    display: none;
+  }
+}
+
 /* On mobile, morph the expanded hero composer into the compact docked
    composer while it moves; the rest of the app remains visually stationary. */
 html[data-mobile-composer-route-transition="true"]::view-transition-old(root),
