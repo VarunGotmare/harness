@@ -1,3 +1,5 @@
+// @effect-diagnostics globalDate:off -- Key timing for the Right Alt gesture runs in Electron callbacks outside any Effect fiber.
+// @effect-diagnostics globalTimers:off -- The hold timer runs in Electron callbacks outside any Effect fiber.
 import * as Electron from "electron";
 
 import type { DesktopVoicePopupEvent, VoicePopupSettings } from "@t3tools/contracts";
@@ -10,7 +12,12 @@ import {
   VOICE_POPUP_STATE_CHANNEL,
   VOICE_POPUP_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { startRightAltWatcher } from "./RightAltKey.ts";
+import { RightAltGestureTracker, type RightAltGesture } from "./rightAltGesture.ts";
 import { voicePopupHtml } from "./voicePopupHtml.ts";
+
+/** The `shortcut` value for double-tapping or holding Right Alt (Right Option on Mac). */
+const RIGHT_ALT_SHORTCUT = "RightAlt";
 
 /** Room for the pill, the words above it and the destination menu, anchored bottom-right. */
 const WIDTH = 460;
@@ -20,6 +27,8 @@ const MARGIN = 16;
 export interface VoicePopupHost {
   /** Absolute path of the bundled voice-popup-preload.cjs. */
   readonly preloadPath: string;
+  /** Absolute path of the bundled RightAltWorker.cjs (Windows). */
+  readonly rightAltWorkerPath: string;
   readonly platform: NodeJS.Platform;
   /** The main window, created if it was closed; its renderer does the listening and sending. */
   readonly ensureMain: () => Promise<Electron.BrowserWindow | null>;
@@ -35,6 +44,9 @@ const ACTIONS = new Set(["submit", "cancel", "input", "menu", "pick", "open-resu
 class VoicePopup {
   private window: Electron.BrowserWindow | null = null;
   private registered: string | null = null;
+  private stopRightAlt: (() => void) | null = null;
+  private holdTimer: ReturnType<typeof setInterval> | null = null;
+  private configureGeneration = 0;
   private visible = false;
   private host: VoicePopupHost | null = null;
   /** The main renderer the popup last spoke to; only it may drive the popup. */
@@ -48,14 +60,22 @@ class VoicePopup {
     Electron.ipcMain.on(VOICE_POPUP_LEVELS_UPDATE_CHANNEL, this.onLevels);
   }
 
-  /** Re-registers the shortcut; false when another app already owns it. */
+  /** Re-registers the shortcut; false when it could not be set up. */
   configure(settings: VoicePopupSettings): boolean {
+    const generation = ++this.configureGeneration;
     if (this.registered) {
       Electron.globalShortcut.unregister(this.registered);
       this.registered = null;
     }
+    this.stopRightAlt?.();
+    this.stopRightAlt = null;
+    this.clearHoldTimer();
     if (!settings.enabled) {
       this.hide();
+      return true;
+    }
+    if (settings.shortcut === RIGHT_ALT_SHORTCUT) {
+      this.watchRightAlt(generation);
       return true;
     }
     let ok = false;
@@ -67,6 +87,46 @@ class VoicePopup {
     if (ok) this.registered = settings.shortcut;
     return ok;
   }
+
+  private watchRightAlt(generation: number) {
+    const host = this.host;
+    if (!host) return;
+    const tracker = new RightAltGestureTracker();
+    void startRightAltWatcher({
+      platform: host.platform,
+      workerPath: host.rightAltWorkerPath,
+      onKey: (event) => {
+        const now = Date.now();
+        this.onGesture(tracker.key(event, now));
+        if (event === "down") {
+          this.clearHoldTimer();
+          this.holdTimer = setInterval(() => this.onGesture(tracker.tick(Date.now())), 50);
+        } else if (event === "up") {
+          this.clearHoldTimer();
+        }
+      },
+      onFailure: () => {
+        if (this.configureGeneration === generation) this.stopRightAlt = null;
+      },
+    }).then(
+      (stop) => {
+        if (this.configureGeneration === generation) this.stopRightAlt = stop;
+        else stop();
+      },
+      () => undefined,
+    );
+  }
+
+  private clearHoldTimer() {
+    if (this.holdTimer) clearInterval(this.holdTimer);
+    this.holdTimer = null;
+  }
+
+  private onGesture = (gesture: RightAltGesture | null) => {
+    if (gesture === "toggle") this.onShortcut();
+    else if (gesture === "hold-start" && !this.visible) this.onShortcut();
+    else if (gesture === "hold-end" && this.visible) void this.toMain({ type: "submit" });
+  };
 
   private onShortcut = () => {
     void this.toMain(this.visible ? { type: "shortcut" } : { type: "open" }).then((sent) => {

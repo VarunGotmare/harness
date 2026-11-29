@@ -456,13 +456,13 @@ export type VoiceGlowSettings = typeof VoiceGlowSettings.Type;
 /** The popup a system-wide shortcut opens to dictate a prompt from any app (desktop only). */
 export const VoicePopupSettings = Schema.Struct({
   enabled: Schema.Boolean,
-  /** An Electron accelerator, e.g. `CommandOrControl+Shift+Space`. */
+  /** `RightAlt` (double-tap or hold Right Alt / Right Option) or an Electron accelerator. */
   shortcut: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 });
 export type VoicePopupSettings = typeof VoicePopupSettings.Type;
 export const DEFAULT_VOICE_POPUP_SETTINGS: VoicePopupSettings = {
   enabled: true,
-  shortcut: "CommandOrControl+Shift+Space",
+  shortcut: "RightAlt",
 };
 
 export const ClientSettingsSchema = Schema.Struct({
