@@ -107,3 +107,346 @@ export function topCounts(
     .slice(0, limit)
     .map(([name, count]) => ({ name, count }));
 }
+
+/** The longest run of active days in the set. */
+export function bestStreak(activeDays: ReadonlySet<string>): number {
+  const sorted = [...activeDays].toSorted();
+  let best = 0;
+  let run = 0;
+  let previous: Date | null = null;
+  for (const key of sorted) {
+    const [year, month, day] = key.split("-").map(Number);
+    const date = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
+    const next = previous ? new Date(previous) : null;
+    next?.setDate(next.getDate() + 1);
+    run = next && dayKey(next) === key ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = date;
+  }
+  return best;
+}
+
+export type LevelTier = "bronze" | "silver" | "gold" | "diamond" | "mythic";
+
+export type RankTier =
+  | "bronze"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "diamond"
+  | "ruby"
+  | "emerald"
+  | "mythic"
+  | "legendary"
+  | "cosmic";
+
+const RANK_TIERS: ReadonlyArray<RankTier> = [
+  "bronze",
+  "silver",
+  "gold",
+  "platinum",
+  "diamond",
+  "ruby",
+  "emerald",
+  "mythic",
+  "legendary",
+  "cosmic",
+];
+
+/** 100 titles, one per 10 levels; each tier of 100 levels gets ten. */
+const RANK_TITLES: ReadonlyArray<string> = [
+  // Bronze
+  "Rookie",
+  "Button Masher",
+  "Copy Paster",
+  "Prompt Padawan",
+  "Tab Hoarder",
+  "Bug Magnet",
+  "Script Kiddie",
+  "Merge Monkey",
+  "Semicolon Sniper",
+  "Stack Tracer",
+  // Silver
+  "Prompt Smith",
+  "Byte Knight",
+  "Loop Rider",
+  "Regex Ranger",
+  "Cache Raider",
+  "Diff Diver",
+  "Commit Cowboy",
+  "Branch Bandit",
+  "Lint Slayer",
+  "Token Tamer",
+  // Gold
+  "Code Ninja",
+  "Refactor Ronin",
+  "Hotfix Hero",
+  "Pipeline Pilot",
+  "Shell Samurai",
+  "Kernel Knight",
+  "Patch Paladin",
+  "API Alchemist",
+  "Daemon Hunter",
+  "Thread Weaver",
+  // Platinum
+  "Token Titan",
+  "Context Crusher",
+  "Agent Wrangler",
+  "Crew Commander",
+  "Prompt Sorcerer",
+  "Model Whisperer",
+  "Swarm Captain",
+  "Ship Machine",
+  "Build Breaker",
+  "Deploy Dragon",
+  // Diamond
+  "Mainframe Mage",
+  "Silicon Sage",
+  "Logic Lord",
+  "Byte Baron",
+  "Compile King",
+  "Quantum Coder",
+  "Data Druid",
+  "Vector Viking",
+  "Tensor Templar",
+  "Matrix Monk",
+  // Ruby
+  "Neural Overlord",
+  "Gradient Ghost",
+  "Latent Legend",
+  "Attention Archon",
+  "Weight Warlock",
+  "Inference Emperor",
+  "Embedding Elder",
+  "Transformer Tyrant",
+  "Loss Lich",
+  "Epoch Eternal",
+  // Emerald
+  "Cyber Shogun",
+  "Grid Guardian",
+  "Neon Nomad",
+  "Synth Sovereign",
+  "Chrome Champion",
+  "Pixel Pharaoh",
+  "Glitch God",
+  "Circuit Saint",
+  "Voltage Viceroy",
+  "Photon Prince",
+  // Mythic
+  "Singularity",
+  "Cosmic Compiler",
+  "Star Forger",
+  "Nebula Navigator",
+  "Galaxy Brain",
+  "Void Walker",
+  "Comet Coder",
+  "Orbit Oracle",
+  "Supernova Savant",
+  "Event Horizon",
+  // Legendary
+  "Chrono Keeper",
+  "Reality Hacker",
+  "Dimension Drifter",
+  "Multiverse Maker",
+  "Infinity Engine",
+  "Omega Operator",
+  "Prime Mover",
+  "Eternal Engineer",
+  "Paradox Prophet",
+  "World Builder",
+  // Cosmic
+  "Demigod",
+  "Titan of Tokens",
+  "Architect of Everything",
+  "The Algorithm",
+  "Source Code",
+  "Root Access",
+  "Kernel of Creation",
+  "Big Bang",
+  "The Last Prompt",
+  "Final Boss",
+];
+
+const LEVELS_PER_TITLE = 10;
+export const MAX_RANK = RANK_TITLES.length * LEVELS_PER_TITLE;
+
+/**
+ * Lifetime tokens needed to reach `level`. Quadratic, so it slows down without stalling:
+ * level 100 is about 3.5B tokens, level 1000 about 360B, years of heavy daily use.
+ */
+export function levelThreshold(level: number): number {
+  return 360_000 * (level - 1) ** 2;
+}
+
+/** The title for a level; after level 1000 it keeps counting as "Final Boss +n". */
+function rankTitle(level: number): string {
+  const last = RANK_TITLES.at(-1) ?? "";
+  if (level > MAX_RANK) return `${last} +${level - MAX_RANK}`;
+  return RANK_TITLES[Math.floor((level - 1) / LEVELS_PER_TITLE)] ?? last;
+}
+
+export interface Level {
+  readonly level: number;
+  readonly title: string;
+  /** The next different title, and the XP still needed to reach it. */
+  readonly nextTitle: string;
+  readonly toNextTitle: number;
+  readonly tier: RankTier;
+  /** 0 to 1, how far through this level. */
+  readonly progress: number;
+  readonly toNext: number;
+}
+
+export function levelFor(xp: number): Level {
+  const level = Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 360_000)) + 1);
+  const floor = levelThreshold(level);
+  const ceiling = levelThreshold(level + 1);
+  const nextTitleLevel =
+    level >= MAX_RANK
+      ? level + 1
+      : (Math.floor((level - 1) / LEVELS_PER_TITLE) + 1) * LEVELS_PER_TITLE + 1;
+  return {
+    level,
+    title: rankTitle(level),
+    nextTitle: rankTitle(nextTitleLevel),
+    toNextTitle: Math.max(0, levelThreshold(nextTitleLevel) - xp),
+    tier: RANK_TIERS[Math.min(RANK_TIERS.length - 1, Math.floor((level - 1) / 100))] ?? "cosmic",
+    progress: Math.min(1, Math.max(0, (xp - floor) / (ceiling - floor))),
+    toNext: Math.max(0, ceiling - xp),
+  };
+}
+
+/**
+ * Lifetime XP: usage only covers the last 30 days, so each day's tokens are kept on the device
+ * and merged with what usage reports now (the larger count wins for a day seen twice).
+ */
+export function mergeXpDays(
+  stored: Readonly<Record<string, number>>,
+  days: ReadonlyArray<{ day: string; tokens: number }>,
+): Record<string, number> {
+  const merged = { ...stored };
+  for (const day of days) {
+    if (day.tokens > (merged[day.day] ?? 0)) merged[day.day] = day.tokens;
+  }
+  return merged;
+}
+
+export type BadgeId =
+  | "streak"
+  | "big-day"
+  | "combo"
+  | "marathon"
+  | "night-owl"
+  | "crew-boss"
+  | "cache-wizard"
+  | "veteran";
+
+const BADGE_TIERS: ReadonlyArray<LevelTier> = ["bronze", "silver", "gold", "diamond", "mythic"];
+
+/** Each badge is a different kind of challenge, levelled from `first` to `last` over 20 steps. */
+const BADGE_RANGES: Record<BadgeId, { first: number; last: number; linear?: boolean }> = {
+  // Consistency: days in a row.
+  streak: { first: 3, last: 365 },
+  // Volume: tokens in one day.
+  "big-day": { first: 500_000, last: 100_000_000 },
+  // Burst: chats started in one day.
+  combo: { first: 5, last: 200 },
+  // Endurance: hours one chat stayed alive.
+  marathon: { first: 2, last: 336 },
+  // Timing: chats started between midnight and 5 AM.
+  "night-owl": { first: 1, last: 1000 },
+  // Delegation: chats handed to an agent.
+  "crew-boss": { first: 5, last: 5000 },
+  // Efficiency: share of tokens served from cache, in percent.
+  "cache-wizard": { first: 70, last: 99, linear: true },
+  // Loyalty: chats started, ever.
+  veteran: { first: 10, last: 10_000 },
+};
+
+export const LEVELS_PER_TIER = 4;
+export const MAX_BADGE_LEVEL = BADGE_TIERS.length * LEVELS_PER_TIER;
+
+function roundNicely(value: number): number {
+  if (value < 10) return Math.round(value);
+  const magnitude = 10 ** (Math.floor(Math.log10(value)) - 1);
+  return Math.round(value / magnitude) * magnitude;
+}
+
+/** The 20 goals for a badge, easiest first, rounded to friendly numbers and always rising. */
+export function badgeGoals(id: BadgeId): ReadonlyArray<number> {
+  const { first, last, linear } = BADGE_RANGES[id];
+  const goals: number[] = [];
+  for (let step = 0; step < MAX_BADGE_LEVEL; step += 1) {
+    const t = step / (MAX_BADGE_LEVEL - 1);
+    const raw = linear ? first + (last - first) * t : first * (last / first) ** t;
+    goals.push(Math.max(roundNicely(raw), (goals.at(-1) ?? 0) + 1));
+  }
+  return goals;
+}
+
+export interface BadgeInput {
+  readonly chats: ReadonlyArray<Pick<VznChat, "createdAt" | "updatedAt" | "agent">>;
+  readonly bestStreak: number;
+  readonly peakDayTokens: number;
+  /** 0 to 100. */
+  readonly cacheSharePercent: number;
+}
+
+export interface Badge {
+  readonly id: BadgeId;
+  /** 0 (locked) to MAX_BADGE_LEVEL. */
+  readonly level: number;
+  readonly tier: LevelTier | null;
+  /** 1 to LEVELS_PER_TIER within the tier, e.g. the 3 in Gold III. */
+  readonly step: number;
+  readonly value: number;
+  /** The goal for the next level, or null at max level. */
+  readonly next: number | null;
+}
+
+export function badgeLevel(id: BadgeId, value: number): Badge {
+  const goals = badgeGoals(id);
+  const level = goals.filter((goal) => value >= goal).length;
+  return {
+    id,
+    level,
+    tier: level > 0 ? (BADGE_TIERS[Math.floor((level - 1) / LEVELS_PER_TIER)] ?? null) : null,
+    step: level > 0 ? ((level - 1) % LEVELS_PER_TIER) + 1 : 0,
+    value,
+    next: goals[level] ?? null,
+  };
+}
+
+/** The badge shelf, in display order. Everything is derived from data VZN already has. */
+export function badges(input: BadgeInput): ReadonlyArray<Badge> {
+  let night = 0;
+  let withAgent = 0;
+  let longestHours = 0;
+  const perDay = new Map<string, number>();
+  for (const chat of input.chats) {
+    const created = new Date(chat.createdAt);
+    if (created.getHours() < 5) night += 1;
+    if (chat.agent) withAgent += 1;
+    const key = dayKey(created);
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    const hours = (Date.parse(chat.updatedAt) - created.getTime()) / 3_600_000;
+    if (Number.isFinite(hours)) longestHours = Math.max(longestHours, hours);
+  }
+  return [
+    badgeLevel("streak", input.bestStreak),
+    badgeLevel("big-day", input.peakDayTokens),
+    badgeLevel("combo", Math.max(0, ...perDay.values())),
+    badgeLevel("marathon", Math.floor(longestHours)),
+    badgeLevel("night-owl", night),
+    badgeLevel("crew-boss", withAgent),
+    badgeLevel("cache-wizard", Math.round(input.cacheSharePercent)),
+    badgeLevel("veteran", input.chats.length),
+  ];
+}
+
+/** Dots lit (0 to `rows`) for each day, scaled to the busiest day. A day with any use lights one. */
+export function dotHeights(tokens: ReadonlyArray<number>, rows: number): ReadonlyArray<number> {
+  const peak = Math.max(0, ...tokens);
+  if (peak <= 0) return tokens.map(() => 0);
+  return tokens.map((value) => (value <= 0 ? 0 : Math.max(1, Math.round((value / peak) * rows))));
+}

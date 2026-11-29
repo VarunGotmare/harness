@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { dayKey, forecastLimit, headlineLimits, streakDays, topCounts } from "./newChatStats";
+import {
+  badgeGoals,
+  badgeLevel,
+  badges,
+  bestStreak,
+  dayKey,
+  dotHeights,
+  forecastLimit,
+  headlineLimits,
+  levelFor,
+  levelThreshold,
+  MAX_BADGE_LEVEL,
+  MAX_RANK,
+  mergeXpDays,
+  streakDays,
+  topCounts,
+} from "./newChatStats";
 
 describe("streakDays", () => {
   const now = new Date(2026, 10, 27, 15);
@@ -93,5 +109,110 @@ describe("headlineLimits and topCounts", () => {
       { name: "Scout", count: 2 },
       { name: "Builder", count: 1 },
     ]);
+  });
+});
+
+describe("bestStreak", () => {
+  it("finds the longest run, across a month boundary", () => {
+    expect(
+      bestStreak(new Set(["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-03", "2026-11-04"])),
+    ).toBe(3);
+  });
+
+  it("is zero with no days", () => {
+    expect(bestStreak(new Set())).toBe(0);
+  });
+});
+
+describe("levelFor", () => {
+  it("starts at Rookie, level 1", () => {
+    expect(levelFor(0)).toMatchObject({
+      level: 1,
+      title: "Rookie",
+      nextTitle: "Button Masher",
+      tier: "bronze",
+      progress: 0,
+      toNext: 360_000,
+    });
+  });
+
+  it("changes title every 10 levels and tier every 100", () => {
+    expect(levelFor(levelThreshold(11))).toMatchObject({ level: 11, title: "Button Masher" });
+    expect(levelFor(6_000_000_000)).toMatchObject({
+      level: 130,
+      title: "Loop Rider",
+      nextTitle: "Regex Ranger",
+      tier: "silver",
+    });
+    expect(levelFor(levelThreshold(1000))).toMatchObject({ title: "Final Boss", tier: "cosmic" });
+  });
+
+  it("keeps going past level 1000", () => {
+    expect(MAX_RANK).toBe(1000);
+    expect(levelFor(levelThreshold(1003))).toMatchObject({
+      level: 1003,
+      title: "Final Boss +3",
+      nextTitle: "Final Boss +4",
+    });
+  });
+});
+
+describe("mergeXpDays", () => {
+  it("keeps old days and takes the larger count for a day seen again", () => {
+    expect(
+      mergeXpDays({ "2026-10-01": 50, "2026-11-28": 10 }, [
+        { day: "2026-11-28", tokens: 30 },
+        { day: "2026-11-29", tokens: 5 },
+      ]),
+    ).toEqual({ "2026-10-01": 50, "2026-11-28": 30, "2026-11-29": 5 });
+  });
+});
+
+describe("badges", () => {
+  it("levels each kind of challenge from your own activity", () => {
+    const at = (hour: number, lastsHours = 0) => ({
+      createdAt: new Date(2026, 10, 28, hour).toISOString(),
+      updatedAt: new Date(2026, 10, 28, hour + lastsHours).toISOString(),
+    });
+    const shelf = badges({
+      chats: [
+        { ...at(2, 4), agent: "Forge" },
+        ...Array.from({ length: 5 }, () => ({ ...at(14), agent: "Scout" })),
+      ],
+      bestStreak: 8,
+      peakDayTokens: 2_400_000,
+      cacheSharePercent: 85.2,
+    });
+    const byId = Object.fromEntries(shelf.map((badge) => [badge.id, badge]));
+    expect(byId.veteran).toMatchObject({ value: 6, level: 0, tier: null, next: 10 });
+    expect(byId.marathon?.value).toBe(4);
+    expect(byId["night-owl"]?.level).toBe(1);
+    expect(byId.streak).toMatchObject({ value: 8, tier: "silver", step: 1 });
+    expect(byId["cache-wizard"]?.tier).toBe("gold");
+  });
+
+  it("has 20 rising goals per badge, from easy to months of work", () => {
+    const goals = badgeGoals("streak");
+    expect(goals).toHaveLength(MAX_BADGE_LEVEL);
+    expect(goals[0]).toBe(3);
+    expect(goals.at(-1)).toBe(370);
+    expect(goals.every((goal, index) => index === 0 || goal > (goals[index - 1] ?? 0))).toBe(true);
+  });
+
+  it("is locked below the first goal and stops at Mythic IV", () => {
+    expect(badgeLevel("streak", 2)).toMatchObject({ level: 0, tier: null, step: 0, next: 3 });
+    expect(badgeLevel("streak", 400)).toMatchObject({
+      level: 20,
+      tier: "mythic",
+      step: 4,
+      next: null,
+    });
+  });
+});
+
+describe("dotHeights", () => {
+  it("scales to the busiest day and lights one dot for any use", () => {
+    expect(dotHeights([0, 10, 100, 50], 6)).toEqual([0, 1, 6, 3]);
+    expect(dotHeights([0, 0], 6)).toEqual([0, 0]);
   });
 });
