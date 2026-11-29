@@ -262,6 +262,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { VznSidebarNav } from "./vzn/VznSidebarNav";
 import { VznSidebarSpaces } from "./vzn/VznSidebarSpaces";
+import { useSpaceProjectKeys } from "./vzn/SpaceParts";
 import { isSpaceFolder, isSpaceThread, spaceOrchestratorKeys } from "./vzn/spaces";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1145,7 +1146,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const quietThreads = useQuietThreadShells();
   // A Space's orchestrator and its threads live in that Space, not in the chat list.
   const spaceOrchestrators = spaceOrchestratorKeys(quietThreads);
-  const threads = quietThreads.filter((thread) => !isSpaceThread(thread, spaceOrchestrators));
+  const spaceProjects = useSpaceProjectKeys();
+  const threads = quietThreads.filter(
+    (thread) => !isSpaceThread(thread, spaceOrchestrators, spaceProjects),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0

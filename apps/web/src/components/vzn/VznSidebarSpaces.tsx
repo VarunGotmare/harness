@@ -21,6 +21,7 @@ import {
   SpaceStateDot,
   spaceOfThread,
   useRouteThread,
+  useSpaceProjectKeys,
   useSpaceActions,
   useSpaceEntries,
   useSpaceFamilies,
@@ -48,7 +49,8 @@ export function VznSidebarSpaces() {
   };
   const collapsed = useVznPrefs().spacesCollapsed;
   const [showAll, setShowAll] = useState(false);
-  const spaces = listSpaces(threads);
+  const spaceProjects = useSpaceProjectKeys();
+  const spaces = listSpaces(threads, spaceProjects);
   useSpaceFamilies(spaces);
   const openOrchestrator = spaceOfThread(spaces, route)?.orchestrator;
   const isOpenEntry = (entry: (typeof entries)[number]) =>

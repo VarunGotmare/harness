@@ -36,6 +36,8 @@ import {
   SpaceStateDot,
   spaceOfThread,
   useSpaceStateLabels,
+  useSpaceEntries,
+  useSpaceProjectKeys,
   useSpaceThreadStatus,
 } from "./SpaceParts";
 import {
@@ -116,17 +118,17 @@ function ThreadRow({
 }
 
 /** A Space's threads by what they need: you first, then working, idle and done. */
-function SpaceThreadBoard({
-  space,
+export function SpaceThreadBoard({
+  threads,
   activeThreadId,
   onOpen,
 }: {
-  readonly space: Space;
+  readonly threads: Space["threads"];
   readonly activeThreadId?: string | undefined;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
   const labels = useSpaceStateLabels();
-  if (space.threads.length === 0) {
+  if (threads.length === 0) {
     return (
       <p className="px-3 py-6 text-center text-muted-foreground text-sm">
         <T>
@@ -139,7 +141,7 @@ function SpaceThreadBoard({
   return (
     <div className="grid gap-4">
       {SPACE_STATE_ORDER.map((state) => {
-        const rows = space.threads
+        const rows = threads
           .filter((thread) => spaceThreadState(thread) === state)
           .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         if (rows.length === 0) return null;
@@ -173,8 +175,17 @@ function SpaceThreadBoard({
 /** The Space's threads beside its orchestrator; one opens in the panel with its own composer. */
 export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const { allThreads } = useAgentWorkspace();
-  const space = spaceOfThread(listSpaces(allThreads), threadRef);
-  if (!space) {
+  const spaceProjects = useSpaceProjectKeys();
+  const entries = useSpaceEntries();
+  // A Space with no orchestrator yet still has the threads started in its project.
+  const threads =
+    spaceOfThread(listSpaces(allThreads, spaceProjects), threadRef)?.threads ??
+    entries.find(
+      (entry) =>
+        entry.project.environmentId === threadRef.environmentId &&
+        entry.threads.some((thread) => thread.id === threadRef.threadId),
+    )?.threads;
+  if (!threads) {
     return (
       <p className="px-3 py-6 text-center text-muted-foreground text-sm">
         <T>This chat is not part of a Space.</T>
@@ -184,7 +195,7 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
   return (
     <div className="h-full overflow-y-auto p-2">
       <SpaceThreadBoard
-        space={space}
+        threads={threads}
         activeThreadId={threadRef.threadId}
         onOpen={(thread) =>
           thread.id === threadRef.threadId

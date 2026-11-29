@@ -127,4 +127,27 @@ describe("space folders", () => {
       ["old", true, true],
     ]);
   });
+
+  it("keeps every thread started in a Space's own project, even with no orchestrator", () => {
+    const space = {
+      environmentId: "env",
+      id: "project",
+      title: "Space",
+      workspaceRoot: "/p/spaces/space",
+      createdAt: "2026-11-29T05:00:00.000Z",
+      updatedAt: "2026-11-29T05:00:00.000Z",
+      pinnedAt: null,
+      archivedAt: null,
+    };
+    const started = thread("started");
+    const asking = thread("asking", { asks: true });
+    const [entry] = listSpaceEntries([space], [started, asking], () => "/p");
+    expect(entry?.orchestrator).toBeNull();
+    expect(entry?.threads.map((candidate) => candidate.id)).toEqual(["started", "asking"]);
+    expect(entry?.needsYou).toBe(1);
+
+    const spaceProjects = new Set(["env:project"]);
+    expect(isSpaceThread(started, new Set(), spaceProjects)).toBe(true);
+    expect(listSpaces([orchestrator, chat], spaceProjects)[0]?.threads).toEqual([chat]);
+  });
 });

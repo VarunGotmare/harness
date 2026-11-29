@@ -29,7 +29,7 @@ import {
   type AgentState,
   type VznAgent,
 } from "./agents";
-import { spaceOfThread, useRouteThread } from "./SpaceParts";
+import { spaceOfThread, useRouteThread, useSpaceProjectKeys } from "./SpaceParts";
 import { listSpaces } from "./spaces";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { VznAgentToasts } from "./VznApprovals";
@@ -407,7 +407,8 @@ export function VznAgentsRail() {
   // Below 1440px the open panel would squeeze the chat, so it starts as the icon strip there and
   // opens only for this visit when asked.
   // A Space already shows its threads beside the chat, so the rail folds there too.
-  const inSpace = spaceOfThread(listSpaces(allThreads), route) !== undefined;
+  const spaceProjects = useSpaceProjectKeys();
+  const inSpace = spaceOfThread(listSpaces(allThreads, spaceProjects), route) !== undefined;
   const roomy = useMediaQuery({ min: 1440 }) && !inSpace;
   const [peek, setPeek] = useState(false);
   const open = roomy ? openPreference : peek;

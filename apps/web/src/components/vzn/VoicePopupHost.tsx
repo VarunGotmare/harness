@@ -29,6 +29,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import type { VznAgent } from "./agents";
+import { useSpaceProjectKeys } from "./SpaceParts";
 import { isSpaceThread, listSpaces, spaceOrchestratorKeys } from "./spaces";
 import { openProjectChat, useAgentWorkspace } from "./useAgentWorkspace";
 import {
@@ -120,14 +121,15 @@ function VoicePopupController({
 
   // Catalog of every place a prompt can be sent, by the names the person says.
   const orchestrators = spaceOrchestratorKeys(allThreads);
-  const spaces = listSpaces(allThreads);
+  const spaceProjects = useSpaceProjectKeys();
+  const spaces = listSpaces(allThreads, spaceProjects);
   const projectTitle = new Map(projects.map((project) => [projectKey(project), project.title]));
   const chats = allThreads
     .filter(
       (thread) =>
         thread.archivedAt === null &&
         thread.lineage.sideChat !== true &&
-        !isSpaceThread(thread, orchestrators),
+        !isSpaceThread(thread, orchestrators, spaceProjects),
     )
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 300);

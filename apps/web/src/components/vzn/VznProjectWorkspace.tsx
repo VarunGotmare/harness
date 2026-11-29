@@ -37,7 +37,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { AgentFace } from "./AgentFace";
 import { agentModel, COORDINATOR_TAG, isCoordinatorThread, modelLabel } from "./agents";
 import { SpacePlusMenu, SpaceUsageRing } from "./SpaceComposerParts";
-import { ProjectContext } from "./ProjectPanels";
+import { ProjectContext, SpaceThreadBoard } from "./ProjectPanels";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { useSpaceActions, useSpaceEntries } from "./SpaceParts";
 import { pendingSpacePrompts } from "./spacePrompt";
@@ -115,6 +115,7 @@ export function VznProjectWorkspace({
       isCoordinatorThread(thread),
   );
   const coordinatorId = coordinator?.id ?? null;
+  const spaceThreads = space?.threads ?? [];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- once the orchestrator exists the Space is its chat, a route of its own
   useEffect(() => {
     if (coordinatorId !== null)
@@ -377,21 +378,30 @@ export function VznProjectWorkspace({
                     placeholder={gt("Search threads")}
                   />
                 </label>
-                <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
-                  <div className="flex gap-2">
-                    {[ListTodoIcon, GitBranchIcon, WrenchIcon].map((Icon) => (
-                      <span
-                        key={Icon.displayName ?? String(Icon)}
-                        className="flex size-10 items-center justify-center rounded-lg border bg-card"
-                      >
-                        <Icon className="size-4 text-muted-foreground" />
-                      </span>
-                    ))}
+                {spaceThreads.length > 0 ? (
+                  <SpaceThreadBoard
+                    threads={spaceThreads}
+                    onOpen={(thread) =>
+                      openProjectChat(navigate, scopeThreadRef(thread.environmentId, thread.id))
+                    }
+                  />
+                ) : (
+                  <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
+                    <div className="flex gap-2">
+                      {[ListTodoIcon, GitBranchIcon, WrenchIcon].map((Icon) => (
+                        <span
+                          key={Icon.displayName ?? String(Icon)}
+                          className="flex size-10 items-center justify-center rounded-lg border bg-card"
+                        >
+                          <Icon className="size-4 text-muted-foreground" />
+                        </span>
+                      ))}
+                    </div>
+                    <p className="max-w-56 text-muted-foreground text-sm">
+                      <T>No threads yet. Ask for some work and it will show up here.</T>
+                    </p>
                   </div>
-                  <p className="max-w-56 text-muted-foreground text-sm">
-                    <T>No threads yet. Ask for some work and it will show up here.</T>
-                  </p>
-                </div>
+                )}
               </div>
             ) : (
               <div className="p-3">

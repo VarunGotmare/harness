@@ -24,8 +24,20 @@ export function spaceOrchestratorKeys(threads: ReadonlyArray<SpaceThreadFields>)
   );
 }
 
-/** True for a Space's orchestrator and every thread it started, however deep. */
-export function isSpaceThread(thread: SpaceThreadFields, orchestrators: ReadonlySet<string>) {
+/** Key of a project, for the set of projects made as Spaces. */
+export const spaceProjectKey = (environmentId: string, projectId: string) =>
+  `${environmentId}:${projectId}`;
+
+/**
+ * True for a Space's orchestrator and every thread it started, however deep. Every thread in a
+ * project made as a Space belongs to it too, however it was started.
+ */
+export function isSpaceThread(
+  thread: SpaceThreadFields,
+  orchestrators: ReadonlySet<string>,
+  spaceProjects: ReadonlySet<string> = new Set(),
+) {
+  if (spaceProjects.has(spaceProjectKey(thread.environmentId, thread.projectId))) return true;
   // Delegated threads inherit their lead's tags, and the root names the orchestrator.
   if ((thread.source.tags ?? []).includes(COORDINATOR_TAG)) return true;
   return orchestrators.has(`${thread.environmentId}:${thread.lineage.rootThreadId}`);
@@ -51,30 +63,44 @@ export function spaceThreadState(thread: EnvironmentThreadShell): SpaceThreadSta
   return (thread.source.tags ?? []).includes(SPACE_DONE_TAG) ? "done" : "idle";
 }
 
-/** The threads a Space's orchestrator opened, not counting the orchestrator itself. */
+/**
+ * The threads of a Space, not counting its orchestrator: the ones the orchestrator opened, or in a
+ * project made as a Space, every thread there, including ones started before it had an orchestrator.
+ */
 function threadsOfSpace(
   threads: ReadonlyArray<EnvironmentThreadShell>,
-  orchestrator: Pick<EnvironmentThreadShell, "environmentId" | "id" | "projectId">,
+  space: { readonly environmentId: string; readonly projectId: string },
+  orchestratorId: string | null,
+  wholeProject: boolean,
 ) {
   return threads.filter(
     (thread) =>
-      thread.environmentId === orchestrator.environmentId &&
-      thread.projectId === orchestrator.projectId &&
-      thread.id !== orchestrator.id &&
+      thread.environmentId === space.environmentId &&
+      thread.projectId === space.projectId &&
+      thread.id !== orchestratorId &&
       thread.archivedAt === null &&
       thread.lineage.sideChat !== true &&
       thread.lineage.workflowStep !== true &&
-      (thread.lineage.rootThreadId === orchestrator.id ||
+      (wholeProject ||
+        thread.lineage.rootThreadId === orchestratorId ||
         (thread.source.tags ?? []).includes(COORDINATOR_TAG)),
   );
 }
 
 /** Each Space by its orchestrator, most recently active first. */
-export function listSpaces(threads: ReadonlyArray<EnvironmentThreadShell>) {
+export function listSpaces(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  spaceProjects: ReadonlySet<string> = new Set(),
+) {
   return threads
     .filter((thread) => thread.archivedAt === null && isCoordinatorThread(thread))
     .map((orchestrator) => {
-      const own = threadsOfSpace(threads, orchestrator);
+      const own = threadsOfSpace(
+        threads,
+        orchestrator,
+        orchestrator.id,
+        spaceProjects.has(spaceProjectKey(orchestrator.environmentId, orchestrator.projectId)),
+      );
       const states = own.map(spaceThreadState);
       const lastActivity = own.reduce(
         (latest, thread) => (thread.updatedAt > latest ? thread.updatedAt : latest),
@@ -138,6 +164,20 @@ type SpaceProject = {
   readonly archivedAt?: string | null | undefined;
 };
 
+/** Keys of the projects made as Spaces, in a folder of their own. */
+export function spaceProjectKeys(
+  projects: ReadonlyArray<Pick<SpaceProject, "environmentId" | "id" | "workspaceRoot">>,
+  newProjectsRootOf: (environmentId: string) => string | null | undefined,
+) {
+  return new Set(
+    projects
+      .filter((project) =>
+        isSpaceFolder(project.workspaceRoot, newProjectsRootOf(project.environmentId)),
+      )
+      .map((project) => spaceProjectKey(project.environmentId, project.id)),
+  );
+}
+
 /**
  * Every Space, one per project: a project made as a Space, or an older folder project that has an
  * orchestrator. A Space with no message yet has no orchestrator.
@@ -147,7 +187,8 @@ export function listSpaceEntries<P extends SpaceProject>(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   newProjectsRootOf: (environmentId: string) => string | null | undefined,
 ) {
-  const spaces = listSpaces(threads);
+  const spaceProjects = spaceProjectKeys(projects, newProjectsRootOf);
+  const spaces = listSpaces(threads, spaceProjects);
   return projects
     .flatMap((project) => {
       const space = spaces.find(
@@ -155,23 +196,31 @@ export function listSpaceEntries<P extends SpaceProject>(
           candidate.orchestrator.environmentId === project.environmentId &&
           candidate.orchestrator.projectId === project.id,
       );
-      const ownFolder = isSpaceFolder(
-        project.workspaceRoot,
-        newProjectsRootOf(project.environmentId),
-      );
+      const ownFolder = spaceProjects.has(spaceProjectKey(project.environmentId, project.id));
       // An older Space lives in a folder project of the user's; archiving that project is not
       // archiving the Space, so only a Space's own project shows as archived.
       if (!ownFolder && (!space || project.archivedAt != null)) return [];
-      const lastActivity =
-        space && space.lastActivity > project.updatedAt ? space.lastActivity : project.updatedAt;
+      const own =
+        space?.threads ??
+        threadsOfSpace(
+          threads,
+          { environmentId: project.environmentId, projectId: project.id },
+          null,
+          ownFolder,
+        );
+      const states = own.map(spaceThreadState);
+      const lastActivity = own.reduce(
+        (latest, thread) => (thread.updatedAt > latest ? thread.updatedAt : latest),
+        space && space.lastActivity > project.updatedAt ? space.lastActivity : project.updatedAt,
+      );
       return [
         {
           project,
           orchestrator: space?.orchestrator ?? null,
-          threads: space?.threads ?? [],
+          threads: own,
           lastActivity,
-          needsYou: space?.needsYou ?? 0,
-          working: space?.working ?? 0,
+          needsYou: space?.needsYou ?? states.filter((state) => state === "needs-you").length,
+          working: space?.working ?? states.filter((state) => state === "working").length,
           pinned: project.pinnedAt != null,
           archived: project.archivedAt != null,
           ownFolder,
