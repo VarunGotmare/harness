@@ -1,7 +1,7 @@
 import type { EnvironmentHeroLinesRequest } from "@t3tools/contracts";
 
 const MAX_WORDS = 8;
-export const HERO_LINES_PER_BATCH = 8;
+const HERO_LINES_PER_BATCH = 8;
 // Small models echo examples, so the parser drops these too.
 const TONE = [
   "Sunday shipping? Bold.",

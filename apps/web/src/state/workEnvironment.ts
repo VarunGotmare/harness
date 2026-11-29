@@ -17,7 +17,7 @@ function readStoredTarget(): EnvironmentId | null {
 }
 
 /** The saved computer Remote mode works on, or null for this computer. Kept per device. */
-export const remoteModeTargetAtom = Atom.make<EnvironmentId | null>(readStoredTarget()).pipe(
+const remoteModeTargetAtom = Atom.make<EnvironmentId | null>(readStoredTarget()).pipe(
   Atom.keepAlive,
   Atom.withLabel("vzn-remote-mode-target"),
 );
@@ -49,10 +49,6 @@ export const workEnvironmentIdAtom = Atom.make((get) =>
 
 export function useWorkEnvironmentId(): EnvironmentId | null {
   return useAtomValue(workEnvironmentIdAtom);
-}
-
-export function readWorkEnvironmentId(): EnvironmentId | null {
-  return appAtomRegistry.get(workEnvironmentIdAtom);
 }
 
 export function useRemoteModeTarget(): EnvironmentId | null {

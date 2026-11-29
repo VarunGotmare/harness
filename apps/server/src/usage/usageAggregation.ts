@@ -6,6 +6,7 @@ import type {
   UsageModelFilter,
   UsageModelSelector,
   UsageResolution,
+  UsageThreadBucket,
   UsageTokenTotals,
 } from "@t3tools/contracts";
 
@@ -49,6 +50,7 @@ const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 interface MutableBucket {
+  day: string;
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
@@ -152,8 +154,20 @@ export function canonicalModelFilter(
   };
 }
 
+interface MutableSessionCell {
+  readonly day: string;
+  readonly provider: UsageRecord["provider"];
+  readonly sessionId: string;
+  totals: { -readonly [K in keyof UsageTokenTotals]: number };
+  costUsd: number;
+  records: number;
+  unpricedRecords: number;
+}
+
 export interface AggregateResult {
   readonly buckets: readonly UsageBucket[];
+  /** Per-session daily usage, before the server names the threads that own these sessions. */
+  readonly threads: readonly UsageThreadBucket[];
   readonly duplicatesDropped: number;
   readonly outOfWindow: number;
 }
@@ -241,6 +255,7 @@ interface Contribution {
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
+  readonly #sessionCells = new Map<string, MutableSessionCell>();
   readonly #seen = new Map<string, Contribution>();
   readonly #toDay: (timestampMs: number) => string;
   readonly #hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null;
@@ -366,6 +381,36 @@ export class UsageAggregator {
         record.totals.outputTokens;
     }
     if (priced.costSource === "providerReported") bucket.providerReportedRecords += 1;
+    if (record.sessionId.length > 0) this.#addToSession(bucket.day, record, priced);
+  }
+
+  #addToSession(
+    day: string,
+    record: UsageRecord,
+    priced: { readonly costUsd: number; readonly costSource: UsageBucket["costSource"] },
+  ): void {
+    const key = `${day}\u0000${record.provider}\u0000${record.sessionId}`;
+    let cell = this.#sessionCells.get(key);
+    if (cell === undefined) {
+      cell = {
+        day,
+        provider: record.provider,
+        sessionId: record.sessionId,
+        totals: { ...EMPTY_TOTALS },
+        costUsd: 0,
+        records: 0,
+        unpricedRecords: 0,
+      };
+      this.#sessionCells.set(key, cell);
+    }
+    cell.totals.uncachedInputTokens += record.totals.uncachedInputTokens;
+    cell.totals.cachedInputTokens += record.totals.cachedInputTokens;
+    cell.totals.cacheCreationTokens += record.totals.cacheCreationTokens;
+    cell.totals.outputTokens += record.totals.outputTokens;
+    cell.totals.reasoningTokens += record.totals.reasoningTokens;
+    cell.costUsd += priced.costUsd;
+    cell.records += 1;
+    if (priced.costSource === "unpriced") cell.unpricedRecords += 1;
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -406,6 +451,7 @@ export class UsageAggregator {
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
+        day,
         totals: { ...EMPTY_TOTALS },
         costUsd: 0,
         cacheSavingsUsd: 0,
@@ -475,8 +521,22 @@ export class UsageAggregator {
         a.model.localeCompare(b.model),
     );
 
+    const threads: UsageThreadBucket[] = [];
+    for (const cell of this.#sessionCells.values()) {
+      threads.push({
+        day: cell.day as UsageDay,
+        provider: cell.provider,
+        sessionId: cell.sessionId,
+        totals: { ...cell.totals },
+        costUsd: roundUsd(cell.costUsd),
+        records: cell.records,
+        unpricedRecords: cell.unpricedRecords,
+      });
+    }
+
     return {
       buckets,
+      threads,
       duplicatesDropped: this.#duplicatesDropped,
       outOfWindow: this.#outOfWindow,
     };

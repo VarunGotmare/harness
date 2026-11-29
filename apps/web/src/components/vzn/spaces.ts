@@ -25,7 +25,7 @@ export function spaceOrchestratorKeys(threads: ReadonlyArray<SpaceThreadFields>)
 }
 
 /** Key of a project, for the set of projects made as Spaces. */
-export const spaceProjectKey = (environmentId: string, projectId: string) =>
+const spaceProjectKey = (environmentId: string, projectId: string) =>
   `${environmentId}:${projectId}`;
 
 /**

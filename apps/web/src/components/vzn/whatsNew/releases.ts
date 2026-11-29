@@ -9,6 +9,7 @@ import {
   PlugIcon,
   SmileIcon,
   RocketIcon,
+  ReceiptIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -61,6 +62,14 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         title: msg("Smart project memory"),
         body: msg(
           "When a decision comes up in chat, the agent suggests saving it as a card: Save, Edit or Dismiss. Every later thread in the Space or project reads what you saved. See and edit it all under Context > Memory, or in project settings.",
+        ),
+      },
+      {
+        id: "cost-per-thread",
+        icon: ReceiptIcon,
+        title: msg("See what each thread costs"),
+        body: msg(
+          "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
         ),
       },
     ],

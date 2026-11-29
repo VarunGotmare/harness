@@ -3278,7 +3278,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3290,7 +3293,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -13960,5 +13966,18 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
+  "bdb9ba59baf0723b": "Crew",
+  "4f7ce43b9ea31ded": "No crew member",
+  "86b1b1bdb323ad89": "1 thread",
+  "aaabbc8266e99034": "{count} threads",
+  "59a63084e5aa31b9": "Deleted thread",
+  "1bced47f9b9d10dc": "Crew member",
+  "c15316c5c90d74df": "Update this computer's server to see usage by thread.",
+  "12a7ba040f739fc1": "No thread activity in this window.",
+  "5ae2e7d54102e6eb": "Notes agents write as they work here. Every thread reads them.",
+  "bb4eeb92d899a756": "{count, plural, one {memory.md · # line. Every thread reads it.} other {memory.md · # lines. Every thread reads it.}}",
+  "92c58b5c7f289b45": "Memory files",
+  "ddf7e4c15d1f9136": "See what each thread costs",
+  "94ad627a4d9f6621": "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once."
 }

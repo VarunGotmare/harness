@@ -285,14 +285,18 @@ function ownedContribution(
   };
 }
 
-function bucketTokens(bucket: UsageBucket): number {
+function totalTokensOf(totals: UsageTokenTotals): number {
   // reasoningTokens is a subset of outputTokens and must not be added again.
   return (
-    bucket.totals.uncachedInputTokens +
-    bucket.totals.cachedInputTokens +
-    bucket.totals.cacheCreationTokens +
-    bucket.totals.outputTokens
+    totals.uncachedInputTokens +
+    totals.cachedInputTokens +
+    totals.cacheCreationTokens +
+    totals.outputTokens
   );
+}
+
+function bucketTokens(bucket: UsageBucket): number {
+  return totalTokensOf(bucket.totals);
 }
 
 export function isCompatibleUsageContractVersion(version: number, expected: number): boolean {
@@ -621,4 +625,72 @@ export function mergeUsage(
     contributingEnvironments,
     contractMismatches,
   };
+}
+
+export interface ThreadUsageTotals {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly records: number;
+  readonly unpricedRecords: number;
+  readonly days: readonly string[];
+}
+
+/**
+ * Totals each thread's usage across environments. A session is counted once even when two
+ * environments read the same transcripts, preferring the newest read.
+ */
+export function mergeThreadUsage(
+  environments: readonly EnvironmentUsage[],
+  keepProvider: (provider: UsageProviderKind) => boolean = () => true,
+): readonly ThreadUsageTotals[] {
+  const ordered = [...environments].sort(
+    (a, b) =>
+      (Date.parse(b.summary.readAt) || 0) - (Date.parse(a.summary.readAt) || 0) ||
+      a.environmentId.localeCompare(b.environmentId),
+  );
+  const seen = new Set<string>();
+  const byThread = new Map<
+    string,
+    {
+      environmentId: EnvironmentId;
+      threadId: string;
+      costUsd: number;
+      totalTokens: number;
+      records: number;
+      unpricedRecords: number;
+      days: Set<string>;
+    }
+  >();
+  for (const environment of ordered) {
+    for (const cell of environment.summary.threads ?? []) {
+      if (cell.threadId === undefined || !keepProvider(cell.provider)) continue;
+      const sessionKey = `${cell.provider}\u0000${cell.sessionId}\u0000${cell.day}`;
+      if (seen.has(sessionKey)) continue;
+      seen.add(sessionKey);
+      const key = `${environment.environmentId}\u0000${cell.threadId}`;
+      let entry = byThread.get(key);
+      if (entry === undefined) {
+        entry = {
+          environmentId: environment.environmentId,
+          threadId: cell.threadId,
+          costUsd: 0,
+          totalTokens: 0,
+          records: 0,
+          unpricedRecords: 0,
+          days: new Set(),
+        };
+        byThread.set(key, entry);
+      }
+      entry.costUsd += cell.costUsd;
+      entry.totalTokens += totalTokensOf(cell.totals);
+      entry.records += cell.records;
+      entry.unpricedRecords += cell.unpricedRecords;
+      entry.days.add(cell.day);
+    }
+  }
+  return [...byThread.values()]
+    .map((entry) => ({ ...entry, days: [...entry.days].sort() }))
+    .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
 }
