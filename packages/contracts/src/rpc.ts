@@ -526,6 +526,11 @@ import {
   VznPluginsRunInput,
   VznPluginsRunResult,
 } from "./vznPlugins.ts";
+import {
+  VznClaudeSetupError,
+  VznClaudeSetupInput,
+  VznClaudeSetupStatus,
+} from "./vznClaudeSetup.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -566,6 +571,7 @@ export const WS_METHODS = {
   vznPluginsMcpStatus: "vznPlugins.mcpStatus",
   vznPluginsOptions: "vznPlugins.options",
   vznPluginsRun: "vznPlugins.run",
+  vznClaudeSetup: "vznClaudeSetup.run",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1920,6 +1926,12 @@ const WsVznPluginsRunRpc = Rpc.make(WS_METHODS.vznPluginsRun, {
   error: Schema.Union([VznPluginsError, EnvironmentAuthorizationError]),
 });
 
+const WsVznClaudeSetupRpc = Rpc.make(WS_METHODS.vznClaudeSetup, {
+  payload: VznClaudeSetupInput,
+  success: VznClaudeSetupStatus,
+  error: Schema.Union([VznClaudeSetupError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2830,6 +2842,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVznPluginsMcpStatusRpc,
   WsVznPluginsOptionsRpc,
   WsVznPluginsRunRpc,
+  WsVznClaudeSetupRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

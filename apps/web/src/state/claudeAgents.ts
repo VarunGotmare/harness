@@ -93,3 +93,9 @@ export const vznPluginsRun = createEnvironmentRpcCommand(connectionAtomRuntime, 
   label: "environment-data:vzn-plugins:run",
   tag: WS_METHODS.vznPluginsRun,
 });
+
+/** First-run Claude Code install and sign-in on the host. */
+export const vznClaudeSetup = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-claude-setup",
+  tag: WS_METHODS.vznClaudeSetup,
+});
