@@ -4,7 +4,8 @@ name: Release VZN desktop
 # installers plus electron-updater feeds (latest-mac.yml, latest.yml) to a
 # GitHub release. Installed apps check that release repository for updates.
 #
-# Push a tag like v0.2.0, or run it by hand with a version.
+# Releases are built on our own machines and uploaded with scripts/vzn-release.ts.
+# This workflow only runs when started by hand, so pushing a tag builds nothing.
 #
 # Settings (repository Settings > Secrets and variables > Actions):
 #   vars.VZN_RELEASE_REPO        owner/name of the public repository that hosts releases
@@ -16,8 +17,6 @@ name: Release VZN desktop
 #   vars.VZN_MAC_SIGN_IDENTITY   certificate name (default "VZN Local Signing")
 
 on:
-  push:
-    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       version:
