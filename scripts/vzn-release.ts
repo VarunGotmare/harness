@@ -4,6 +4,7 @@
 // --publish makes the draft public once both are on it. Drafts are invisible to installed apps.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const repo = process.env.VZN_RELEASE_REPO ?? "YuvrajxGarg/vzn";
@@ -103,6 +104,48 @@ if (platforms.length === 0) {
   }
   process.exit(1);
 }
+// Installed Macs only accept an update signed by the same certificate as themselves (Squirrel.Mac
+// checks the designated requirement), and an ad-hoc app can never be updated at all.
+const macSignIdentity = process.env.VZN_MAC_SIGN_IDENTITY?.trim() || "VZN Local Signing";
+function verifyMacSignature(zipName: string) {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- plain Node release script, not Effect code
+  if (NodeOS.platform() !== "darwin") {
+    console.error(`Check ${zipName} on the Mac: only macOS can verify its signature.`);
+    process.exit(1);
+  }
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vzn-sig-"));
+  try {
+    const run = (command: string, commandArgs: string[]) =>
+      NodeChildProcess.spawnSync(command, commandArgs, { encoding: "utf8" });
+    const unzip = run("ditto", ["-x", "-k", NodePath.join(releaseDir, zipName), dir]);
+    const app = NodePath.join(dir, "VZN.app");
+    if (unzip.status !== 0 || !NodeFS.existsSync(app)) {
+      console.error(`Could not unpack VZN.app from ${zipName}.\n${unzip.stderr}`);
+      process.exit(1);
+    }
+    const details = run("codesign", ["-dvv", app]).stderr;
+    const verify = run("codesign", ["--verify", "--deep", "--strict", app]);
+    const problems = [
+      /Signature=adhoc/.test(details) ? "it is ad-hoc signed" : null,
+      details.includes(`Authority=${macSignIdentity}`)
+        ? null
+        : `it is not signed by "${macSignIdentity}"`,
+      verify.status === 0 ? null : `codesign --verify failed: ${verify.stderr.trim()}`,
+    ].filter((problem) => problem !== null);
+    if (problems.length > 0) {
+      console.error(
+        `${zipName} would break Mac auto-updates: ${problems.join("; ")}.\n` +
+          "Rebuild with `pnpm run dist:vzn:mac` (signs with the VZN certificate), then try again.",
+      );
+      process.exit(1);
+    }
+    console.log(`${zipName} is signed by "${macSignIdentity}".`);
+  } finally {
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+}
+if (platforms.includes("mac")) verifyMacSignature(`VZN-${version}-arm64.zip`);
+
 const toUpload = platforms.flatMap((platform) => required[platform]);
 
 console.log(`${tag} → ${repo} (${platforms.join(" + ")} from ${releaseDir})`);

@@ -282,6 +282,35 @@ export class UnsupportedDesktopBuildArchitectureError extends Schema.TaggedError
   }
 }
 
+export class MacUpdateSigningRequiredError extends Schema.TaggedError<MacUpdateSigningRequiredError>()(
+  "MacUpdateSigningRequiredError",
+  {},
+) {
+  override get message(): string {
+    return [
+      "This Mac build would be ad-hoc signed, and installed copies of VZN refuse updates that are not",
+      "signed with the same certificate they were. Build it with the VZN certificate instead:",
+      '  VZN_MAC_SIGN_IDENTITY="VZN Local Signing" <build command> --signed',
+      "(or `pnpm run dist:vzn:mac`). Set VZN_ALLOW_UNSIGNED_MAC=1 for a local test build that will never be released.",
+    ].join("\n");
+  }
+}
+
+/**
+ * Squirrel.Mac installs an update only if it satisfies the running app's designated requirement.
+ * An ad-hoc app's requirement is its own cdhash, so no later build can ever update it.
+ */
+export function requiresMacUpdateSigning(input: {
+  readonly platform: typeof BuildPlatform.Type;
+  readonly signed: boolean;
+  readonly mockUpdates: boolean;
+  readonly selfSignIdentity: string | undefined;
+  readonly allowUnsigned: boolean;
+}): boolean {
+  if (input.platform !== "mac" || input.mockUpdates || input.allowUnsigned) return false;
+  return !input.signed || input.selfSignIdentity === undefined;
+}
+
 const InvalidMockUpdateServerPortReason = Schema.Literals([
   "not-numeric",
   "not-integer",
@@ -3691,6 +3720,19 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const hostPlatform = yield* HostProcess.Platform;
   if (hostPlatform === "linux" && options.platform === "linux") {
     yield* preflightLinuxDesktopBuild(options.arch);
+  }
+  if (
+    requiresMacUpdateSigning({
+      platform: options.platform,
+      signed: options.signed,
+      mockUpdates: options.mockUpdates,
+      selfSignIdentity: Option.getOrUndefined(yield* MacSelfSignIdentityConfig),
+      allowUnsigned: yield* Config.Boolean("VZN_ALLOW_UNSIGNED_MAC").pipe(
+        Config.withDefault(false),
+      ),
+    })
+  ) {
+    return yield* new MacUpdateSigningRequiredError();
   }
   if (hostPlatform === "darwin" && options.platform === "mac") {
     yield* preflightMacDesktopBuild(options.arch);
