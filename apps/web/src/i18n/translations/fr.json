@@ -13961,6 +13961,7 @@
   "b5e1a518babe2868": "A une question pour vous",
   "9c0a8129eb2c5961": "Attend votre approbation",
   "74a70575448e22cd": "Répondre",
+  "926c1bc5333519eb": "Cet ordinateur ne peut pas envoyer d'alertes au téléphone pour le moment. Mettez VZN à jour dessus, puis rouvrez cette page.",
   "30522fb3ff0f5cff": "Alertes sur cet appareil quand un fil attend votre approbation, pose une question ou se termine, même quand VZN est fermé.",
   "73255f0267bdf728": "Sur iPhone, touchez Partager, puis Sur l'écran d'accueil. Ouvrez VZN depuis l'écran d'accueil et activez-le là.",
   "12592b05051d9b8c": "Les alertes du téléphone nécessitent HTTPS. Activez Tailscale HTTPS dans Partage et accès, puis ouvrez VZN depuis cette adresse.",

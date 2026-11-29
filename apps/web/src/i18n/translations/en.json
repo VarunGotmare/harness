@@ -13969,6 +13969,7 @@
   "b5e1a518babe2868": "Has a question for you",
   "9c0a8129eb2c5961": "Needs your approval",
   "74a70575448e22cd": "Answer",
+  "926c1bc5333519eb": "This computer can't send phone alerts right now. Update VZN on it, then reopen this page.",
   "30522fb3ff0f5cff": "Alerts on this device when a thread needs your approval, asks a question, or finishes, even when VZN is closed.",
   "73255f0267bdf728": "On iPhone, tap Share, then Add to Home Screen. Open VZN from your home screen and turn this on there.",
   "12592b05051d9b8c": "Phone alerts need HTTPS. Turn on Tailscale HTTPS in Sharing & access and open VZN from that address.",

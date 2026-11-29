@@ -39,7 +39,9 @@ function PhoneNotificationRow({
   const searchableSetting = useSearchableSetting();
   const registry = useContext(RegistryContext);
   const statusAtom = vznPushStatus({ environmentId, input: {} });
-  const status = AsyncResult.getOrElse(useAtomValue(statusAtom), () => null);
+  const statusResult = useAtomValue(statusAtom);
+  const status = AsyncResult.getOrElse(statusResult, () => null);
+  const statusFailed = AsyncResult.isFailure(statusResult);
   const subscribe = useAtomCommand(vznPushSubscribe, { reportFailure: false });
   const unsubscribe = useAtomCommand(vznPushUnsubscribe, { reportFailure: false });
   const sendTest = useAtomCommand(vznPushTest, { reportFailure: false });
@@ -97,21 +99,25 @@ function PhoneNotificationRow({
 
   const description =
     message ??
-    (support === "supported"
+    (support === "supported" && statusFailed
       ? gt(
-          "Alerts on this device when a thread needs your approval, asks a question, or finishes, even when VZN is closed.",
+          "This computer can't send phone alerts right now. Update VZN on it, then reopen this page.",
         )
-      : support === "needs-home-screen"
+      : support === "supported"
         ? gt(
-            "On iPhone, tap Share, then Add to Home Screen. Open VZN from your home screen and turn this on there.",
+            "Alerts on this device when a thread needs your approval, asks a question, or finishes, even when VZN is closed.",
           )
-        : support === "needs-https"
+        : support === "needs-home-screen"
           ? gt(
-              "Phone alerts need HTTPS. Turn on Tailscale HTTPS in Sharing & access and open VZN from that address.",
+              "On iPhone, tap Share, then Add to Home Screen. Open VZN from your home screen and turn this on there.",
             )
-          : gt(
-              "Get alerts on your phone when a thread needs you or finishes. Open a pairing link on your phone, add VZN to its home screen, then turn this on there.",
-            ));
+          : support === "needs-https"
+            ? gt(
+                "Phone alerts need HTTPS. Turn on Tailscale HTTPS in Sharing & access and open VZN from that address.",
+              )
+            : gt(
+                "Get alerts on your phone when a thread needs you or finishes. Open a pairing link on your phone, add VZN to its home screen, then turn this on there.",
+              ));
 
   return (
     <SettingsRow

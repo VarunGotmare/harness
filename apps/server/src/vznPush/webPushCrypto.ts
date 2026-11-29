@@ -1,3 +1,4 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no ECDH, HKDF or AES-GCM.
 import * as NodeCrypto from "node:crypto";
 
 // Web Push message encryption (RFC 8291, aes128gcm) and VAPID (RFC 8292) with node:crypto,
