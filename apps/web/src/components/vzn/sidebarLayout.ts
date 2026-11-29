@@ -16,14 +16,15 @@ export interface SidebarLayout {
 }
 
 export const MAIN_SECTION = "main";
-export const MODS_SECTION = "mods";
+// Older layouts kept mods in an untitled section of this id; it now folds into the one above.
+const LEGACY_MODS_SECTION = "mods";
 
 export const modItem = (id: string) => `mod:${id}`;
-export const isModItem = (item: string) => item.startsWith("mod:");
+const isModItem = (item: string) => item.startsWith("mod:");
 
 /**
  * Places every available item exactly once. Saved order wins; items that no longer exist drop out,
- * and new ones join the end of the main section (pages) or the section holding most mods (mods).
+ * and new ones join the end of the first section, or for mods the section holding most mods.
  */
 export function resolveSidebarLayout(
   saved: SidebarLayout | null,
@@ -32,12 +33,14 @@ export function resolveSidebarLayout(
   const exists = new Set(available);
   const hidden = (saved?.hidden ?? []).filter((item) => exists.has(item));
   const placed = new Set<string>(hidden);
-  const sections = (
-    saved?.sections ?? [
-      { id: MAIN_SECTION, title: "", items: [] },
-      { id: MODS_SECTION, title: "", items: [] },
-    ]
-  ).map((section) => ({
+  const merged: SidebarSection[] = [];
+  for (const section of saved?.sections ?? []) {
+    const previous = merged.at(-1);
+    if (previous && section.id === LEGACY_MODS_SECTION && section.title === "") {
+      merged[merged.length - 1] = { ...previous, items: [...previous.items, ...section.items] };
+    } else merged.push(section);
+  }
+  const sections = merged.map((section) => ({
     ...section,
     items: section.items.filter((item) => {
       if (!exists.has(item) || placed.has(item)) return false;
@@ -51,11 +54,10 @@ export function resolveSidebarLayout(
     sections
       .map((section, index) => ({ index, mods: section.items.filter(isModItem).length }))
       .toSorted((a, b) => b.mods - a.mods)
-      .find((entry) => entry.mods > 0)?.index ??
-    sections.findIndex((section) => section.id === MODS_SECTION);
+      .find((entry) => entry.mods > 0)?.index ?? 0;
   for (const item of available) {
     if (placed.has(item)) continue;
-    const target = isModItem(item) && modHome >= 0 ? modHome : 0;
+    const target = isModItem(item) ? modHome : 0;
     sections[target] = { ...sections[target]!, items: [...sections[target]!.items, item] };
   }
   return { sections, hidden };

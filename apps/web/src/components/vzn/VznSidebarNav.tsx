@@ -10,12 +10,10 @@ import {
 } from "react";
 import {
   ActivityIcon,
-  BlocksIcon,
   ChevronRightIcon,
   FileIcon,
   FolderIcon,
   ListChecksIcon,
-  PlusIcon,
   RepeatIcon,
   SquarePenIcon,
   UsersIcon,
@@ -33,10 +31,8 @@ import { sidebarMods, useMods } from "./mods/useMods";
 import {
   addSection,
   hideItem,
-  isModItem,
   MAIN_SECTION,
   modItem,
-  MODS_SECTION,
   moveItem,
   moveSection,
   removeSection,
@@ -93,7 +89,6 @@ export function VznSidebarNav({
   const [drag, setDrag] = useState<Drag>(null);
   const [drop, setDrop] = useState<DropTarget | { sectionBefore: string | null } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [building, setBuilding] = useState(false);
   const [changing, setChanging] = useState<VznMod | null>(null);
 
   const needsYou = threads.filter(
@@ -151,12 +146,13 @@ export function VznSidebarNav({
 
   const layout = resolveSidebarLayout(prefs.sidebarLayout, [...items.keys()]);
   const save = (next: SidebarLayout) => setVznPrefs({ sidebarLayout: next });
-  const sectionTitle = (section: SidebarSection) =>
-    section.title || (section.id === MODS_SECTION ? gt("Mods") : "");
+  const sectionTitle = (section: SidebarSection) => section.title;
 
-  const newSection = () => {
+  /** Starts a section, holding `item` when given, and puts its name up for editing. */
+  const newSection = (item?: string) => {
     const id = randomUUID();
-    save(addSection(layout, id, gt("New section")));
+    const added = addSection(layout, id, gt("New section"));
+    save(item ? moveItem(added, item, { sectionId: id, beforeItem: null }) : added);
     setRenaming(id);
   };
 
@@ -185,7 +181,7 @@ export function VznSidebarNav({
     const clicked = await showMenu(event, [
       ...(item.mod ? [{ id: "change", label: gt("Change with Claude"), icon: "bot" }] : []),
       ...(targets.length > 0 ? [{ id: "move", label: gt("Move to"), children: targets }] : []),
-      { id: "new-section", label: gt("New section") },
+      { id: "new-section", label: gt("New section with this") },
       {
         id: "hide",
         label: item.mod ? gt("Unpin from sidebar") : gt("Hide from sidebar"),
@@ -198,7 +194,7 @@ export function VznSidebarNav({
     if (clicked.startsWith("move:")) {
       save(moveItem(layout, item.id, { sectionId: clicked.slice(5), beforeItem: null }));
     } else if (clicked === "change" && item.mod) setChanging(item.mod);
-    else if (clicked === "new-section") newSection();
+    else if (clicked === "new-section") newSection(item.id);
     else if (clicked === "hide") {
       if (item.mod) void setSwitches(item.mod.id, { pinned: false });
       else save(hideItem(layout, item.id));
@@ -264,7 +260,6 @@ export function VznSidebarNav({
           {layout.sections.map((section) => {
             const title = sectionTitle(section);
             const headerless = section.id === MAIN_SECTION && title === "";
-            const isModsHome = section.items.some(isModItem) || section.id === MODS_SECTION;
             const dropBeforeSection =
               drop !== null && "sectionBefore" in drop && drop.sectionBefore === section.id;
             return (
@@ -338,16 +333,6 @@ export function VznSidebarNav({
                           {title || gt("Untitled")}
                         </span>
                       )}
-                      {isModsHome ? (
-                        <button
-                          type="button"
-                          aria-label={gt("New mod")}
-                          onClick={() => setBuilding(true)}
-                          className="inline-flex size-5 items-center justify-center rounded-md hover:bg-accent hover:text-foreground"
-                        >
-                          <PlusIcon className="size-3.5" />
-                        </button>
-                      ) : null}
                     </div>
                   </SidebarMenuItem>
                 )}
@@ -389,16 +374,6 @@ export function VznSidebarNav({
                         </SidebarMenuItem>
                       );
                     })}
-                {!section.collapsed &&
-                section.id === MODS_SECTION &&
-                !section.items.some(isModItem) ? (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton size="sm" onClick={() => setBuilding(true)}>
-                      <BlocksIcon />
-                      <span className="flex-1 text-muted-foreground">{gt("Build a mod")}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ) : null}
                 {indicator(
                   drop !== null &&
                     "sectionId" in drop &&
@@ -417,16 +392,8 @@ export function VznSidebarNav({
             }}
           >
             {indicator(drop !== null && "sectionBefore" in drop && drop.sectionBefore === null)}
-            <div className="flex h-6 items-center gap-3 px-2 text-muted-foreground text-xs">
-              <button
-                type="button"
-                onClick={newSection}
-                className="inline-flex items-center gap-1 hover:text-foreground"
-              >
-                <PlusIcon className="size-3" />
-                {gt("New section")}
-              </button>
-              {layout.hidden.length > 0 ? (
+            {layout.hidden.length > 0 ? (
+              <div className="flex h-6 items-center px-2 text-muted-foreground text-xs">
                 <button
                   type="button"
                   onClick={(event) => void hiddenMenu(event)}
@@ -434,12 +401,11 @@ export function VznSidebarNav({
                 >
                   {gt("{count} hidden", { count: layout.hidden.length })}
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      {building ? <NewModDialog onClose={() => setBuilding(false)} /> : null}
       {changing ? <NewModDialog existing={changing} onClose={() => setChanging(null)} /> : null}
     </div>
   );
