@@ -126,52 +126,209 @@ export function bestStreak(activeDays: ReadonlySet<string>): number {
   return best;
 }
 
-const LEVEL_TITLES = [
-  "Rookie",
-  "Button Masher",
-  "Prompt Smith",
-  "Byte Knight",
-  "Code Ninja",
-  "Token Titan",
-  "Mainframe Mage",
-  "Neural Overlord",
-  "Singularity",
-  "Final Boss",
-] as const;
-
 export type LevelTier = "bronze" | "silver" | "gold" | "diamond" | "mythic";
 
-/** Tokens needed to reach `level`: 0, 200K, 600K, 1.4M, 3M… doubling the step each time. */
+export type RankTier =
+  | "bronze"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "diamond"
+  | "ruby"
+  | "emerald"
+  | "mythic"
+  | "legendary"
+  | "cosmic";
+
+const RANK_TIERS: ReadonlyArray<RankTier> = [
+  "bronze",
+  "silver",
+  "gold",
+  "platinum",
+  "diamond",
+  "ruby",
+  "emerald",
+  "mythic",
+  "legendary",
+  "cosmic",
+];
+
+/** 100 titles, one per 10 levels; each tier of 100 levels gets ten. */
+const RANK_TITLES: ReadonlyArray<string> = [
+  // Bronze
+  "Rookie",
+  "Button Masher",
+  "Copy Paster",
+  "Prompt Padawan",
+  "Tab Hoarder",
+  "Bug Magnet",
+  "Script Kiddie",
+  "Merge Monkey",
+  "Semicolon Sniper",
+  "Stack Tracer",
+  // Silver
+  "Prompt Smith",
+  "Byte Knight",
+  "Loop Rider",
+  "Regex Ranger",
+  "Cache Raider",
+  "Diff Diver",
+  "Commit Cowboy",
+  "Branch Bandit",
+  "Lint Slayer",
+  "Token Tamer",
+  // Gold
+  "Code Ninja",
+  "Refactor Ronin",
+  "Hotfix Hero",
+  "Pipeline Pilot",
+  "Shell Samurai",
+  "Kernel Knight",
+  "Patch Paladin",
+  "API Alchemist",
+  "Daemon Hunter",
+  "Thread Weaver",
+  // Platinum
+  "Token Titan",
+  "Context Crusher",
+  "Agent Wrangler",
+  "Crew Commander",
+  "Prompt Sorcerer",
+  "Model Whisperer",
+  "Swarm Captain",
+  "Ship Machine",
+  "Build Breaker",
+  "Deploy Dragon",
+  // Diamond
+  "Mainframe Mage",
+  "Silicon Sage",
+  "Logic Lord",
+  "Byte Baron",
+  "Compile King",
+  "Quantum Coder",
+  "Data Druid",
+  "Vector Viking",
+  "Tensor Templar",
+  "Matrix Monk",
+  // Ruby
+  "Neural Overlord",
+  "Gradient Ghost",
+  "Latent Legend",
+  "Attention Archon",
+  "Weight Warlock",
+  "Inference Emperor",
+  "Embedding Elder",
+  "Transformer Tyrant",
+  "Loss Lich",
+  "Epoch Eternal",
+  // Emerald
+  "Cyber Shogun",
+  "Grid Guardian",
+  "Neon Nomad",
+  "Synth Sovereign",
+  "Chrome Champion",
+  "Pixel Pharaoh",
+  "Glitch God",
+  "Circuit Saint",
+  "Voltage Viceroy",
+  "Photon Prince",
+  // Mythic
+  "Singularity",
+  "Cosmic Compiler",
+  "Star Forger",
+  "Nebula Navigator",
+  "Galaxy Brain",
+  "Void Walker",
+  "Comet Coder",
+  "Orbit Oracle",
+  "Supernova Savant",
+  "Event Horizon",
+  // Legendary
+  "Chrono Keeper",
+  "Reality Hacker",
+  "Dimension Drifter",
+  "Multiverse Maker",
+  "Infinity Engine",
+  "Omega Operator",
+  "Prime Mover",
+  "Eternal Engineer",
+  "Paradox Prophet",
+  "World Builder",
+  // Cosmic
+  "Demigod",
+  "Titan of Tokens",
+  "Architect of Everything",
+  "The Algorithm",
+  "Source Code",
+  "Root Access",
+  "Kernel of Creation",
+  "Big Bang",
+  "The Last Prompt",
+  "Final Boss",
+];
+
+const LEVELS_PER_TITLE = 10;
+export const MAX_RANK = RANK_TITLES.length * LEVELS_PER_TITLE;
+
+/**
+ * Lifetime tokens needed to reach `level`. Quadratic, so it slows down without stalling:
+ * level 100 is about 3.5B tokens, level 1000 about 360B, years of heavy daily use.
+ */
 export function levelThreshold(level: number): number {
-  return 200_000 * (2 ** Math.max(0, level - 1) - 1);
+  return 360_000 * (level - 1) ** 2;
+}
+
+/** The title for a level; after level 1000 it keeps counting as "Final Boss +n". */
+function rankTitle(level: number): string {
+  const last = RANK_TITLES.at(-1) ?? "";
+  if (level > MAX_RANK) return `${last} +${level - MAX_RANK}`;
+  return RANK_TITLES[Math.floor((level - 1) / LEVELS_PER_TITLE)] ?? last;
 }
 
 export interface Level {
   readonly level: number;
   readonly title: string;
+  /** The next different title, and the XP still needed to reach it. */
   readonly nextTitle: string;
-  readonly tier: LevelTier;
+  readonly toNextTitle: number;
+  readonly tier: RankTier;
   /** 0 to 1, how far through this level. */
   readonly progress: number;
   readonly toNext: number;
 }
 
-export function levelFor(tokens: number): Level {
-  let level = 1;
-  while (level < 99 && tokens >= levelThreshold(level + 1)) level += 1;
+export function levelFor(xp: number): Level {
+  const level = Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 360_000)) + 1);
   const floor = levelThreshold(level);
   const ceiling = levelThreshold(level + 1);
-  const titleFor = (n: number) =>
-    LEVEL_TITLES[Math.min(n, LEVEL_TITLES.length) - 1] ?? "Final Boss";
-  const tiers: ReadonlyArray<LevelTier> = ["bronze", "silver", "gold", "diamond", "mythic"];
+  const nextTitleLevel =
+    level >= MAX_RANK
+      ? level + 1
+      : (Math.floor((level - 1) / LEVELS_PER_TITLE) + 1) * LEVELS_PER_TITLE + 1;
   return {
     level,
-    title: titleFor(level),
-    nextTitle: titleFor(level + 1),
-    tier: tiers[Math.min(tiers.length - 1, Math.floor((level - 1) / 2))] ?? "mythic",
-    progress: Math.min(1, Math.max(0, (tokens - floor) / (ceiling - floor))),
-    toNext: Math.max(0, ceiling - tokens),
+    title: rankTitle(level),
+    nextTitle: rankTitle(nextTitleLevel),
+    toNextTitle: Math.max(0, levelThreshold(nextTitleLevel) - xp),
+    tier: RANK_TIERS[Math.min(RANK_TIERS.length - 1, Math.floor((level - 1) / 100))] ?? "cosmic",
+    progress: Math.min(1, Math.max(0, (xp - floor) / (ceiling - floor))),
+    toNext: Math.max(0, ceiling - xp),
   };
+}
+
+/**
+ * Lifetime XP: usage only covers the last 30 days, so each day's tokens are kept on the device
+ * and merged with what usage reports now (the larger count wins for a day seen twice).
+ */
+export function mergeXpDays(
+  stored: Readonly<Record<string, number>>,
+  days: ReadonlyArray<{ day: string; tokens: number }>,
+): Record<string, number> {
+  const merged = { ...stored };
+  for (const day of days) {
+    if (day.tokens > (merged[day.day] ?? 0)) merged[day.day] = day.tokens;
+  }
+  return merged;
 }
 
 export type BadgeId =

@@ -12,6 +12,8 @@ import {
   levelFor,
   levelThreshold,
   MAX_BADGE_LEVEL,
+  MAX_RANK,
+  mergeXpDays,
   streakDays,
   topCounts,
 } from "./newChatStats";
@@ -123,26 +125,46 @@ describe("bestStreak", () => {
 });
 
 describe("levelFor", () => {
-  it("starts at level 1", () => {
+  it("starts at Rookie, level 1", () => {
     expect(levelFor(0)).toMatchObject({
       level: 1,
       title: "Rookie",
+      nextTitle: "Button Masher",
       tier: "bronze",
       progress: 0,
-      toNext: 200_000,
+      toNext: 360_000,
     });
   });
 
-  it("doubles the step each level", () => {
-    expect(levelThreshold(2)).toBe(200_000);
-    expect(levelThreshold(3)).toBe(600_000);
-    expect(levelFor(21_900_000)).toMatchObject({
-      level: 7,
-      title: "Mainframe Mage",
-      nextTitle: "Neural Overlord",
-      tier: "diamond",
+  it("changes title every 10 levels and tier every 100", () => {
+    expect(levelFor(levelThreshold(11))).toMatchObject({ level: 11, title: "Button Masher" });
+    expect(levelFor(6_000_000_000)).toMatchObject({
+      level: 130,
+      title: "Loop Rider",
+      nextTitle: "Regex Ranger",
+      tier: "silver",
     });
-    expect(levelFor(21_900_000).toNext).toBe(25_400_000 - 21_900_000);
+    expect(levelFor(levelThreshold(1000))).toMatchObject({ title: "Final Boss", tier: "cosmic" });
+  });
+
+  it("keeps going past level 1000", () => {
+    expect(MAX_RANK).toBe(1000);
+    expect(levelFor(levelThreshold(1003))).toMatchObject({
+      level: 1003,
+      title: "Final Boss +3",
+      nextTitle: "Final Boss +4",
+    });
+  });
+});
+
+describe("mergeXpDays", () => {
+  it("keeps old days and takes the larger count for a day seen again", () => {
+    expect(
+      mergeXpDays({ "2026-10-01": 50, "2026-11-28": 10 }, [
+        { day: "2026-11-28", tokens: 30 },
+        { day: "2026-11-29", tokens: 5 },
+      ]),
+    ).toEqual({ "2026-10-01": 50, "2026-11-28": 30, "2026-11-29": 5 });
   });
 });
 

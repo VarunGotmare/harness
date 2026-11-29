@@ -11,6 +11,8 @@ import {
   type Badge,
   type BadgeId,
   type LevelTier,
+  mergeXpDays,
+  type RankTier,
   LEVELS_PER_TIER,
   MAX_BADGE_LEVEL,
   badges,
@@ -185,12 +187,17 @@ const SHIELD: Sprite = [
   "....aaa....",
 ];
 
-const TIERS: Record<LevelTier, { readonly light: string; readonly dark: string }> = {
+const TIERS: Record<RankTier, { readonly light: string; readonly dark: string }> = {
   bronze: { light: "#e0975a", dark: "#8a5228" },
   silver: { light: "#d5dce6", dark: "#7d8798" },
   gold: { light: "#ffd25b", dark: "#b8861f" },
+  platinum: { light: "#b8f0e6", dark: "#4fa597" },
   diamond: { light: "#6fe3ff", dark: "#2a86c4" },
+  ruby: { light: "#ff6b81", dark: "#a3243b" },
+  emerald: { light: "#5cf0a0", dark: "#1f8a55" },
   mythic: { light: "#ff7fc0", dark: "#7c4dff" },
+  legendary: { light: "#ffb547", dark: "#c2410c" },
+  cosmic: { light: "#e9e4ff", dark: "#5b21b6" },
 };
 
 const DEFAULT_HOST = { hex: "#f5c84c", faceId: "smile", name: "VZN" } as const;
@@ -288,9 +295,9 @@ function StreakCard({
 
 const XP_BLOCKS = 16;
 
-function LevelCard({ tokens }: { readonly tokens: number }) {
+function LevelCard({ xp }: { readonly xp: number }) {
   const gt = useGT();
-  const level = levelFor(tokens);
+  const level = levelFor(xp);
   const tier = TIERS[level.tier];
   const filled = Math.max(1, Math.round(level.progress * XP_BLOCKS));
   return (
@@ -303,7 +310,10 @@ function LevelCard({ tokens }: { readonly tokens: number }) {
           sprite={SHIELD}
         />
         <span
-          className="absolute top-[9px] font-bold font-mono text-base text-white"
+          className={cn(
+            "absolute top-[9px] font-bold font-mono text-white",
+            level.level >= 1000 ? "text-3xs" : level.level >= 100 ? "text-2xs" : "text-base",
+          )}
           style={{ textShadow: `0 1px 0 ${tier.dark}` }}
         >
           {level.level}
@@ -311,7 +321,7 @@ function LevelCard({ tokens }: { readonly tokens: number }) {
       </div>
       <div className="min-w-0 flex-1">
         <div className="vzn-stat-label" style={{ color: tier.light }}>
-          {gt("Rank {level} · {tier}", { level: level.level, tier: level.tier })}
+          {gt("Level {level} · {tier}", { level: level.level, tier: level.tier })}
         </div>
         <div className="truncate font-semibold text-base leading-tight">{level.title}</div>
         <div
@@ -337,9 +347,9 @@ function LevelCard({ tokens }: { readonly tokens: number }) {
           ))}
         </div>
         <div className="mt-1 truncate text-muted-foreground text-xs">
-          {gt("{tokens} XP to {next}", {
+          {gt("{tokens} XP to level {next}", {
             tokens: formatTokens(level.toNext),
-            next: level.nextTitle,
+            next: level.level + 1,
           })}
         </div>
       </div>
@@ -731,6 +741,31 @@ function BadgeShelf({
   );
 }
 
+const XP_KEY = "vzn:xp-days";
+
+function readXpDays(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(XP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function useLifetimeXp(days: ReadonlyArray<{ day: string; tokens: number }>): number {
+  const merged = mergeXpDays(readXpDays(), days);
+  const mergedKey = JSON.stringify(merged);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps each day's tokens in localStorage so XP outlives the 30-day usage window
+  useEffect(() => {
+    try {
+      localStorage.setItem(XP_KEY, mergedKey);
+    } catch {
+      // Without storage, XP covers the last 30 days only.
+    }
+  }, [mergedKey]);
+  return Object.values(merged).reduce((sum, tokens) => sum + tokens, 0);
+}
+
 /** The user's own numbers under the composer of a new chat, as a small game HUD. */
 export function VznNewChatStats() {
   const gt = useGT();
@@ -759,6 +794,7 @@ export function VznNewChatStats() {
   const limit = session ?? weekly;
   const limitLeft = limit ? Math.round(100 - limit.usedPercent) : null;
   const totals = data.usage?.totals;
+  const xp = useLifetimeXp(data.usage?.days ?? []);
   const shelf = badges({
     chats: data.threads,
     bestStreak: Math.max(streak, bestStreak(active)),
@@ -845,10 +881,10 @@ export function VznNewChatStats() {
       }),
     );
   }
-  const rank = levelFor(totals?.tokens ?? 0);
+  const rank = levelFor(xp);
   stats.push(
-    gt("{tokens} XP until you rank up to {next}.", {
-      tokens: formatTokens(rank.toNext),
+    gt("{tokens} XP until you become {next}.", {
+      tokens: formatTokens(rank.toNextTitle),
       next: rank.nextTitle,
     }),
   );
@@ -900,7 +936,7 @@ export function VznNewChatStats() {
       />
       <div className="grid gap-2 @lg:grid-cols-2 @2xl:grid-cols-[1fr_1.35fr_1fr]">
         <StreakCard streak={streak} week={week} />
-        <LevelCard tokens={totals?.tokens ?? 0} />
+        <LevelCard xp={xp} />
         <div className="@lg:col-span-2 @2xl:col-span-1">
           <LimitCard window={limit} now={now} />
         </div>
