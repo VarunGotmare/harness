@@ -1,4 +1,13 @@
-import { BlocksIcon, LayersIcon, MicIcon, PanelLeftIcon, PlugIcon } from "lucide-react";
+import {
+  BlocksIcon,
+  LayersIcon,
+  LayoutDashboardIcon,
+  MicIcon,
+  PanelLeftIcon,
+  PlugIcon,
+  SmileIcon,
+  RocketIcon,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
 
@@ -31,6 +40,31 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
     version: "0.4.0",
     steps: [
+      {
+        id: "dashboard",
+        icon: LayoutDashboardIcon,
+        title: msg("Your dashboard"),
+        body: msg(
+          "A new chat now opens on your dashboard: your usage limits, streaks, levels and badges, with your lead agent hosting.",
+        ),
+      },
+      {
+        id: "character-faces",
+        icon: SmileIcon,
+        title: msg("Character faces"),
+        body: msg(
+          "Your agents can wear pixel faces of film, TV and game characters, from Homelander to Kratos, each with its own animation. Pick one when you edit an agent, or describe your own and Claude designs it.",
+        ),
+        target: 'a[href="/agents"]',
+      },
+      {
+        id: "easier-setup",
+        icon: RocketIcon,
+        title: msg("Easier setup"),
+        body: msg(
+          "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
+        ),
+      },
       {
         id: "spaces",
         icon: LayersIcon,
