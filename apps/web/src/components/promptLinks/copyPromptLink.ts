@@ -15,7 +15,7 @@ import {
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { configuredHostedAppUrl } from "~/hostedPairing";
+import { hostedAppOrigin } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -31,9 +31,12 @@ export function promptLinkFor(
     readonly model: string | null;
   },
 ): string | null {
+  // Prompt links open on a hosted web app; without one there is nothing to share.
+  const origin = hostedAppOrigin();
+  if (origin === undefined) return null;
   const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : prompt.trim();
   if (trimmed.length === 0 || trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
-  return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
+  return buildNewThreadLink({ prompt: trimmed, ...context, origin });
 }
 
 export function promptLinkRepositoryOf(

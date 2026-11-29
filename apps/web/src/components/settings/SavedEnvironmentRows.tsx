@@ -174,7 +174,7 @@ export function SavedBackendListRow({
       toastManager.add({
         type: "success",
         title: gt("MCP URL copied"),
-        description: gt("Add it to an agent, e.g. claude mcp add --transport http t3 {url}", {
+        description: gt("Add it to an agent, e.g. claude mcp add --transport http vzn {url}", {
           url,
         }),
       });
@@ -778,13 +778,13 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={gt(
-            "This environment was removed from VZN Connect. Run `t3 connect link` on the host to link it again.",
+            "This environment was removed from VZN Connect. Run `vzn connect link` on the host to link it again.",
           )}
         />
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt("Run `t3 connect link` on the host, then restart VZN there.")}
+          description={gt("Run `vzn connect link` on the host, then restart VZN there.")}
         />
       )}
       {signedOut && showSwitch ? null : (

@@ -1,4 +1,4 @@
-// `test` for web scenarios: e2e's web test plus `t3`, which seeds state and opens the signed-in
+// `test` for web scenarios: e2e's web test plus `vzn`, which seeds state and opens the signed-in
 // app. `t3-mobile.ts` is the same for the iOS app.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -59,7 +59,7 @@ export interface T3Thread {
   readonly threadId: string;
 }
 
-export interface T3 extends T3State {
+export interface VZN extends T3State {
   /**
    * Opens the app, signed in, at a path or on a thread `t3.thread` returned. Opening the thread
    * by its link is the reliable way to reach it: a sidebar row covers its own title text.
@@ -323,7 +323,7 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
   return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
 });
 
-export const test = base.extend<{ t3: T3 }>({
+export const test = base.extend<{ t3: VZN }>({
   t3: async ({ app, browser }, use) => {
     const { state, cleanup } = makeState(T3_HOME);
     await use({

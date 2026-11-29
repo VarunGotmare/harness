@@ -4,13 +4,19 @@ import * as Schema from "effect/Schema";
 
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 
-export const THREAD_LINK_PROTOCOL = "t3-thread";
+export const THREAD_LINK_PROTOCOL = "vzn-thread";
+/** Links written before the rename still open their threads. */
+export const LEGACY_THREAD_LINK_PROTOCOL = "t3-thread";
+const LEGACY_PREFIX = `${LEGACY_THREAD_LINK_PROTOCOL}://`;
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
+// Hosted links from before the rename still parse; VZN itself copies vzn-thread links.
 const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+";
 const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
-const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
+const THREAD_HREF = String.raw`(?:vzn|t3)-thread:\/\/v[12]\/`;
+// What VZN copies when no hosted app is configured, so a pasted plain link still becomes a chip.
+const BARE_V2_LINK = String.raw`vzn-thread:\/\/v2\/${HOSTED_SEGMENT}\/${HOSTED_SEGMENT}`;
 // Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
 const LABEL = String.raw`(?:\\[^\n]|[^\\[\]\n])*`;
 const LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*`;
@@ -57,7 +63,7 @@ const THREAD_LINK_OUTSIDE_CODE = new RegExp(
     String.raw`\[${LABEL}\]\((?:<[^<>\n]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
     String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>`,
     // After a URL character the hosted link is part of a longer URL, such as a redirect target.
-    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK})(?![\w%/?#-])`,
+    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK}|${BARE_V2_LINK})(?![\w%/?#-])`,
   ].join("|"),
   "gm",
 );
@@ -162,8 +168,12 @@ const hostedSegment = (id: string) =>
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
 
-/** Opens the thread from anywhere: the hosted app offers the desktop app, the mobile app, or itself. */
-export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_APP_URL): string {
+/**
+ * With a hosted app `origin`, a web link that opens the thread from anywhere. Without one, the
+ * vzn-thread link, which pastes back into VZN as a thread chip.
+ */
+export function hostedThreadLink(ref: ScopedThreadRef, origin?: string): string {
+  if (origin === undefined) return `${V2_PREFIX}${ref.environmentId}/${ref.threadId}`;
   const path = `/threads/${hostedSegment(ref.environmentId)}/${hostedSegment(ref.threadId)}`;
   return new URL(path, origin).toString();
 }
@@ -186,8 +196,11 @@ function parseHostedThreadLink(href: string): ThreadLink | null {
  * The ids as written. Thread ids can hold percent escapes of their own, so they are not decoded,
  * except in a hosted link, which escapes them itself.
  */
-export function parseThreadLinkHref(href: string): ThreadLink | null {
-  if (href.startsWith(HOSTED_PREFIX)) return parseHostedThreadLink(href);
+export function parseThreadLinkHref(written: string): ThreadLink | null {
+  if (written.startsWith(HOSTED_PREFIX)) return parseHostedThreadLink(written);
+  const href = written.startsWith(LEGACY_PREFIX)
+    ? `${THREAD_LINK_PROTOCOL}://${written.slice(LEGACY_PREFIX.length)}`
+    : written;
   if (href.startsWith(V1_PREFIX)) {
     const threadId = Option.getOrNull(decodeThreadId(href.slice(V1_PREFIX.length)));
     return threadId === null ? null : { environmentId: null, threadId };
@@ -272,7 +285,11 @@ export function formatHostedThreadLink(
 }
 
 export function hasThreadLinks(markdown: string): boolean {
-  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(HOSTED_PREFIX);
+  return (
+    markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) ||
+    markdown.includes(`${LEGACY_PREFIX}v`) ||
+    markdown.includes(HOSTED_PREFIX)
+  );
 }
 
 /** Every thread the markdown's links can name, so their titles are keyed reads. */

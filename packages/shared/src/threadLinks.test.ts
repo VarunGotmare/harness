@@ -5,6 +5,7 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import {
   formatHostedThreadLink,
+  hasThreadLinks,
   formatThreadLink,
   guessThreadLinkRef,
   hostedThreadLink,
@@ -69,36 +70,36 @@ describe("thread link destinations", () => {
 
 describe("thread links", () => {
   it("takes the ids verbatim, percent escapes included", () => {
-    expect(parseThreadLinkHref("t3-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
-    expect(parseThreadLinkHref("t3-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
+    expect(parseThreadLinkHref("vzn-thread://v1/mcp:1234")).toEqual(v1("mcp:1234"));
+    expect(parseThreadLinkHref("vzn-thread://v1/thread:delegated-task:mcp%3A1")).toEqual(
       v1("thread:delegated-task:mcp%3A1"),
     );
-    expect(parseThreadLinkHref("t3-thread://v2/env-1/thread:a/b%3A1")).toEqual(
+    expect(parseThreadLinkHref("vzn-thread://v2/env-1/thread:a/b%3A1")).toEqual(
       ref("env-1", "thread:a/b%3A1"),
     );
   });
 
   it("rejects other links and an empty id", () => {
     expect(parseThreadLinkHref("https://t3.codes")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v1/ ")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2/env-1")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2/env-1/")).toBeNull();
-    expect(parseThreadLinkHref("t3-thread://v2//chat-1")).toBeNull();
+    expect(parseThreadLinkHref("vzn-thread://v1/")).toBeNull();
+    expect(parseThreadLinkHref("vzn-thread://v1/ ")).toBeNull();
+    expect(parseThreadLinkHref("vzn-thread://v2/env-1")).toBeNull();
+    expect(parseThreadLinkHref("vzn-thread://v2/env-1/")).toBeNull();
+    expect(parseThreadLinkHref("vzn-thread://v2//chat-1")).toBeNull();
   });
 
   it("resolves a percent-encoded id when the id as written names no thread", () => {
     const title = titlesIn({ local: { "thread:project:1": "Decoded", "provider%3A1": "Literal" } });
     expect(
       relabelThreadLinks(
-        "[a](t3-thread://v1/thread%3Aproject%3A1) [b](t3-thread://v1/provider%3A1)",
+        "[a](vzn-thread://v1/thread%3Aproject%3A1) [b](vzn-thread://v1/provider%3A1)",
         local,
         title,
       ),
-    ).toBe("[Decoded](t3-thread://v1/thread:project:1) [Literal](t3-thread://v1/provider%3A1)");
+    ).toBe("[Decoded](vzn-thread://v1/thread:project:1) [Literal](vzn-thread://v1/provider%3A1)");
     const untitled = titlesIn({ local: { "a%3A1": "", "a:1": "Other" } });
-    expect(relabelThreadLinks("[Kept](t3-thread://v1/a%3A1)", local, untitled)).toBe(
-      "[Kept](t3-thread://v1/a%3A1)",
+    expect(relabelThreadLinks("[Kept](vzn-thread://v1/a%3A1)", local, untitled)).toBe(
+      "[Kept](vzn-thread://v1/a%3A1)",
     );
   });
 
@@ -106,33 +107,33 @@ describe("thread links", () => {
     const title = titlesIn({ local: { t1: "Here" }, there: { t1: "There" } });
     expect(
       relabelThreadLinks(
-        "<t3-thread://v2/there/t1> and [old](t3-thread://v2/local/t1)",
+        "<vzn-thread://v2/there/t1> and [old](vzn-thread://v2/local/t1)",
         local,
         title,
       ),
-    ).toBe("[There](t3-thread://v2/there/t1) and [Here](t3-thread://v2/local/t1)");
+    ).toBe("[There](vzn-thread://v2/there/t1) and [Here](vzn-thread://v2/local/t1)");
   });
 
   it("reads an angle-bracketed destination as the labeled link, not an autolink", () => {
     const title = titlesIn({ local: { t1: "Here" }, there: { t1: "There" } });
     expect(
       relabelThreadLinks(
-        "[old](<t3-thread://v2/there/t1>) and [older](<t3-thread://v2/local/t1>)",
+        "[old](<vzn-thread://v2/there/t1>) and [older](<vzn-thread://v2/local/t1>)",
         local,
         title,
       ),
-    ).toBe("[There](t3-thread://v2/there/t1) and [Here](t3-thread://v2/local/t1)");
+    ).toBe("[There](vzn-thread://v2/there/t1) and [Here](vzn-thread://v2/local/t1)");
     expect(
-      relabelThreadLinks("[Kept label](<t3-thread://v2/local/t1>)", local, () => undefined),
+      relabelThreadLinks("[Kept label](<vzn-thread://v2/local/t1>)", local, () => undefined),
     ).toBe("Kept label");
-    expect(threadLinkRefs("[a](<t3-thread://v2/there/t2>)", local)).toEqual([ref("there", "t2")]);
+    expect(threadLinkRefs("[a](<vzn-thread://v2/there/t2>)", local)).toEqual([ref("there", "t2")]);
     for (const threadId of ["mcp:launch:qa(1)", "mcp:launch:qa)"]) {
       const thread = ref("there", threadId);
       const link = formatThreadLink(thread, "Original");
-      expect(link).toBe(`[Original](<t3-thread://v2/there/${threadId}>)`);
+      expect(link).toBe(`[Original](<vzn-thread://v2/there/${threadId}>)`);
       expect(threadLinkRefs(link, local)).toEqual([thread]);
       expect(relabelThreadLinks(link, local, () => "Renamed")).toBe(
-        `[Renamed](<t3-thread://v2/there/${threadId}>)`,
+        `[Renamed](<vzn-thread://v2/there/${threadId}>)`,
       );
       expect(relabelThreadLinks(link, local, () => undefined)).toBe("Original");
     }
@@ -141,15 +142,15 @@ describe("thread links", () => {
   it("turns a v2 link it cannot resolve into plain text, never the raw link", () => {
     expect(
       relabelThreadLinks(
-        "<t3-thread://v2/there/t1>, <t3-thread://v2/local/t1>, [Old title](t3-thread://v2/there/t1)",
+        "<vzn-thread://v2/there/t1>, <vzn-thread://v2/local/t1>, [Old title](vzn-thread://v2/there/t1)",
         local,
         () => undefined,
       ),
     ).toBe("Thread on another machine, Thread no longer available, Old title");
-    expect(relabelThreadLinks("[Old](t3-thread://v1/t1)", local, () => undefined)).toBe(
-      "[Old](t3-thread://v1/t1)",
+    expect(relabelThreadLinks("[Old](vzn-thread://v1/t1)", local, () => undefined)).toBe(
+      "[Old](vzn-thread://v1/t1)",
     );
-    expect(relabelThreadLinks("See <t3-thread://v1/gone>", local, () => undefined, japanese)).toBe(
+    expect(relabelThreadLinks("See <vzn-thread://v1/gone>", local, () => undefined, japanese)).toBe(
       "See スレッドは利用できなくなりました",
     );
   });
@@ -157,7 +158,7 @@ describe("thread links", () => {
   it.each(["\r", "\r\n", "\n"])(
     "keeps BOM-prefixed thread link examples literal with %j line endings",
     (eol) => {
-      const link = "<t3-thread://v2/local/t>";
+      const link = "<vzn-thread://v2/local/t>";
       for (const fence of ["~~~", "```"]) {
         const example = [`\uFEFF${fence}`, link, fence].join(eol);
         expect(replaceThreadLinks(`${example}${eol}${link}`, () => "linked")).toBe(
@@ -177,7 +178,7 @@ describe("thread links", () => {
     (indent, prose) => {
       for (const bom of ["", "\uFEFF"]) {
         const example = `${bom}${indent}~~~\n${prose.trimEnd()}\n${prose}See `;
-        expect(replaceThreadLinks(`${example}<t3-thread://v2/local/t>`, () => "linked")).toBe(
+        expect(replaceThreadLinks(`${example}<vzn-thread://v2/local/t>`, () => "linked")).toBe(
           `${example}linked`,
         );
       }
@@ -186,44 +187,47 @@ describe("thread links", () => {
 
   it("leaves links inside code spans and fences as written", () => {
     const markdown = [
-      "Live [old](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+      "Live [old](vzn-thread://v1/t1), literal `[old](vzn-thread://v1/t1)`.",
       "```md",
-      "<t3-thread://v2/local/t1>",
+      "<vzn-thread://v2/local/t1>",
       "```",
-      "After <t3-thread://v2/local/t1>",
+      "After <vzn-thread://v2/local/t1>",
     ].join("\n");
     expect(relabelThreadLinks(markdown, local, () => "New")).toBe(
       [
-        "Live [New](t3-thread://v1/t1), literal `[old](t3-thread://v1/t1)`.",
+        "Live [New](vzn-thread://v1/t1), literal `[old](vzn-thread://v1/t1)`.",
         "```md",
-        "<t3-thread://v2/local/t1>",
+        "<vzn-thread://v2/local/t1>",
         "```",
-        "After [New](t3-thread://v2/local/t1)",
+        "After [New](vzn-thread://v2/local/t1)",
       ].join("\n"),
     );
     const nested = [
       "> > ```md",
-      ">> <t3-thread://v2/local/t1>",
+      ">> <vzn-thread://v2/local/t1>",
       ">>```",
-      "> > <t3-thread://v2/local/t1>",
+      "> > <vzn-thread://v2/local/t1>",
     ];
     expect(relabelThreadLinks(nested.join("\n"), local, () => "New")).toBe(
-      [...nested.slice(0, 3), "> > [New](t3-thread://v2/local/t1)"].join("\n"),
+      [...nested.slice(0, 3), "> > [New](vzn-thread://v2/local/t1)"].join("\n"),
     );
     const labels: Array<string | undefined> = [];
-    const separated = "[Label\u2028> > example](t3-thread://v1/t1)";
+    const separated = "[Label\u2028> > example](vzn-thread://v1/t1)";
     expect(replaceThreadLinks(separated, (_link, label) => void labels.push(label))).toBe(
       separated,
     );
     expect(labels).toEqual(["Label\u2028> > example"]);
-    for (const escaped of ["\\``<t3-thread://v2/env-1/t1>`", "\\```<t3-thread://v2/env-1/t1>``"]) {
+    for (const escaped of [
+      "\\``<vzn-thread://v2/env-1/t1>`",
+      "\\```<vzn-thread://v2/env-1/t1>``",
+    ]) {
       expect(threadLinkRefs(escaped, local)).toEqual([]);
     }
   });
 
   it("ends code where CommonMark does, so a link after it stays live", () => {
-    const after = "See <t3-thread://v2/env-1/t1>";
-    const hidden = "<t3-thread://v2/local/in-code>";
+    const after = "See <vzn-thread://v2/env-1/t1>";
+    const hidden = "<vzn-thread://v2/local/in-code>";
     for (const markdown of [
       ["```ts", 'const fence = "```";', hidden, "```", after],
       ["> ```ts", '> const fence = "```";', `> ${hidden}`, "> ```", `> ${after}`],
@@ -267,7 +271,7 @@ describe("thread links", () => {
       const joined = markdown.join("\n");
       expect(threadLinkRefs(joined, local)).toEqual([ref("env-1", "t1")]);
       expect(relabelThreadLinks(joined, local, () => "New")).toBe(
-        joined.replace("<t3-thread://v2/env-1/t1>", "[New](t3-thread://v2/env-1/t1)"),
+        joined.replace("<vzn-thread://v2/env-1/t1>", "[New](vzn-thread://v2/env-1/t1)"),
       );
     }
   });
@@ -278,7 +282,7 @@ describe("thread links", () => {
       ["> Use `example", ">     ---"],
       ["> Use `example", "==="],
     ]) {
-      const source = [...markdown, "<t3-thread://v2/local/t1> end`"].join("\n");
+      const source = [...markdown, "<vzn-thread://v2/local/t1> end`"].join("\n");
       expect(threadLinkRefs(source, local)).toEqual([]);
       expect(relabelThreadLinks(source, local, () => "New")).toBe(source);
     }
@@ -287,7 +291,7 @@ describe("thread links", () => {
   it("lists the threads a message's links can name, outside code", () => {
     expect(
       threadLinkRefs(
-        "<t3-thread://v2/there/t1> [a](t3-thread://v1/t%3A2) `<t3-thread://v2/code/t3>`",
+        "<vzn-thread://v2/there/t1> [a](vzn-thread://v1/t%3A2) `<vzn-thread://v2/code/t3>`",
         local,
       ),
     ).toEqual([ref("there", "t1"), ref("local", "t%3A2"), ref("local", "t:2")]);
@@ -304,14 +308,14 @@ describe("thread links", () => {
         return match;
       });
     });
-    expect(threadLinkRefs("<t3-thread://v2/local/t1> [a](t3-thread://v2/there/t2)", local)).toEqual(
-      [ref("local", "t1"), ref("there", "t2")],
-    );
+    expect(
+      threadLinkRefs("<vzn-thread://v2/local/t1> [a](vzn-thread://v2/there/t2)", local),
+    ).toEqual([ref("local", "t1"), ref("there", "t2")]);
   });
 
   it("writes a titleless autolink that opens that exact thread", () => {
     const link = formatThreadLink(ref("env-1", "thread:delegated-task:mcp%3A1"));
-    expect(link).toBe("<t3-thread://v2/env-1/thread:delegated-task:mcp%3A1>");
+    expect(link).toBe("<vzn-thread://v2/env-1/thread:delegated-task:mcp%3A1>");
     expect(parseThreadLinkHref(link.slice(1, -1))).toEqual(
       ref("env-1", "thread:delegated-task:mcp%3A1"),
     );
@@ -319,16 +323,29 @@ describe("thread links", () => {
 
   it("formats a label that would otherwise break the Markdown link", () => {
     expect(formatThreadLink(ref("e", "t1"), "Fix [ci] \\ build")).toBe(
-      "[Fix ci build](t3-thread://v2/e/t1)",
+      "[Fix ci build](vzn-thread://v2/e/t1)",
     );
-    expect(formatThreadLink(ref("e", "t1"), " ] ")).toBe("<t3-thread://v2/e/t1>");
+    expect(formatThreadLink(ref("e", "t1"), " ] ")).toBe("<vzn-thread://v2/e/t1>");
   });
 });
 
+// Links copied before the rename name the old hosted app; they must still open their threads.
+const LEGACY_HOSTED_APP = "https://app.t3.codes";
+
 describe("hosted thread links", () => {
+  it("copies a vzn-thread link when no hosted app is configured", () => {
+    expect(hostedThreadLink(ref("e", "t1"))).toBe("vzn-thread://v2/e/t1");
+    expect(formatHostedThreadLink(ref("e", "t1"), "Fix")).toBe("[Fix](vzn-thread://v2/e/t1)");
+  });
+
+  it("still reads links written with the old t3-thread scheme", () => {
+    expect(parseThreadLinkHref("t3-thread://v2/env-1/thread-1")).toEqual(ref("env-1", "thread-1"));
+    expect(hasThreadLinks("see <t3-thread://v2/env-1/thread-1>")).toBe(true);
+  });
+
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
-    const link = hostedThreadLink(thread);
+    const link = hostedThreadLink(thread, LEGACY_HOSTED_APP);
     expect(link).toBe("https://app.t3.codes/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual(thread);
     expect(hostedThreadLink(thread, "https://preview.t3.codes/")).toMatch(
@@ -348,10 +365,12 @@ describe("hosted thread links", () => {
   });
 
   it("writes a copied link a reader can follow, labeled when it has a title", () => {
-    expect(formatHostedThreadLink(ref("e", "t1"), "Fix [ci]")).toBe(
+    expect(formatHostedThreadLink(ref("e", "t1"), "Fix [ci]", LEGACY_HOSTED_APP)).toBe(
       "[Fix ci](https://app.t3.codes/threads/e/t1)",
     );
-    expect(formatHostedThreadLink(ref("e", "t1"), " ")).toBe("https://app.t3.codes/threads/e/t1");
+    expect(formatHostedThreadLink(ref("e", "t1"), " ", LEGACY_HOSTED_APP)).toBe(
+      "https://app.t3.codes/threads/e/t1",
+    );
   });
 
   it("titles hosted links in every Markdown form and writes them as v2 links", () => {
@@ -370,9 +389,9 @@ describe("hosted thread links", () => {
       ),
     ).toBe(
       [
-        "See [There](t3-thread://v2/there/t1).",
-        "[There](t3-thread://v2/there/t1)",
-        "[There](t3-thread://v2/there/t1)",
+        "See [There](vzn-thread://v2/there/t1).",
+        "[There](vzn-thread://v2/there/t1)",
+        "[There](vzn-thread://v2/there/t1)",
         "`https://app.t3.codes/threads/there/t1`",
         "https://app.t3.codes/threads/there/t1?prompt=go",
       ].join("\n"),
@@ -387,7 +406,7 @@ describe("hosted thread links", () => {
 
   it("leaves a hosted link that is part of another link as written", () => {
     const hosted = "https://app.t3.codes/threads/there/t1";
-    const relabeled = "[There](t3-thread://v2/there/t1)";
+    const relabeled = "[There](vzn-thread://v2/there/t1)";
     const title = titlesIn({ there: { t1: "There" } });
     for (const [markdown, expected] of [
       [`https://example.com/?next=${hosted}`],
@@ -401,7 +420,10 @@ describe("hosted thread links", () => {
       [`\\\\\\\\[old](${hosted})`, `\\\\\\\\${relabeled}`],
       [`\\[old](${hosted})`, `\\[old](${relabeled})`],
       [`\\[ ${hosted} ](https://example.com)`, `\\[ ${relabeled} ](https://example.com)`],
-      ["\\[old](t3-thread://v2/there/t1) \\<t3-thread://v2/there/t1>"],
+      [
+        "\\[old](vzn-thread://v2/there/t1) \\<vzn-thread://v2/there/t1>",
+        `\\[old](${relabeled}) \\<${relabeled}>`,
+      ],
     ] as const) {
       expect(relabelThreadLinks(markdown, local, title)).toBe(expected ?? markdown);
       expect(threadLinkRefs(markdown, local)).toEqual(
