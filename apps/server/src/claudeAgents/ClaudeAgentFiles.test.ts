@@ -36,6 +36,21 @@ describe("Claude agent files", () => {
     });
   });
 
+  it("writes a custom portrait as a YAML map and reads it back as JSON", () => {
+    const portrait = JSON.stringify({ skin: "#efc4a0", outfit: "suit", outfitColor: "#1c1c22" });
+    const contents = renderClaudeAgentFile(
+      { name: "vito", description: "Leads.", prompt: "Plan.", portrait },
+      null,
+    );
+    expect(contents).toContain("portrait:\n  skin:");
+    expect(JSON.parse(parseClaudeAgentFile(contents, "/a/vito.md", "vito")!.portrait!)).toEqual(
+      JSON.parse(portrait),
+    );
+    expect(
+      parseClaudeAgentFile("---\nname: x\nportrait: oops\n---\n", "/a/x.md", "x"),
+    ).not.toHaveProperty("portrait");
+  });
+
   it("skips files whose name Claude Code would reject", () => {
     expect(parseClaudeAgentFile("---\nname: Not Valid\n---\nx", "/a/x.md", "x")).toBeNull();
   });

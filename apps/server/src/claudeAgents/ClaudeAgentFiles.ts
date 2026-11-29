@@ -31,6 +31,7 @@ const KNOWN_KEYS = [
   "face",
   "shape",
   "accessory",
+  "portrait",
   "lead",
 ] as const;
 
@@ -55,6 +56,21 @@ function splitFile(contents: string): { frontmatter: Record<string, unknown>; bo
 const text = (value: unknown) =>
   typeof value === "string" ? value : Array.isArray(value) ? value.join(", ") : undefined;
 
+/** A portrait is written as a YAML map so it reads well in the file; VZN passes it as JSON. */
+function portraitText(value: unknown): string | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const json = JSON.stringify(value);
+  return json.length <= 4_000 ? json : undefined;
+}
+
+function portraitValue(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads one agent file; files without a valid `name` are not agents Claude Code can run. */
 export function parseClaudeAgentFile(
   contents: string,
@@ -76,6 +92,7 @@ export function parseClaudeAgentFile(
   const face = optional("face");
   const shape = optional("shape");
   const accessory = optional("accessory");
+  const portrait = portraitText(frontmatter.portrait);
   return {
     name,
     description: text(frontmatter.description)?.trim() ?? "",
@@ -88,6 +105,7 @@ export function parseClaudeAgentFile(
     ...(face ? { face } : {}),
     ...(shape ? { shape } : {}),
     ...(accessory ? { accessory } : {}),
+    ...(portrait ? { portrait } : {}),
     ...(frontmatter.lead === true ? { lead: true } : {}),
     filePath,
   };
@@ -100,6 +118,11 @@ export function renderClaudeAgentFile(agent: ClaudeAgentDefinition, existing: st
   for (const key of KNOWN_KEYS) {
     const value = agent[key];
     if (value === undefined || value === "" || value === false) continue;
+    if (key === "portrait") {
+      const parsed = portraitValue(value as string);
+      if (parsed !== undefined) frontmatter[key] = parsed;
+      continue;
+    }
     frontmatter[key] = value;
   }
   for (const [key, value] of Object.entries(kept)) {

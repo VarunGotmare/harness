@@ -3,6 +3,9 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition, ClaudeAgentFile, RuntimeMode } from "@t3tools/contracts";
 
+import { characterSkin, type CharacterSkin } from "./portraits/characters";
+import { parsePortraitSpec, type PortraitSpec } from "./portraits/portrait";
+
 /** A Claude Code subagent from `~/.claude/agents`, with what VZN draws it as. */
 export interface VznAgent extends ClaudeAgentFile {
   readonly label: string;
@@ -10,6 +13,10 @@ export interface VznAgent extends ClaudeAgentFile {
   readonly faceId: FaceId;
   readonly shapeId: ShapeId;
   readonly accessoryId: AccessoryId;
+  /** The film, TV or game character whose face this agent wears, if any. */
+  readonly character?: CharacterSkin;
+  /** The pixel portrait drawn instead of the blob face: a custom one, else the character's. */
+  readonly portraitSpec?: PortraitSpec;
 }
 
 /** The colours Claude Code accepts in an agent's `color`, as VZN draws them. */
@@ -87,13 +94,18 @@ export function toVznAgent(file: ClaudeAgentFile): VznAgent {
     : FACE_IDS[
         [...file.name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_IDS.length
       ]!;
+  const character = characterSkin(file.face);
+  const portraitSpec = parsePortraitSpec(file.portrait) ?? character?.spec;
   return {
     ...file,
-    label: agentLabel(file.name),
+    // An agent named after its character is shown by the character's full name.
+    label: character && character.id === file.name ? character.name : agentLabel(file.name),
     hex,
     faceId,
     shapeId: pick(SHAPE_IDS, file.shape, "round"),
     accessoryId: pick(ACCESSORY_IDS, file.accessory, "none"),
+    ...(character ? { character } : {}),
+    ...(portraitSpec ? { portraitSpec } : {}),
   };
 }
 
@@ -228,80 +240,80 @@ export const AGENT_STATE_TONE: Record<AgentState, string> = {
 /** VZN's starter crew, written to `~/.claude/agents` only when the user adds it. */
 export const STARTER_CREW: ReadonlyArray<ClaudeAgentDefinition> = [
   {
-    name: "atlas",
+    name: "homelander",
     role: "Lead",
-    color: "yellow",
-    face: "smile",
+    color: "blue",
+    face: "homelander",
     lead: true,
     model: "opus",
     description:
       "Lead agent. Plans a task and hands each part to the crew member best suited for it.",
     prompt:
-      "You are Atlas, the lead agent. Read the task, make a short plan, then hand each part to the crew member best suited for it. Do small things yourself. Ask before anything irreversible, and finish with a short summary of what each agent did.",
+      "Your name in VZN is Homelander, and you are the lead agent. Read the task, make a short plan, then hand each part to the crew member best suited for it. Do small things yourself. Ask before anything irreversible, and finish with a short summary of what each agent did.",
   },
   {
-    name: "scout",
+    name: "batman",
     role: "Researcher",
-    color: "blue",
-    face: "grin",
+    color: "purple",
+    face: "batman",
     model: "sonnet",
     description:
       "Researches the web, docs and the codebase. Use for finding sources and facts before work starts.",
     prompt:
-      "You are Scout, a researcher. Search the web, docs and the codebase. Cite every source, and finish with a short findings file.",
+      "Your name in VZN is Batman, and you are a researcher. Search the web, docs and the codebase. Cite every source, and finish with a short findings file.",
   },
   {
-    name: "sage",
+    name: "sherlock",
     role: "Analyst",
-    color: "purple",
-    face: "calm",
+    color: "orange",
+    face: "sherlock",
     model: "sonnet",
     description: "Reads documents and data and turns them into clear recommendations.",
     prompt:
-      "You are Sage, an analyst. Read documents and data carefully, then give clear recommendations with the evidence behind each one.",
+      "Your name in VZN is Sherlock, and you are an analyst. Read documents and data carefully, then give clear recommendations with the evidence behind each one.",
   },
   {
-    name: "pixel",
+    name: "tony",
     role: "Designer",
-    color: "pink",
-    face: "wink",
+    color: "red",
+    face: "tony",
     model: "opus",
     description: "Designs UI, layouts and images that match the project's existing style.",
     prompt:
-      "You are Pixel, a designer. Design UI, layouts and images that match the project's existing style. Show options before committing to one.",
+      "Your name in VZN is Tony, and you are a designer. Design UI, layouts and images that match the project's existing style. Show options before committing to one.",
   },
   {
-    name: "quill",
+    name: "saul",
     role: "Writer",
-    color: "green",
-    face: "cat",
+    color: "yellow",
+    face: "saul",
     model: "sonnet",
     permissionMode: "acceptEdits",
     description: "Writes copy, docs and release notes in plain language.",
     prompt:
-      "You are Quill, a writer. Write clear, plain copy and docs. Ask for approval before publishing anything.",
+      "Your name in VZN is Saul, and you are a writer. Write clear, plain copy and docs. Ask for approval before publishing anything.",
   },
   {
-    name: "forge",
+    name: "walter",
     role: "Builder",
-    color: "orange",
-    face: "robot",
+    color: "green",
+    face: "walter",
     model: "opus",
     description: "Writes, tests and fixes code. Use for any change to the codebase.",
     prompt:
-      "You are Forge, a builder. Write, test and fix code. Keep changes small and run the tests you touch.",
+      "Your name in VZN is Walter, and you are a builder. Write, test and fix code. Keep changes small and run the tests you touch.",
   },
   {
-    name: "ward",
+    name: "kratos",
     role: "Security",
     color: "cyan",
-    face: "cool",
+    face: "kratos",
     model: "opus",
     permissionMode: "default",
     tools: "Read, Grep, Glob, Bash",
     description: "Reviews changes for security issues. Use before shipping anything sensitive.",
     prompt:
-      "You are Ward, a security reviewer. Review changes for security issues, and explain each finding with its risk and a fix. Do not change files.",
+      "Your name in VZN is Kratos, and you are a security reviewer. Review changes for security issues, and explain each finding with its risk and a fix. Do not change files.",
   },
 ];
 
