@@ -4,7 +4,10 @@ import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
-import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
+import {
+  resolveTailscaleAdvertisedEndpoints,
+  TAILSCALE_HTTPS_DISABLED_MESSAGE,
+} from "./tailscaleEndpointProvider.ts";
 
 const layerUnusedTailscaleExternalServices = Layer.mergeAll(
   Layer.succeed(
@@ -114,6 +117,19 @@ describe("tailscale endpoint provider", () => {
 
       assert.deepEqual(yield* magicDnsStatus("desktop-backend"), ["available"]);
       assert.deepEqual(yield* magicDnsStatus("another-server"), ["unavailable"]);
+    }).pipe(Effect.provide(layerUnusedTailscaleExternalServices)),
+  );
+  it.effect("says when the tailnet has HTTPS certificates off", () =>
+    Effect.gen(function* () {
+      const [endpoint] = yield* resolveTailscaleAdvertisedEndpoints({
+        port: 3773,
+        serveEnabled: true,
+        networkInterfaces: {},
+        statusJson: `{"Self":{"DNSName":"desktop.example.ts.net.","TailscaleIPs":[],"CapMap":{}}}`,
+        probe: () => Effect.succeed(false),
+      });
+      assert.equal(endpoint?.status, "unavailable");
+      assert.equal(endpoint?.description, TAILSCALE_HTTPS_DISABLED_MESSAGE);
     }).pipe(Effect.provide(layerUnusedTailscaleExternalServices)),
   );
 });

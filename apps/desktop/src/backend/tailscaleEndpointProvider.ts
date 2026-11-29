@@ -20,6 +20,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { NetworkInterfaces } from "./DesktopNetworkInterfaces.ts";
 
+export const TAILSCALE_HTTPS_DISABLED_MESSAGE =
+  "Tailscale HTTPS certificates are off for your tailnet. Turn on HTTPS at https://login.tailscale.com/admin/dns, then try again.";
+
 const TAILSCALE_ENDPOINT_PROVIDER: AdvertisedEndpointProvider = {
   id: "tailscale",
   label: "Tailscale",
@@ -92,6 +95,7 @@ const resolveTailscaleMagicDnsAdvertisedEndpoint = Effect.fn(
   readonly localHttpUrl: string;
   readonly serveEnabled: boolean;
   readonly servePort?: number;
+  readonly httpsServeEnabled?: boolean | null;
   readonly probe?: (baseUrl: string) => Effect.Effect<boolean, never, HttpClient.HttpClient>;
 }): Effect.fn.Return<Option.Option<AdvertisedEndpoint>, never, HttpClient.HttpClient> {
   if (!input.dnsName) {
@@ -117,7 +121,11 @@ const resolveTailscaleMagicDnsAdvertisedEndpoint = Effect.fn(
       status: isReachable ? "available" : "unavailable",
       description: isReachable
         ? "HTTPS endpoint served by Tailscale Serve."
-        : "MagicDNS hostname. Configure Tailscale Serve for HTTPS access.",
+        : input.httpsServeEnabled === false
+          ? TAILSCALE_HTTPS_DISABLED_MESSAGE
+          : input.serveEnabled
+            ? "Tailscale HTTPS is on, but this address doesn't answer yet. Check that Tailscale is running and signed in."
+            : "MagicDNS hostname. Configure Tailscale Serve for HTTPS access.",
     }),
   );
 });
@@ -153,6 +161,7 @@ export const resolveTailscaleAdvertisedEndpoints = Effect.fn("resolveTailscaleAd
       dnsName: status?.magicDnsName ?? null,
       localHttpUrl: `http://127.0.0.1:${input.port}`,
       serveEnabled: input.serveEnabled === true,
+      httpsServeEnabled: status?.httpsServeEnabled ?? null,
       ...(input.servePort === undefined ? {} : { servePort: input.servePort }),
       ...(input.probe === undefined ? {} : { probe: input.probe }),
     });

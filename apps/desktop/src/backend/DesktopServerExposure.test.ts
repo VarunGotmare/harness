@@ -312,6 +312,27 @@ describe("DesktopServerExposure", () => {
     );
   });
 
+  it.effect("refuses Tailscale HTTPS without restarting while the tailnet has HTTPS off", () =>
+    withHarness(
+      emptyNetworkInterfaces,
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+
+        yield* settings.load;
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+
+        const error = yield* Effect.flip(
+          serverExposure.setTailscaleServeEnabled({ enabled: true }),
+        );
+        assert.equal(error._tag, "DesktopTailscaleServeHttpsDisabledError");
+        assert.isFalse((yield* settings.get).tailscaleServeEnabled);
+      }),
+      {},
+      layerMockSpawner(`{"BackendState":"Running","Self":{"CapMap":{}}}`),
+    ),
+  );
+
   it.effect("persists tailscale serve preferences atomically and reports no-op updates", () =>
     withHarness(
       emptyNetworkInterfaces,

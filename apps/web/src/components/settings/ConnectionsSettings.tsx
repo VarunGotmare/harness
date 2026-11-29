@@ -139,6 +139,7 @@ import {
   isServerNetworkAccessible,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
+  stripDesktopIpcErrorPrefix,
 } from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
@@ -573,9 +574,10 @@ function ConnectionsSettingsContent({
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          ? stripDesktopIpcErrorPrefix(thrownErrorMessage(error, resolveMessage) ?? error.message)
           : gt("Failed to configure Tailscale HTTPS.");
       setDesktopServerExposureMutationError(message);
+      setPendingTailscaleServeEndpoint(null);
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -1150,7 +1152,10 @@ function ConnectionsSettingsContent({
         tailscaleHttpsEndpoint
           ? tailscaleHttpsEndpoint.status === "available"
             ? tailscaleHttpsEndpoint.httpBaseUrl
-            : gt("Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.")
+            : desktopServerExposureState?.tailscaleServeEnabled &&
+                tailscaleHttpsEndpoint.description
+              ? tailscaleHttpsEndpoint.description
+              : gt("Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.")
           : missingTailscaleEndpointDescription(desktopServerExposureState, m)
       }
       control={

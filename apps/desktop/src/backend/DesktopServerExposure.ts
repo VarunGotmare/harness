@@ -26,7 +26,10 @@ import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopNetworkInterfaces from "./DesktopNetworkInterfaces.ts";
-import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
+import {
+  resolveTailscaleAdvertisedEndpoints,
+  TAILSCALE_HTTPS_DISABLED_MESSAGE,
+} from "./tailscaleEndpointProvider.ts";
 
 const TAILSCALE_STATUS_CACHE_TTL = Duration.seconds(60);
 
@@ -245,6 +248,15 @@ export class DesktopTailscaleServePersistenceError extends Schema.TaggedError<De
   }
 }
 
+export class DesktopTailscaleServeHttpsDisabledError extends Schema.TaggedError<DesktopTailscaleServeHttpsDisabledError>()(
+  "DesktopTailscaleServeHttpsDisabledError",
+  {},
+) {
+  override get message(): string {
+    return TAILSCALE_HTTPS_DISABLED_MESSAGE;
+  }
+}
+
 export const DesktopServerExposureSetModeError = Schema.Union([
   DesktopServerExposureNoNetworkAddressError,
   DesktopServerExposureModePersistenceError,
@@ -255,6 +267,7 @@ export const DesktopServerExposureError = Schema.Union([
   DesktopServerExposureNoNetworkAddressError,
   DesktopServerExposureModePersistenceError,
   DesktopTailscaleServePersistenceError,
+  DesktopTailscaleServeHttpsDisabledError,
 ]);
 export type DesktopServerExposureError = typeof DesktopServerExposureError.Type;
 
@@ -285,7 +298,10 @@ export class DesktopServerExposure extends Context.Service<
     readonly setTailscaleServeEnabled: (input: {
       readonly enabled: boolean;
       readonly port?: number;
-    }) => Effect.Effect<DesktopServerExposureChange, DesktopTailscaleServePersistenceError>;
+    }) => Effect.Effect<
+      DesktopServerExposureChange,
+      DesktopTailscaleServePersistenceError | DesktopTailscaleServeHttpsDisabledError
+    >;
     readonly getAdvertisedEndpoints: Effect.Effect<readonly AdvertisedEndpoint[]>;
   }
 >()("@t3tools/desktop/backend/DesktopServerExposure") {}
@@ -571,6 +587,17 @@ export const make = Effect.gen(function* () {
         enabled: input.enabled,
         ...(input.port === undefined ? {} : { port: input.port }),
       });
+      // Without the tailnet's HTTPS certificates the backend restarts and Serve quietly stays off.
+      // Read status fresh: the user may have just turned certificates on.
+      if (input.enabled) {
+        const status = yield* readTailscaleStatus.pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+        );
+        if (status?.httpsServeEnabled === false) {
+          return yield* new DesktopTailscaleServeHttpsDisabledError();
+        }
+      }
       const result = yield* desktopSettings
         .setTailscaleServe({
           enabled: input.enabled,

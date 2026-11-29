@@ -316,6 +316,11 @@ export function formatDesktopSshConnectionError(
   return withoutTaggedErrorPrefix.trim() || fallback;
 }
 
+/** Electron flattens main-process errors into "Error invoking remote method '…': Tag: text". */
+export function stripDesktopIpcErrorPrefix(message: string): string {
+  return message.replace(/^Error invoking remote method '[^']*':\s*(\w+Error:\s*)?/u, "").trim();
+}
+
 export function sortDesktopPairingLinks(links: ReadonlyArray<ServerPairingLinkRecord>) {
   return [...links].toSorted(
     (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),

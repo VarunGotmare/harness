@@ -1,6 +1,7 @@
 import { type DesktopWslState, EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  stripDesktopIpcErrorPrefix,
   applyWslEnableSelection,
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
@@ -235,5 +236,16 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: null, directEndpoints: served, expected: false },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("stripDesktopIpcErrorPrefix", () => {
+  it("leaves only the main process's own message", () => {
+    expect(
+      stripDesktopIpcErrorPrefix(
+        "Error invoking remote method 'desktop:set-tailscale-serve-enabled': DesktopTailscaleServeHttpsDisabledError: Tailscale HTTPS certificates are off.",
+      ),
+    ).toBe("Tailscale HTTPS certificates are off.");
+    expect(stripDesktopIpcErrorPrefix("Plain message")).toBe("Plain message");
   });
 });
