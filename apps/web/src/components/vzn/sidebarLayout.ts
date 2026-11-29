@@ -20,7 +20,7 @@ export const MAIN_SECTION = "main";
 const LEGACY_MODS_SECTION = "mods";
 
 export const modItem = (id: string) => `mod:${id}`;
-export const isModItem = (item: string) => item.startsWith("mod:");
+const isModItem = (item: string) => item.startsWith("mod:");
 
 /**
  * Places every available item exactly once. Saved order wins; items that no longer exist drop out,
