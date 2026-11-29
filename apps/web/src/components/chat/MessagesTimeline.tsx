@@ -108,6 +108,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
+import { consumeTimelineReveal, useThreadReplayStore } from "./threadReplayStore";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
@@ -820,6 +821,27 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
   const viewportRef = useRef<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const replayReveal = useThreadReplayStore((state) =>
+    state.reveal !== null && state.reveal.threadKey === routeThreadKey ? state.reveal : null,
+  );
+  const replayRevealIndex =
+    replayReveal === null
+      ? -1
+      : rows.findIndex(
+          (row) => row.kind === "message" && row.message.id === replayReveal.messageId,
+        );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls LegendList to the message a thread replay asked to show
+  useEffect(() => {
+    if (replayReveal === null) return;
+    consumeTimelineReveal(replayReveal.nonce);
+    if (replayRevealIndex < 0) return;
+    viewportRef.current?.navigate({ releasesFollow: true });
+    void listRef.current?.scrollToIndex({
+      index: replayRevealIndex,
+      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  }, [listRef, replayReveal, replayRevealIndex]);
   const restoreReady = restoringThreadPosition && rows.length > 0;
   // Z: syncs LegendList's scroll position with which thread it shows. The list
   // is not keyed per thread and reports no "new data" event, and the restore

@@ -1,5 +1,6 @@
 import {
   BlocksIcon,
+  HistoryIcon,
   LayersIcon,
   LayoutDashboardIcon,
   MonitorIcon,
@@ -42,6 +43,19 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.8",
+    steps: [
+      {
+        id: "thread-replay",
+        icon: HistoryIcon,
+        title: msg("Replay a thread"),
+        body: msg(
+          "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.4.5",
     steps: [
