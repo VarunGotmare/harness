@@ -52,11 +52,14 @@ function useVznAgents() {
   const refresh = () => registry.refresh(atom);
 
   return {
-    agents: sortAgents((list?.agents ?? []).map(toVznAgent)),
+    agents: sortAgents((list?.agents ?? []).map((file) => toVznAgent(file, list?.styles))),
     directory: list?.directory ?? null,
     customFaces: {
       faces: list?.faces ?? [],
       directory: list?.facesDirectory || null,
+      styles: list?.styles ?? [],
+      stylesDirectory: list?.stylesDirectory || null,
+      crewStyle: list?.agents.find((agent) => agent.lead)?.faceStyle,
       refresh,
     },
     loading: list === null && result._tag !== "Failure",
@@ -77,6 +80,15 @@ function useVznAgents() {
       }
       refresh();
       return saved._tag === "Success";
+    },
+    /** Gives every agent the same face style; each can still change its own afterwards. */
+    applyFaceStyle: async (faceStyle: string) => {
+      if (environmentId === null) return;
+      for (const { filePath: _filePath, ...definition } of list?.agents ?? []) {
+        if (definition.faceStyle === faceStyle) continue;
+        await save({ environmentId, input: { agent: { ...definition, faceStyle } } });
+      }
+      refresh();
     },
     removeAgent: async (name: string) => {
       if (environmentId === null) return;

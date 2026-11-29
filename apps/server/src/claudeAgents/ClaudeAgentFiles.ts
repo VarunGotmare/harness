@@ -4,6 +4,7 @@ import {
   type ClaudeAgentDefinition,
   type ClaudeAgentFile,
   type ClaudeCustomFace,
+  type ClaudeFaceStyle,
   type ClaudeAgentsListResult,
   type ClaudeAgentsRemoveInput,
   type ClaudeAgentsSaveInput,
@@ -31,6 +32,7 @@ const KNOWN_KEYS = [
   "permissionMode",
   "role",
   "face",
+  "faceStyle",
   "shape",
   "accessory",
   "portrait",
@@ -92,6 +94,7 @@ export function parseClaudeAgentFile(
   const permissionMode = optional("permissionMode");
   const role = optional("role");
   const face = optional("face");
+  const faceStyle = optional("faceStyle");
   const shape = optional("shape");
   const accessory = optional("accessory");
   const portrait = portraitText(frontmatter.portrait);
@@ -105,6 +108,7 @@ export function parseClaudeAgentFile(
     ...(permissionMode ? { permissionMode } : {}),
     ...(role ? { role } : {}),
     ...(face ? { face } : {}),
+    ...(faceStyle ? { faceStyle } : {}),
     ...(shape ? { shape } : {}),
     ...(accessory ? { accessory } : {}),
     ...(portrait ? { portrait } : {}),
@@ -161,28 +165,51 @@ export function parseCustomFace(id: string, contents: string): ClaudeCustomFace 
   return { id, name: name.trim().slice(0, 60), portrait: text };
 }
 
+const STYLE_ROW = /^[fen.]{24}$/;
+
+/** Reads one face style file. A style must cover the eyes and mouth, where every face draws. */
+export function parseFaceStyle(id: string, contents: string): ClaudeFaceStyle | null {
+  if (!FACE_ID.test(id)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const { name, rows } = parsed as Record<string, unknown>;
+  if (typeof name !== "string" || !name.trim() || !Array.isArray(rows) || rows.length !== 24) {
+    return null;
+  }
+  if (!rows.every((row): row is string => typeof row === "string" && STYLE_ROW.test(row))) {
+    return null;
+  }
+  const face = (x: number, y: number) => rows[y]![x] === "f";
+  const featuresFit =
+    [6, 8, 15, 17].every((x) => face(x, 11) && face(x, 12)) && face(9, 17) && face(14, 17);
+  return featuresFit ? { id, name: name.trim().slice(0, 60), rows } : null;
+}
+
 // Outside ~/.claude, which Claude Code treats as protected, so a chat can save a face without
 // asking for approval.
-const facesDirectory = Effect.gen(function* () {
-  const path = yield* Path.Path;
-  return path.join(NodeOS.homedir(), ".vzn", "faces");
-});
-
-const listCustomFaces = Effect.fnUntraced(function* () {
+const listVznFiles = Effect.fnUntraced(function* <T>(
+  folder: string,
+  parse: (id: string, contents: string) => T | null,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const directory = yield* facesDirectory;
+  const directory = path.join(NodeOS.homedir(), ".vzn", folder);
   const entries = yield* fileSystem
     .readDirectory(directory)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-  const faces: ClaudeCustomFace[] = [];
+  const items: T[] = [];
   for (const entry of entries.toSorted()) {
     if (!entry.endsWith(".json")) continue;
     const contents = yield* readOptional(fileSystem, path.join(directory, entry));
-    const face = contents === null ? null : parseCustomFace(entry.slice(0, -5), contents);
-    if (face) faces.push(face);
+    const item = contents === null ? null : parse(entry.slice(0, -5), contents);
+    if (item) items.push(item);
   }
-  return { directory, faces };
+  return { directory, items };
 });
 
 export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () {
@@ -201,12 +228,15 @@ export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () 
     const agent = parseClaudeAgentFile(contents, filePath, entry.slice(0, -3));
     if (agent) agents.push(agent);
   }
-  const custom = yield* listCustomFaces();
+  const faces = yield* listVznFiles("faces", parseCustomFace);
+  const styles = yield* listVznFiles("styles", parseFaceStyle);
   return {
     directory,
     agents,
-    faces: custom.faces,
-    facesDirectory: custom.directory,
+    faces: faces.items,
+    facesDirectory: faces.directory,
+    styles: styles.items,
+    stylesDirectory: styles.directory,
   } satisfies ClaudeAgentsListResult;
 });
 

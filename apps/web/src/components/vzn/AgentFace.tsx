@@ -6,7 +6,10 @@ import type { AccessoryId, AgentState, FaceId, ShapeId, VznAgent } from "./agent
 import { AGENT_STATE_TONE } from "./agents";
 import {
   drawPortraitLayers,
+  faceOnly,
+  faceShape,
   portraitRuns,
+  type FaceShape,
   type FxStyle,
   type PortraitRun,
   type PortraitSpec,
@@ -446,12 +449,17 @@ interface PortraitRuns {
   }>;
 }
 
-const runCache = new WeakMap<PortraitSpec, PortraitRuns>();
+const runCache = new WeakMap<FaceShape, WeakMap<PortraitSpec, PortraitRuns>>();
 
-function runsFor(spec: PortraitSpec): PortraitRuns {
-  const cached = runCache.get(spec);
+function runsFor(spec: PortraitSpec, shape: FaceShape): PortraitRuns {
+  let byShape = runCache.get(shape);
+  if (!byShape) {
+    byShape = new WeakMap();
+    runCache.set(shape, byShape);
+  }
+  const cached = byShape.get(spec);
   if (cached) return cached;
-  const layers = drawPortraitLayers(spec);
+  const layers = drawPortraitLayers(spec, shape);
   const runs: PortraitRuns = {
     base: portraitRuns(layers.base),
     blink: portraitRuns(layers.blink),
@@ -465,7 +473,7 @@ function runsFor(spec: PortraitSpec): PortraitRuns {
         }
       : {}),
   };
-  runCache.set(spec, runs);
+  byShape.set(spec, runs);
   return runs;
 }
 
@@ -484,6 +492,7 @@ const runRects = (runs: ReadonlyArray<PortraitRun>) =>
 /** A character's pixel emoticon. Animated, it blinks and now and then plays its signature move. */
 export function PortraitFace({
   spec,
+  shape = faceShape(undefined),
   state = "idle",
   size = 20,
   animated = false,
@@ -491,13 +500,15 @@ export function PortraitFace({
   name,
 }: {
   readonly spec: PortraitSpec;
+  readonly shape?: FaceShape;
   readonly state?: AgentState;
   readonly size?: number;
   readonly animated?: boolean;
   readonly className?: string | undefined;
   readonly name?: string;
 }) {
-  const runs = runsFor(spec);
+  // Small slots show just the face; a neck only reads at a size where there is room for it.
+  const runs = runsFor(spec, size < 32 ? faceOnly(shape) : shape);
   const flagged = state === "blocked" || state === "needs-you";
   return (
     <svg
@@ -559,7 +570,7 @@ export function AgentFace({
   className,
 }: {
   readonly agent: Pick<VznAgent, "hex" | "faceId"> &
-    Partial<Pick<VznAgent, "shapeId" | "accessoryId" | "portraitSpec">> & {
+    Partial<Pick<VznAgent, "shapeId" | "accessoryId" | "portraitSpec" | "faceShape">> & {
       readonly name?: string;
     };
   readonly state?: AgentState;
@@ -571,6 +582,7 @@ export function AgentFace({
     return (
       <PortraitFace
         spec={agent.portraitSpec}
+        {...(agent.faceShape ? { shape: agent.faceShape } : {})}
         state={state}
         size={size}
         animated={animated}

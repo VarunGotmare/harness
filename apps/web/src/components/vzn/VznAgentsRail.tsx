@@ -386,6 +386,7 @@ function AgentDialogHost() {
         agent={dialog.agent}
         directory={directory}
         customFaces={workspace.customFaces}
+        onApplyStyleToCrew={workspace.applyFaceStyle}
         onSave={workspace.saveAgent}
         onRemove={workspace.removeAgent}
       />

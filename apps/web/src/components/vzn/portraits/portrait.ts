@@ -135,7 +135,10 @@ type Point = readonly [number, number];
 
 class Canvas {
   readonly pixels: Array<string | null> = Array.from({ length: N * N }, () => null);
+  /** While set, pixels outside it are dropped: face parts stay on the head's shape. */
+  clip: ((x: number, y: number) => boolean) | null = null;
   set(x: number, y: number, color: string) {
+    if (this.clip && !this.clip(x, y)) return;
     if (x >= 0 && x < N && y >= 0 && y < N) this.pixels[y * N + x] = color;
   }
   get(x: number, y: number) {
@@ -164,17 +167,113 @@ class Canvas {
   }
 }
 
-// Every face is the same rounded square; features sit on and around it.
-const TOP = 4;
-const BOTTOM = 21;
+/**
+ * A face style is the head every character is drawn on: 24 rows of 24 characters, where `f` is
+ * face, `e` ear, `n` neck and `.` empty. Features keep their places (eyes on rows 11-12, mouth
+ * around row 17), so any shape that covers those works.
+ */
+export interface FaceShape {
+  readonly id: string;
+  readonly name: string;
+  readonly rows: ReadonlyArray<string>;
+}
+
+const shapeRows = (span: (y: number) => readonly [number, number] | null) =>
+  Array.from({ length: N }, (_, y) => {
+    const range = span(y);
+    return Array.from({ length: N }, (_, x) =>
+      range && x >= range[0] && x <= range[1] ? "f" : ".",
+    ).join("");
+  });
+
+const BOXED_SHAPE: FaceShape = {
+  id: "boxed",
+  name: "Boxed",
+  rows: shapeRows((y) => (y === 4 || y === 21 ? [3, 20] : y > 4 && y < 21 ? [2, 21] : null)),
+};
+
+const ROUNDED_SPANS: Record<number, readonly [number, number]> = {
+  3: [8, 15],
+  4: [6, 17],
+  5: [5, 18],
+  6: [4, 19],
+  16: [4, 19],
+  17: [4, 19],
+  18: [5, 18],
+  19: [6, 17],
+  20: [8, 15],
+};
+const ROUNDED_SHAPE: FaceShape = {
+  id: "rounded",
+  name: "Rounded",
+  rows: shapeRows((y) => ROUNDED_SPANS[y] ?? (y >= 7 && y <= 15 ? [3, 20] : null)).map((row, y) => {
+    const cells = [...row];
+    if (y >= 10 && y <= 13) cells[1] = cells[2] = cells[21] = cells[22] = "e";
+    if (y === 10 || y === 13) cells[1] = cells[22] = ".";
+    if (y >= 21) for (let x = 9; x <= 14; x++) cells[x] = "n";
+    return cells.join("");
+  }),
+};
+
+export const FACE_SHAPES: ReadonlyArray<FaceShape> = [BOXED_SHAPE, ROUNDED_SHAPE];
+
+/** A face style by id, among the built-in ones and the user's own; unknown ids draw boxed. */
+export function faceShape(id: string | undefined, custom: ReadonlyArray<FaceShape> = []) {
+  return [...FACE_SHAPES, ...custom].find((shape) => shape.id === id) ?? BOXED_SHAPE;
+}
+
+const faceOnlyCache = new WeakMap<FaceShape, FaceShape>();
+/** The style without its neck, for small slots where only the face should show. */
+export function faceOnly(shape: FaceShape): FaceShape {
+  if (!shape.rows.some((row) => row.includes("n"))) return shape;
+  const cached = faceOnlyCache.get(shape);
+  if (cached) return cached;
+  const trimmed = { ...shape, rows: shape.rows.map((row) => row.replaceAll("n", ".")) };
+  faceOnlyCache.set(shape, trimmed);
+  return trimmed;
+}
+
+interface Head {
+  readonly cell: (x: number, y: number) => string;
+  readonly top: number;
+  readonly bottom: number;
+  readonly neck: boolean;
+  /** The face's left and right edge on a row; rows above the head narrow like a crown. */
+  readonly span: (y: number) => readonly [number, number] | null;
+}
+
+function headOf(shape: FaceShape): Head {
+  const cell = (x: number, y: number) => shape.rows[y]?.[x] ?? ".";
+  const spans = Array.from({ length: N }, (_, y) => {
+    const xs = [...(shape.rows[y] ?? "")].flatMap((c, x) => (c === "f" ? [x] : []));
+    return xs.length > 0 ? ([Math.min(...xs), Math.max(...xs)] as const) : null;
+  });
+  const top = spans.findIndex(Boolean);
+  const bottom = spans.findLastIndex(Boolean);
+  return {
+    cell,
+    top: top < 0 ? 4 : top,
+    neck: shape.rows.some((row) => row.includes("n")),
+    bottom: bottom < 0 ? 21 : bottom,
+    span: (y) => {
+      if (spans[y]) return spans[y];
+      const first = spans[top];
+      if (y < top && first) {
+        const inset = top - y;
+        return first[1] - first[0] > inset * 2 ? [first[0] + inset, first[1] - inset] : null;
+      }
+      return null;
+    },
+  };
+}
+
+// The head being drawn. Drawing is synchronous, so drawPortraitLayers sets it for one call.
+let head = headOf(BOXED_SHAPE);
 const LEFT = 2;
 const RIGHT = 21;
-const inFace = (x: number, y: number) =>
-  x >= LEFT &&
-  x <= RIGHT &&
-  y >= TOP &&
-  y <= BOTTOM &&
-  !((x === LEFT || x === RIGHT) && (y === TOP || y === BOTTOM));
+const inFace = (x: number, y: number) => head.cell(x, y) === "f";
+/** Where face parts may land: the head, plus anything above it (hats, horns, cowl ears). */
+const onHead = (x: number, y: number) => y < head.top || head.cell(x, y) !== ".";
 
 const LEFT_EYE: ReadonlyArray<Point> = [
   [6, 11],
@@ -192,11 +291,19 @@ function faceColor(spec: PortraitSpec) {
 function drawFace(canvas: Canvas, spec: PortraitSpec) {
   const face = faceColor(spec);
   canvas.each(inFace, (x, y) => {
-    if (y <= TOP + 1) return light(face, 0.16);
-    if (y >= BOTTOM - 1) return dark(face, 0.16);
-    if (x === RIGHT) return dark(face, 0.1);
+    if (y <= head.top + 1) return light(face, 0.16);
+    if (y >= head.bottom - 1) return dark(face, 0.16);
+    if (x === head.span(y)?.[1]) return dark(face, 0.1);
     return face;
   });
+  canvas.each(
+    (x, y) => head.cell(x, y) === "e",
+    (x) => (x > N / 2 ? dark(face, 0.18) : dark(face, 0.06)),
+  );
+  canvas.each(
+    (x, y) => head.cell(x, y) === "n",
+    (_x, y) => (y === head.bottom + 1 ? dark(spec.skin, 0.32) : dark(spec.skin, 0.18)),
+  );
   if (spec.extras?.includes("pointyears")) {
     canvas.mirror(
       [
@@ -398,7 +505,7 @@ function drawBeard(canvas: Canvas, spec: PortraitSpec) {
         ],
         fill,
       );
-      canvas.each((x, y) => y >= 18 && y <= BOTTOM && x >= 9 && x <= 14 && free(x, y), paint);
+      canvas.each((x, y) => y >= 18 && y <= head.bottom && x >= 9 && x <= 14 && free(x, y), paint);
       canvas.rect(9, 22, 14, 22, shade);
       break;
     case "anchor":
@@ -438,13 +545,17 @@ function drawHair(canvas: Canvas, spec: PortraitSpec) {
   const lo = dark(hair, 0.25);
   const tone = (x: number, y: number) => (x >= 19 ? lo : (x + y) % 6 === 0 ? hi : hair);
   const cap = (top = 3, bottom = 6) => {
-    canvas.each(
-      (x, y) =>
-        y >= top && y <= bottom && x >= LEFT && x <= RIGHT && !(y === top && (x <= 3 || x >= 20)),
-      tone,
-    );
-    canvas.rect(LEFT, bottom + 1, LEFT + 1, 9, hair);
-    canvas.rect(RIGHT - 1, bottom + 1, RIGHT, 9, lo);
+    const shift = head.top - 4;
+    canvas.each((x, y) => {
+      const span = head.span(y - shift);
+      return y >= top + shift && y <= bottom && span !== null && x >= span[0] && x <= span[1];
+    }, tone);
+    for (let y = bottom + 1; y <= 9; y++) {
+      const span = head.span(y);
+      if (!span) continue;
+      canvas.rect(span[0], y, span[0] + 1, y, hair);
+      canvas.rect(span[1] - 1, y, span[1], y, lo);
+    }
   };
   switch (style) {
     case "short":
@@ -690,7 +801,7 @@ function drawMask(canvas: Canvas, spec: PortraitSpec) {
     case "cowl":
       canvas.each(
         (x, y) => inFace(x, y) && y >= 15 && x >= 6 && x <= 17,
-        (_x, y) => (y >= BOTTOM - 1 ? dark(spec.skin, 0.15) : spec.skin),
+        (_x, y) => (y >= head.bottom - 1 ? dark(spec.skin, 0.15) : spec.skin),
       );
       canvas.rect(6, 15, 17, 15, dark(spec.skin, 0.2));
       canvas.mirror(
@@ -806,7 +917,7 @@ function drawMask(canvas: Canvas, spec: PortraitSpec) {
         ],
         INK,
       );
-      canvas.rect(11, TOP, 12, BOTTOM, lo);
+      canvas.rect(11, head.top, 12, head.bottom, lo);
       break;
     case "visor":
       canvas.rect(3, 9, 20, 14, accent);
@@ -856,7 +967,7 @@ function drawMask(canvas: Canvas, spec: PortraitSpec) {
     case "winged":
       canvas.each(
         (x, y) => inFace(x, y) && y >= 14,
-        (_x, y) => (y >= BOTTOM - 1 ? dark(spec.skin, 0.15) : spec.skin),
+        (_x, y) => (y >= head.bottom - 1 ? dark(spec.skin, 0.15) : spec.skin),
       );
       canvas.mirror(
         [
@@ -1080,9 +1191,13 @@ function drawPortrait(spec: PortraitSpec): PortraitGrid {
   drawFace(canvas, spec);
   drawEyes(canvas, spec);
   const mouthShows = !spec.mask || spec.mask === "cowl" || spec.mask === "winged";
+  canvas.clip = onHead;
   drawMask(canvas, spec);
   if (mouthShows) drawMouth(canvas, spec);
+  // A beard may hang below a chin with no neck under it.
+  canvas.clip = (x, y) => y < head.top || inFace(x, y) || (y > head.bottom && !head.neck);
   drawBeard(canvas, spec);
+  canvas.clip = null;
   if (!spec.mask) drawHair(canvas, spec);
   drawGlasses(canvas, spec);
   drawHat(canvas, spec);
@@ -1351,7 +1466,11 @@ function drawFx(style: FxStyle, spec: PortraitSpec, base: PortraitGrid): Portrai
 }
 
 /** The face plus the frames its animation flashes in: a blink and a signature move. */
-export function drawPortraitLayers(spec: PortraitSpec): PortraitLayers {
+export function drawPortraitLayers(
+  spec: PortraitSpec,
+  shape: FaceShape = BOXED_SHAPE,
+): PortraitLayers {
+  head = headOf(shape);
   const base = drawPortrait(spec);
   const blink = new Canvas();
   if (spec.glasses !== "shades" && spec.mask !== "visor") {

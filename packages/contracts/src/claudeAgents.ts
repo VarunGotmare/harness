@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 /**
  * A Claude Code subagent: one Markdown file in `~/.claude/agents/<name>.md`. Claude Code
  * reads `name`, `description`, `model`, `color`, `tools` and `permissionMode`; it ignores
- * the keys VZN adds (`role`, `face`, `shape`, `accessory`, `portrait`, `lead`).
+ * the keys VZN adds (`role`, `face`, `faceStyle`, `shape`, `accessory`, `portrait`, `lead`).
  */
 export const ClaudeAgentName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/),
@@ -23,6 +23,8 @@ export const ClaudeAgentDefinition = Schema.Struct({
   permissionMode: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   role: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
   face: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+  /** The head shape a character face is drawn on: `boxed`, `rounded`, or a custom style's id. */
+  faceStyle: Schema.optional(Schema.String.check(Schema.isMaxLength(48))),
   shape: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   accessory: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   /** A custom pixel portrait as JSON (a `PortraitSpec`); the file stores it as a YAML map. */
@@ -49,11 +51,22 @@ export const ClaudeCustomFace = Schema.Struct({
 });
 export type ClaudeCustomFace = typeof ClaudeCustomFace.Type;
 
+/** A face style the user drew or had Claude design, saved in `~/.vzn/styles/<id>.json`. */
+export const ClaudeFaceStyle = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  /** 24 rows of 24 characters: `f` face, `e` ear, `n` neck, `.` empty. */
+  rows: Schema.Array(Schema.String),
+});
+export type ClaudeFaceStyle = typeof ClaudeFaceStyle.Type;
+
 export const ClaudeAgentsListResult = Schema.Struct({
   directory: Schema.String,
   agents: Schema.Array(ClaudeAgentFile),
   faces: Schema.Array(ClaudeCustomFace).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   facesDirectory: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  styles: Schema.Array(ClaudeFaceStyle).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  stylesDirectory: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ClaudeAgentsListResult = typeof ClaudeAgentsListResult.Type;
 

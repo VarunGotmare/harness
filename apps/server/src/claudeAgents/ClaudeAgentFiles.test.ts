@@ -4,6 +4,7 @@ import {
   claudeAgentInstructions,
   parseClaudeAgentFile,
   parseCustomFace,
+  parseFaceStyle,
   renderClaudeAgentFile,
 } from "./ClaudeAgentFiles.ts";
 
@@ -62,6 +63,22 @@ describe("Claude agent files", () => {
     expect(parseCustomFace("Bad Name", JSON.stringify({ name: "x", portrait: {} }))).toBeNull();
     expect(parseCustomFace("ok", "not json")).toBeNull();
     expect(parseCustomFace("ok", JSON.stringify({ portrait: { skin: "#fff" } }))).toBeNull();
+  });
+
+  it("reads a face style only when the eyes and mouth land on the face", () => {
+    const rows = (width: number) =>
+      Array.from({ length: 24 }, (_, y) =>
+        y >= 3 && y <= 20
+          ? ".".repeat(12 - width) + "f".repeat(width * 2) + ".".repeat(12 - width)
+          : ".".repeat(24),
+      );
+    expect(parseFaceStyle("wide", JSON.stringify({ name: "Wide", rows: rows(9) }))?.name).toBe(
+      "Wide",
+    );
+    expect(parseFaceStyle("thin", JSON.stringify({ name: "Thin", rows: rows(4) }))).toBeNull();
+    expect(
+      parseFaceStyle("short", JSON.stringify({ name: "Short", rows: rows(9).slice(1) })),
+    ).toBeNull();
   });
 
   it("skips files whose name Claude Code would reject", () => {

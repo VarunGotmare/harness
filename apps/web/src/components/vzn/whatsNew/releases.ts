@@ -39,6 +39,20 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.4.1",
+    steps: [
+      {
+        id: "face-styles",
+        icon: SmileIcon,
+        title: msg("Face styles"),
+        body: msg(
+          "Draw your agents as boxed emoticons or rounded heads, or describe a new style and Claude designs it. Every character can wear any style. Pick one when you edit an agent, or use it for the whole crew.",
+        ),
+        target: 'a[href$="/agents"]',
+      },
+    ],
+  },
+  {
     version: "0.4.0",
     steps: [
       {

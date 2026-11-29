@@ -4,7 +4,12 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition, ClaudeAgentFile, RuntimeMode } from "@t3tools/contracts";
 
 import { characterSkin, type CharacterSkin } from "./portraits/characters";
-import { parsePortraitSpec, type PortraitSpec } from "./portraits/portrait";
+import {
+  faceShape as resolveFaceShape,
+  parsePortraitSpec,
+  type FaceShape,
+  type PortraitSpec,
+} from "./portraits/portrait";
 
 /** A Claude Code subagent from `~/.claude/agents`, with what VZN draws it as. */
 export interface VznAgent extends ClaudeAgentFile {
@@ -17,6 +22,8 @@ export interface VznAgent extends ClaudeAgentFile {
   readonly character?: CharacterSkin;
   /** The pixel portrait drawn instead of the blob face: a custom one, else the character's. */
   readonly portraitSpec?: PortraitSpec;
+  /** The head shape the portrait is drawn on. */
+  readonly faceShape: FaceShape;
 }
 
 /** The colours Claude Code accepts in an agent's `color`, as VZN draws them. */
@@ -87,7 +94,10 @@ const agentLabel = (name: string) =>
     .map((part) => part[0]!.toUpperCase() + part.slice(1))
     .join(" ");
 
-export function toVznAgent(file: ClaudeAgentFile): VznAgent {
+export function toVznAgent(
+  file: ClaudeAgentFile,
+  customStyles: ReadonlyArray<FaceShape> = [],
+): VznAgent {
   const hex = AGENT_COLORS[file.color as AgentColor] ?? "#9a9aa0";
   const faceId = (FACE_IDS as ReadonlyArray<string>).includes(file.face ?? "")
     ? (file.face as FaceId)
@@ -106,6 +116,7 @@ export function toVznAgent(file: ClaudeAgentFile): VznAgent {
     accessoryId: pick(ACCESSORY_IDS, file.accessory, "none"),
     ...(character ? { character } : {}),
     ...(portraitSpec ? { portraitSpec } : {}),
+    faceShape: resolveFaceShape(file.faceStyle, customStyles),
   };
 }
 

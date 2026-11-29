@@ -2,7 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { renameInPrompt, toVznAgent } from "../agents";
 import { CHARACTER_SKINS } from "./characters";
-import { drawPortraitLayers, parsePortraitSpec, PORTRAIT_SIZE, portraitRuns } from "./portrait";
+import {
+  drawPortraitLayers,
+  FACE_SHAPES,
+  faceOnly,
+  parsePortraitSpec,
+  PORTRAIT_SIZE,
+  portraitRuns,
+} from "./portrait";
 
 describe("character portraits", () => {
   it("draws every character on the same grid, with a blink and any signature move", () => {
@@ -96,5 +103,28 @@ describe("character portraits", () => {
     expect(layers.fx).toBeUndefined();
     expect(layers.frames?.[0]?.[2 * 24 + 6]).toBe("#ff2d55");
     expect(layers.frames?.[1]?.[2 * 24 + 15]).toBe("#ff2d55");
+  });
+
+  it("draws every character on every built-in style, and keeps parts on the head", () => {
+    const rounded = FACE_SHAPES.find((shape) => shape.id === "rounded")!;
+    for (const skin of CHARACTER_SKINS) {
+      const { base } = drawPortraitLayers(skin.spec, rounded);
+      expect(base.filter(Boolean).length).toBeGreaterThan(150);
+    }
+    const walter = CHARACTER_SKINS.find((skin) => skin.id === "walter")!.spec;
+    const boxed = drawPortraitLayers(walter).base;
+    const round = drawPortraitLayers(walter, rounded).base;
+    expect(boxed[19 * 24 + 2]).toBeTruthy();
+    expect(round[19 * 24 + 2]).toBeNull();
+    expect(faceOnly(rounded).rows.join("")).not.toContain("n");
+    const agent = toVznAgent({
+      name: "walter",
+      face: "walter",
+      faceStyle: "rounded",
+      description: "",
+      prompt: "",
+      filePath: "",
+    });
+    expect(agent.faceShape.id).toBe("rounded");
   });
 });

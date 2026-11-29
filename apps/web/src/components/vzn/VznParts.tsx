@@ -355,6 +355,7 @@ export function AgentEditorDialog({
   agent,
   directory,
   customFaces,
+  onApplyStyleToCrew,
   onSave,
   onRemove,
 }: {
@@ -363,12 +364,16 @@ export function AgentEditorDialog({
   readonly agent: VznAgent | null;
   readonly directory: string | null;
   readonly customFaces: CustomFaces;
+  readonly onApplyStyleToCrew: (styleId: string) => Promise<void>;
   readonly onSave: (agent: ClaudeAgentDefinition, previousName?: string) => Promise<boolean>;
   readonly onRemove: (name: string) => Promise<void>;
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState<ClaudeAgentDefinition>(() => {
-    if (!agent) return emptyAgent();
+    if (!agent) {
+      const fresh = emptyAgent();
+      return customFaces.crewStyle ? { ...fresh, faceStyle: customFaces.crewStyle } : fresh;
+    }
     const {
       filePath: _filePath,
       label: _label,
@@ -386,7 +391,10 @@ export function AgentEditorDialog({
     agent && !agent.portraitSpec ? "buddy" : "character",
   );
   const [saving, setSaving] = useState(false);
-  const preview = toVznAgent({ ...draft, name: draft.name || "agent", filePath: "" });
+  const preview = toVznAgent(
+    { ...draft, name: draft.name || "agent", filePath: "" },
+    customFaces.styles,
+  );
   const set = (patch: Partial<ClaudeAgentDefinition>) =>
     setDraft((prev) => ({ ...prev, ...patch }));
   const valid =
@@ -484,7 +492,14 @@ export function AgentEditorDialog({
                 <CharacterPicker
                   selectedId={draft.portrait ? undefined : characterSkin(draft.face)?.id}
                   selectedPortrait={draft.portrait}
+                  previewSpec={preview.portraitSpec}
+                  styleId={draft.faceStyle}
                   customFaces={customFaces}
+                  onPickStyle={(faceStyle) => set({ faceStyle })}
+                  onApplyStyleToCrew={async (faceStyle) => {
+                    set({ faceStyle });
+                    await onApplyStyleToCrew(faceStyle);
+                  }}
                   onPick={(skin) => {
                     const { portrait: _portrait, ...rest } = draft;
                     // A crew member takes the name of the character they become.
