@@ -263,6 +263,7 @@ export function VznAgentsPage() {
           }}
           agent={editing}
           directory={directory}
+          customFaces={workspace.customFaces}
           onSave={workspace.saveAgent}
           onRemove={workspace.removeAgent}
         />

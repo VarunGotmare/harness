@@ -3,11 +3,13 @@ import {
   ClaudeProjectPreferences,
   type ClaudeAgentDefinition,
   type ClaudeAgentFile,
+  type ClaudeCustomFace,
   type ClaudeAgentsListResult,
   type ClaudeAgentsRemoveInput,
   type ClaudeAgentsSaveInput,
   type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
+import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -141,6 +143,48 @@ const agentsDirectory = Effect.gen(function* () {
 const readOptional = (fileSystem: FileSystem.FileSystem, filePath: string) =>
   fileSystem.readFileString(filePath).pipe(Effect.orElseSucceed(() => null));
 
+const FACE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
+/** Reads one custom face file; anything unreadable is skipped rather than failing the list. */
+export function parseCustomFace(id: string, contents: string): ClaudeCustomFace | null {
+  if (!FACE_ID.test(id)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const { name, portrait } = parsed as Record<string, unknown>;
+  const text = portraitText(portrait);
+  if (typeof name !== "string" || !name.trim() || !text) return null;
+  return { id, name: name.trim().slice(0, 60), portrait: text };
+}
+
+// Outside ~/.claude, which Claude Code treats as protected, so a chat can save a face without
+// asking for approval.
+const facesDirectory = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  return path.join(NodeOS.homedir(), ".vzn", "faces");
+});
+
+const listCustomFaces = Effect.fnUntraced(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* facesDirectory;
+  const entries = yield* fileSystem
+    .readDirectory(directory)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const faces: ClaudeCustomFace[] = [];
+  for (const entry of entries.toSorted()) {
+    if (!entry.endsWith(".json")) continue;
+    const contents = yield* readOptional(fileSystem, path.join(directory, entry));
+    const face = contents === null ? null : parseCustomFace(entry.slice(0, -5), contents);
+    if (face) faces.push(face);
+  }
+  return { directory, faces };
+});
+
 export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -157,7 +201,13 @@ export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () 
     const agent = parseClaudeAgentFile(contents, filePath, entry.slice(0, -3));
     if (agent) agents.push(agent);
   }
-  return { directory, agents } satisfies ClaudeAgentsListResult;
+  const custom = yield* listCustomFaces();
+  return {
+    directory,
+    agents,
+    faces: custom.faces,
+    facesDirectory: custom.directory,
+  } satisfies ClaudeAgentsListResult;
 });
 
 export const saveClaudeAgent = Effect.fn("ClaudeAgentFiles.save")(function* (

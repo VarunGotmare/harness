@@ -325,3 +325,13 @@ export function isCoordinatorThread(thread: EnvironmentThreadShell) {
     thread.lineage.parentThreadId === null && (thread.source.tags ?? []).includes(COORDINATOR_TAG)
   );
 }
+
+/** Swaps an agent's old names for its new one in its instructions, so a new face doesn't leave "You are Atlas" behind. */
+export function renameInPrompt(prompt: string, oldNames: ReadonlyArray<string>, newName: string) {
+  const names = [...new Set(oldNames.map((name) => agentLabel(name).trim()))]
+    .filter((name) => name.length > 1 && name !== newName)
+    .toSorted((a, b) => b.length - a.length);
+  if (names.length === 0) return prompt;
+  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return prompt.replace(new RegExp(`\\b(?:${escaped.join("|")})\\b`, "g"), newName);
+}

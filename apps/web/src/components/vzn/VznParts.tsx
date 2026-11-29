@@ -36,6 +36,7 @@ import {
   FACE_IDS,
   SHAPE_IDS,
   PERMISSION_MODES,
+  renameInPrompt,
   toVznAgent,
   type AgentColor,
   type AgentState,
@@ -43,7 +44,7 @@ import {
   type TaskState,
   type VznAgent,
 } from "./agents";
-import { CharacterPicker } from "./portraits/CharacterPicker";
+import { CharacterPicker, type CustomFaces } from "./portraits/CharacterPicker";
 import { characterSkin } from "./portraits/characters";
 import { getVznPrefs } from "./vznPrefs";
 
@@ -353,6 +354,7 @@ export function AgentEditorDialog({
   onOpenChange,
   agent,
   directory,
+  customFaces,
   onSave,
   onRemove,
 }: {
@@ -360,6 +362,7 @@ export function AgentEditorDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly agent: VznAgent | null;
   readonly directory: string | null;
+  readonly customFaces: CustomFaces;
   readonly onSave: (agent: ClaudeAgentDefinition, previousName?: string) => Promise<boolean>;
   readonly onRemove: (name: string) => Promise<void>;
 }) {
@@ -438,7 +441,7 @@ export function AgentEditorDialog({
                   </span>
                   <Input
                     value={draft.name}
-                    placeholder="scout"
+                    placeholder="batman"
                     onChange={(event) => set({ name: toSlug(event.target.value) })}
                   />
                 </label>
@@ -480,14 +483,26 @@ export function AgentEditorDialog({
               {faceMode === "character" ? (
                 <CharacterPicker
                   selectedId={draft.portrait ? undefined : characterSkin(draft.face)?.id}
-                  customSelected={Boolean(draft.portrait)}
-                  agentName={agent?.name ?? draft.name}
-                  filePath={agent?.filePath}
+                  selectedPortrait={draft.portrait}
+                  customFaces={customFaces}
                   onPick={(skin) => {
                     const { portrait: _portrait, ...rest } = draft;
                     // A crew member takes the name of the character they become.
-                    setDraft({ ...rest, face: skin.id, name: skin.id });
+                    setDraft({
+                      ...rest,
+                      face: skin.id,
+                      name: skin.id,
+                      prompt: renameInPrompt(draft.prompt, [draft.name, preview.label], skin.name),
+                    });
                   }}
+                  onPickCustom={(face) =>
+                    setDraft({
+                      ...draft,
+                      portrait: face.portrait,
+                      name: face.id,
+                      prompt: renameInPrompt(draft.prompt, [draft.name, preview.label], face.name),
+                    })
+                  }
                 />
               ) : null}
             </div>
@@ -610,7 +625,7 @@ export function AgentEditorDialog({
                 ownerKey={`agent-prompt:${draft.name}`}
                 size="sm"
                 value={draft.prompt}
-                placeholder={gt("You are Scout, a researcher…")}
+                placeholder={gt("Your name in VZN is Batman, and you are a researcher…")}
                 onValueChange={(prompt) => set({ prompt })}
               />
             </label>

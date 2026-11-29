@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   claudeAgentInstructions,
   parseClaudeAgentFile,
+  parseCustomFace,
   renderClaudeAgentFile,
 } from "./ClaudeAgentFiles.ts";
 
@@ -49,6 +50,18 @@ describe("Claude agent files", () => {
     expect(
       parseClaudeAgentFile("---\nname: x\nportrait: oops\n---\n", "/a/x.md", "x"),
     ).not.toHaveProperty("portrait");
+  });
+
+  it("reads a custom face file and skips broken ones", () => {
+    const face = parseCustomFace(
+      "pirate-captain",
+      JSON.stringify({ name: " Pirate Captain ", portrait: { skin: "#e0a070", beard: "full" } }),
+    );
+    expect(face?.name).toBe("Pirate Captain");
+    expect(JSON.parse(face?.portrait ?? "{}").beard).toBe("full");
+    expect(parseCustomFace("Bad Name", JSON.stringify({ name: "x", portrait: {} }))).toBeNull();
+    expect(parseCustomFace("ok", "not json")).toBeNull();
+    expect(parseCustomFace("ok", JSON.stringify({ portrait: { skin: "#fff" } }))).toBeNull();
   });
 
   it("skips files whose name Claude Code would reject", () => {

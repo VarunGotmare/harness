@@ -54,6 +54,11 @@ function useVznAgents() {
   return {
     agents: sortAgents((list?.agents ?? []).map(toVznAgent)),
     directory: list?.directory ?? null,
+    customFaces: {
+      faces: list?.faces ?? [],
+      directory: list?.facesDirectory || null,
+      refresh,
+    },
     loading: list === null && result._tag !== "Failure",
     saveAgent: async (agent: ClaudeAgentDefinition, previousName?: string) => {
       if (environmentId === null) return false;

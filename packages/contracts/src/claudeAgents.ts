@@ -40,9 +40,20 @@ export type ClaudeAgentFile = typeof ClaudeAgentFile.Type;
 export const ClaudeAgentsListInput = Schema.Struct({});
 export type ClaudeAgentsListInput = typeof ClaudeAgentsListInput.Type;
 
+/** A face the user had Claude design, saved in `~/.vzn/faces/<id>.json` for any agent to wear. */
+export const ClaudeCustomFace = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  /** A `PortraitSpec` as JSON. */
+  portrait: Schema.String,
+});
+export type ClaudeCustomFace = typeof ClaudeCustomFace.Type;
+
 export const ClaudeAgentsListResult = Schema.Struct({
   directory: Schema.String,
   agents: Schema.Array(ClaudeAgentFile),
+  faces: Schema.Array(ClaudeCustomFace).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  facesDirectory: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ClaudeAgentsListResult = typeof ClaudeAgentsListResult.Type;
 

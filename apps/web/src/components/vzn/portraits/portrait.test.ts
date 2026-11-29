@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { toVznAgent } from "../agents";
+import { renameInPrompt, toVznAgent } from "../agents";
 import { CHARACTER_SKINS } from "./characters";
 import { drawPortraitLayers, parsePortraitSpec, PORTRAIT_SIZE, portraitRuns } from "./portrait";
 
@@ -57,5 +57,24 @@ describe("character portraits", () => {
       filePath: "",
     });
     expect(custom.portraitSpec?.skin).toBe("#8ab060");
+  });
+
+  it("swaps the old name for the new one in an agent's instructions", () => {
+    expect(
+      renameInPrompt(
+        "Your name in VZN is Atlas. Atlas leads; atlas-style notes stay. Atlantis too.",
+        ["atlas", "Atlas"],
+        "Homelander",
+      ),
+    ).toBe(
+      "Your name in VZN is Homelander. Homelander leads; atlas-style notes stay. Atlantis too.",
+    );
+    expect(
+      renameInPrompt(
+        "Your name in VZN is Walter White.",
+        ["walter", "Walter White"],
+        "Saul Goodman",
+      ),
+    ).toBe("Your name in VZN is Saul Goodman.");
   });
 });
