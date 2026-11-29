@@ -13963,5 +13963,92 @@
     " changes"
   ],
   "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it."
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "21de84cd1bd293cb": "휴대폰 알림",
+  "bded391b8bf54818": "휴대폰 모바일 iphone android 푸시 홈 화면 컴패니언 pwa phone mobile",
+  "a9f67b798b578dce": "늦게까지 깨어 있네요",
+  "1325788bd8285c94": "좋은 아침이에요",
+  "50780e3107827bf1": "좋은 오후예요",
+  "e11028a2f8da48ae": "좋은 저녁이에요",
+  "9e1e806eda6f1f32": "최근",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개가 기다리는 중 · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 개 작업 중"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개가 기다리는 중"
+  ],
+  "39c2495fdfdfecff": [
+    "기다리는 일이 없어요. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개 작업 중."
+  ],
+  "118798e346fa7763": "조용하네요. 아래에서 새로 시작해 보세요.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개가 기다리는 중"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개 작업 중"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 스레드"
+  ],
+  "da9ea5b042584463": "새 채팅",
+  "03d07a7c27ce6782": "크루가 부르면 알림 받기",
+  "1a8b2b78e41045e8": "휴대폰 알림 켜기",
+  "b5e1a518babe2868": "질문이 있어요",
+  "9c0a8129eb2c5961": "승인이 필요해요",
+  "74a70575448e22cd": "답하기",
+  "30522fb3ff0f5cff": "스레드가 승인을 기다리거나, 질문하거나, 끝나면 이 기기로 알려 드려요. VZN이 닫혀 있어도요.",
+  "73255f0267bdf728": "iPhone에서 공유를 누르고 홈 화면에 추가를 선택하세요. 홈 화면에서 VZN을 열고 거기서 켜세요.",
+  "12592b05051d9b8c": "휴대폰 알림에는 HTTPS가 필요해요. 공유 및 액세스에서 Tailscale HTTPS를 켜고 그 주소로 VZN을 여세요.",
+  "1b4f9b5f6cf8e868": "스레드가 부르거나 끝나면 휴대폰으로 알림을 받으세요. 휴대폰에서 페어링 링크를 열고 VZN을 홈 화면에 추가한 뒤 거기서 켜세요.",
+  "9d6e1815b5dc254e": "{label}로 알림 중지",
+  "55c4644734dd5eda": "휴대폰 페어링",
+  "cda43dcf92b37322": "(이 기기)",
+  "f88d7e6966a84608": "테스트 보내기",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 개 기기가 이 컴퓨터의 알림을 받아요."
+  ],
+  "e9f09347eff086fe": "휴대폰에서 만나는 크루",
+  "91e6985cff8583f0": "휴대폰에서 페어링 링크를 열고 VZN을 홈 화면에 추가하세요. 기다리는 일, 승인과 거부 버튼, Spaces, 최근 채팅이 담긴 휴대폰 홈을 쓸 수 있어요. 거기서 휴대폰 알림을 켜면 스레드가 부르거나 끝날 때 알려 드려요."
 }

@@ -14020,5 +14020,92 @@
     " changes"
   ],
   "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it."
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "21de84cd1bd293cb": "Notifications du téléphone",
+  "bded391b8bf54818": "téléphone mobile iphone android push écran d'accueil compagnon pwa phone",
+  "a9f67b798b578dce": "Couche-tard",
+  "1325788bd8285c94": "Bonjour",
+  "50780e3107827bf1": "Bon après-midi",
+  "e11028a2f8da48ae": "Bonsoir",
+  "9e1e806eda6f1f32": "Récents",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " vous attendent · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " au travail"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " vous attendent"
+  ],
+  "39c2495fdfdfecff": [
+    "Rien ne vous attend. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " au travail."
+  ],
+  "118798e346fa7763": "Tout est calme. Lancez quelque chose ci-dessous.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ont besoin de vous"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " au travail"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " fils"
+  ],
+  "da9ea5b042584463": "Nouveau chat",
+  "03d07a7c27ce6782": "Soyez prévenu quand votre équipe a besoin de vous",
+  "1a8b2b78e41045e8": "Activer les notifications du téléphone",
+  "b5e1a518babe2868": "A une question pour vous",
+  "9c0a8129eb2c5961": "Attend votre approbation",
+  "74a70575448e22cd": "Répondre",
+  "30522fb3ff0f5cff": "Alertes sur cet appareil quand un fil attend votre approbation, pose une question ou se termine, même quand VZN est fermé.",
+  "73255f0267bdf728": "Sur iPhone, touchez Partager, puis Sur l'écran d'accueil. Ouvrez VZN depuis l'écran d'accueil et activez-le là.",
+  "12592b05051d9b8c": "Les alertes du téléphone nécessitent HTTPS. Activez Tailscale HTTPS dans Partage et accès, puis ouvrez VZN depuis cette adresse.",
+  "1b4f9b5f6cf8e868": "Recevez des alertes sur votre téléphone quand un fil a besoin de vous ou se termine. Ouvrez un lien d'appairage sur le téléphone, ajoutez VZN à l'écran d'accueil, puis activez-le là.",
+  "9d6e1815b5dc254e": "Arrêter les alertes vers {label}",
+  "55c4644734dd5eda": "Appairer un téléphone",
+  "cda43dcf92b37322": "(cet appareil)",
+  "f88d7e6966a84608": "Envoyer un test",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " appareils reçoivent des alertes de cet ordinateur."
+  ],
+  "e9f09347eff086fe": "Votre équipe, depuis votre téléphone",
+  "91e6985cff8583f0": "Ouvrez un lien d'appairage sur votre téléphone et ajoutez VZN à l'écran d'accueil. Vous obtenez un accueil mobile avec ce qui vous attend, des boutons Approuver et Refuser, vos Spaces et vos chats récents. Activez-y les notifications du téléphone pour être prévenu quand un fil a besoin de vous ou se termine."
 }

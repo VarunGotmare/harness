@@ -14020,5 +14020,92 @@
     " changes"
   ],
   "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it."
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "21de84cd1bd293cb": "Telefon-Benachrichtigungen",
+  "bded391b8bf54818": "telefon handy iphone android push startbildschirm begleiter pwa phone mobile",
+  "a9f67b798b578dce": "Noch wach",
+  "1325788bd8285c94": "Guten Morgen",
+  "50780e3107827bf1": "Guten Tag",
+  "e11028a2f8da48ae": "Guten Abend",
+  "9e1e806eda6f1f32": "Zuletzt",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " warten auf dich · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " arbeiten"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " warten auf dich"
+  ],
+  "39c2495fdfdfecff": [
+    "Nichts braucht dich. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " arbeiten."
+  ],
+  "118798e346fa7763": "Alles ruhig. Starte unten etwas Neues.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " brauchen dich"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " arbeiten"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Threads"
+  ],
+  "da9ea5b042584463": "Neuer Chat",
+  "03d07a7c27ce6782": "Lass dich benachrichtigen, wenn deine Crew dich braucht",
+  "1a8b2b78e41045e8": "Telefon-Benachrichtigungen einschalten",
+  "b5e1a518babe2868": "Hat eine Frage an dich",
+  "9c0a8129eb2c5961": "Braucht deine Freigabe",
+  "74a70575448e22cd": "Antworten",
+  "30522fb3ff0f5cff": "Benachrichtigungen auf diesem Gerät, wenn ein Thread deine Freigabe braucht, eine Frage stellt oder fertig ist, auch wenn VZN geschlossen ist.",
+  "73255f0267bdf728": "Tippe auf dem iPhone auf Teilen und dann auf Zum Home-Bildschirm. Öffne VZN vom Home-Bildschirm und schalte es dort ein.",
+  "12592b05051d9b8c": "Telefon-Benachrichtigungen brauchen HTTPS. Schalte Tailscale HTTPS unter Teilen & Zugriff ein und öffne VZN über diese Adresse.",
+  "1b4f9b5f6cf8e868": "Erhalte Benachrichtigungen auf deinem Telefon, wenn ein Thread dich braucht oder fertig ist. Öffne einen Kopplungslink auf dem Telefon, füge VZN zum Home-Bildschirm hinzu und schalte es dort ein.",
+  "9d6e1815b5dc254e": "Keine Benachrichtigungen mehr an {label}",
+  "55c4644734dd5eda": "Telefon koppeln",
+  "cda43dcf92b37322": "(dieses Gerät)",
+  "f88d7e6966a84608": "Test senden",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Geräte erhalten Benachrichtigungen von diesem Computer."
+  ],
+  "e9f09347eff086fe": "Deine Crew auf dem Telefon",
+  "91e6985cff8583f0": "Öffne einen Kopplungslink auf dem Telefon und füge VZN zum Home-Bildschirm hinzu. Du bekommst eine Telefon-Startseite mit allem, was dich braucht, Buttons zum Freigeben und Ablehnen, deinen Spaces und letzten Chats. Schalte dort Telefon-Benachrichtigungen ein, um benachrichtigt zu werden, wenn ein Thread dich braucht oder fertig ist."
 }

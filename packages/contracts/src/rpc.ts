@@ -532,6 +532,12 @@ import {
   VznClaudeSetupInput,
   VznClaudeSetupStatus,
 } from "./vznClaudeSetup.ts";
+import {
+  VznPushEndpointInput,
+  VznPushError,
+  VznPushStatus,
+  VznPushSubscribeInput,
+} from "./vznPush.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -574,6 +580,10 @@ export const WS_METHODS = {
   vznPluginsOptions: "vznPlugins.options",
   vznPluginsRun: "vznPlugins.run",
   vznClaudeSetup: "vznClaudeSetup.run",
+  vznPushStatus: "vznPush.status",
+  vznPushSubscribe: "vznPush.subscribe",
+  vznPushUnsubscribe: "vznPush.unsubscribe",
+  vznPushTest: "vznPush.test",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1940,6 +1950,30 @@ const WsVznClaudeSetupRpc = Rpc.make(WS_METHODS.vznClaudeSetup, {
   error: Schema.Union([VznClaudeSetupError, EnvironmentAuthorizationError]),
 });
 
+const WsVznPushStatusRpc = Rpc.make(WS_METHODS.vznPushStatus, {
+  payload: Schema.Struct({}),
+  success: VznPushStatus,
+  error: Schema.Union([VznPushError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPushSubscribeRpc = Rpc.make(WS_METHODS.vznPushSubscribe, {
+  payload: VznPushSubscribeInput,
+  success: VznPushStatus,
+  error: Schema.Union([VznPushError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPushUnsubscribeRpc = Rpc.make(WS_METHODS.vznPushUnsubscribe, {
+  payload: VznPushEndpointInput,
+  success: VznPushStatus,
+  error: Schema.Union([VznPushError, EnvironmentAuthorizationError]),
+});
+
+const WsVznPushTestRpc = Rpc.make(WS_METHODS.vznPushTest, {
+  payload: VznPushEndpointInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([VznPushError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2852,6 +2886,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsVznPluginsOptionsRpc,
   WsVznPluginsRunRpc,
   WsVznClaudeSetupRpc,
+  WsVznPushStatusRpc,
+  WsVznPushSubscribeRpc,
+  WsVznPushUnsubscribeRpc,
+  WsVznPushTestRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

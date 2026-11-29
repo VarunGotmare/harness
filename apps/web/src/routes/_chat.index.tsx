@@ -14,6 +14,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useMediaQuery } from "../hooks/useMediaQuery";
+import { PhoneHome } from "../components/vzn/phone/PhoneHome";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -40,6 +42,8 @@ function IndexDraftLanding() {
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
+  // A phone lands on its home screen; a new chat starts from its button there.
+  const phone = useMediaQuery("max-md") && !isElectron;
   // Read at effect time; this page can stay mounted while the router is already navigating away.
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
@@ -56,7 +60,12 @@ function IndexDraftLanding() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      phone ||
+      mostRecentProject === null ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -73,7 +82,19 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, phone]);
+
+  if (phone && mostRecentProject !== null) {
+    return (
+      <PhoneHome
+        onNewChat={() =>
+          void handleNewThread(
+            scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id),
+          )
+        }
+      />
+    );
+  }
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

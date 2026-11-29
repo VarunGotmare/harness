@@ -14016,5 +14016,92 @@
     " changes"
   ],
   "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it."
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "21de84cd1bd293cb": "Notificaciones del teléfono",
+  "bded391b8bf54818": "teléfono móvil iphone android push pantalla de inicio compañero pwa phone mobile",
+  "a9f67b798b578dce": "Despierto tarde",
+  "1325788bd8285c94": "Buenos días",
+  "50780e3107827bf1": "Buenas tardes",
+  "e11028a2f8da48ae": "Buenas noches",
+  "9e1e806eda6f1f32": "Recientes",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te esperan · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " trabajando"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te esperan"
+  ],
+  "39c2495fdfdfecff": [
+    "Nada te necesita. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " trabajando."
+  ],
+  "118798e346fa7763": "Todo tranquilo. Empieza algo nuevo abajo.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te necesitan"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " trabajando"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hilos"
+  ],
+  "da9ea5b042584463": "Nuevo chat",
+  "03d07a7c27ce6782": "Recibe un aviso cuando tu equipo te necesite",
+  "1a8b2b78e41045e8": "Activar notificaciones del teléfono",
+  "b5e1a518babe2868": "Tiene una pregunta para ti",
+  "9c0a8129eb2c5961": "Necesita tu aprobación",
+  "74a70575448e22cd": "Responder",
+  "30522fb3ff0f5cff": "Avisos en este dispositivo cuando un hilo necesita tu aprobación, hace una pregunta o termina, incluso con VZN cerrado.",
+  "73255f0267bdf728": "En el iPhone, toca Compartir y luego Agregar a pantalla de inicio. Abre VZN desde la pantalla de inicio y actívalo allí.",
+  "12592b05051d9b8c": "Los avisos del teléfono necesitan HTTPS. Activa Tailscale HTTPS en Compartir y acceso y abre VZN desde esa dirección.",
+  "1b4f9b5f6cf8e868": "Recibe avisos en tu teléfono cuando un hilo te necesite o termine. Abre un enlace de vinculación en el teléfono, agrega VZN a la pantalla de inicio y actívalo allí.",
+  "9d6e1815b5dc254e": "Dejar de avisar a {label}",
+  "55c4644734dd5eda": "Vincular un teléfono",
+  "cda43dcf92b37322": "(este dispositivo)",
+  "f88d7e6966a84608": "Enviar prueba",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " dispositivos reciben avisos de este equipo."
+  ],
+  "e9f09347eff086fe": "Tu equipo, desde tu teléfono",
+  "91e6985cff8583f0": "Abre un enlace de vinculación en tu teléfono y agrega VZN a la pantalla de inicio. Tendrás una pantalla principal con lo que te necesita, botones para aprobar y rechazar, tus Spaces y chats recientes. Activa allí las notificaciones del teléfono para recibir un aviso cuando un hilo te necesite o termine."
 }

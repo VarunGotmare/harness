@@ -14035,5 +14035,92 @@
     " changes"
   ],
   "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it."
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "21de84cd1bd293cb": "手机通知",
+  "bded391b8bf54818": "手机 移动 iphone android 推送 主屏幕 伴侣 pwa phone mobile",
+  "a9f67b798b578dce": "还没睡",
+  "1325788bd8285c94": "早上好",
+  "50780e3107827bf1": "下午好",
+  "e11028a2f8da48ae": "晚上好",
+  "9e1e806eda6f1f32": "最近",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个等你处理 · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 个进行中"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个等你处理"
+  ],
+  "39c2495fdfdfecff": [
+    "没有需要你处理的。",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个进行中。"
+  ],
+  "118798e346fa7763": "一切安静。在下方开始新的工作。",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个需要你"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个进行中"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个对话"
+  ],
+  "da9ea5b042584463": "新聊天",
+  "03d07a7c27ce6782": "团队需要你时收到提醒",
+  "1a8b2b78e41045e8": "开启手机通知",
+  "b5e1a518babe2868": "有问题要问你",
+  "9c0a8129eb2c5961": "需要你的批准",
+  "74a70575448e22cd": "回答",
+  "30522fb3ff0f5cff": "当对话需要你批准、提出问题或完成时，在此设备上提醒你，即使 VZN 已关闭。",
+  "73255f0267bdf728": "在 iPhone 上点击“分享”，然后选择“添加到主屏幕”。从主屏幕打开 VZN，并在那里开启。",
+  "12592b05051d9b8c": "手机提醒需要 HTTPS。在“共享与访问”中开启 Tailscale HTTPS，并通过该地址打开 VZN。",
+  "1b4f9b5f6cf8e868": "当对话需要你或完成时，在手机上收到提醒。在手机上打开配对链接，将 VZN 添加到主屏幕，然后在那里开启。",
+  "9d6e1815b5dc254e": "停止向 {label} 发送提醒",
+  "55c4644734dd5eda": "配对手机",
+  "cda43dcf92b37322": "(此设备)",
+  "f88d7e6966a84608": "发送测试",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 台设备会收到这台电脑的提醒。"
+  ],
+  "e9f09347eff086fe": "在手机上管理你的团队",
+  "91e6985cff8583f0": "在手机上打开配对链接，并将 VZN 添加到主屏幕。你会看到手机主页，包含需要你处理的事项、批准和拒绝按钮、你的 Spaces 和最近的聊天。在那里开启手机通知，当对话需要你或完成时就会收到提醒。"
 }

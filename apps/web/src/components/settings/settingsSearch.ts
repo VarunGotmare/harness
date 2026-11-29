@@ -775,6 +775,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "phone-notifications",
+    title: msg("Phone notifications"),
+    to: "/settings/general",
+    searchTerms: [msg("phone mobile iphone android push home screen companion pwa")],
+  },
+  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

@@ -105,3 +105,26 @@ export const vznClaudeSetup = createEnvironmentRpcCommand(connectionAtomRuntime,
   label: "environment-data:vzn-claude-setup",
   tag: WS_METHODS.vznClaudeSetup,
 });
+
+/** Phones that get Web Push from this host when a thread needs the user or finishes. */
+export const vznPushStatus = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-push:status",
+  tag: WS_METHODS.vznPushStatus,
+  staleTimeMs: 0,
+  idleTtlMs: 10 * 60_000,
+});
+
+export const vznPushSubscribe = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-push:subscribe",
+  tag: WS_METHODS.vznPushSubscribe,
+});
+
+export const vznPushUnsubscribe = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-push:unsubscribe",
+  tag: WS_METHODS.vznPushUnsubscribe,
+});
+
+export const vznPushTest = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-push:test",
+  tag: WS_METHODS.vznPushTest,
+});

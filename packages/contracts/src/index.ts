@@ -60,6 +60,7 @@ export * from "./claudeAgents.ts";
 export * from "./vznMods.ts";
 export * from "./vznPlugins.ts";
 export * from "./vznClaudeSetup.ts";
+export * from "./vznPush.ts";
 export * from "./assets.ts";
 export * from "./review.ts";
 export * from "./mcpApps.ts";
