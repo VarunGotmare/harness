@@ -6,8 +6,10 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { AgentFace } from "./AgentFace";
 import { agentForThread, taskRouteParams, taskState, taskTitle, type VznAgent } from "./agents";
+import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
-import { VznPage } from "./VznParts";
+import { handoffCountsLine, HandoffBoard } from "./VznHandoffBoard";
+import { SectionTitle, VznPage } from "./VznParts";
 
 type ActivityKind = "assigned" | "handed" | "started" | "finished" | "failed" | "needs-you";
 type ActivityEvent = {
@@ -129,10 +131,34 @@ export function ActivityList({
 
 export function VznActivityPage() {
   const gt = useGT();
-  const { agents, threads } = useAgentWorkspace();
+  const { agents, threads, allThreads, sendToThread } = useAgentWorkspace();
+  const handoffs = listHandoffs(threads, allThreads, agents);
   return (
-    <VznPage title={gt("Activity")} subtitle={<T>Everything your agents did, newest first.</T>}>
-      <ActivityList threads={threads} agents={agents} limit={200} />
+    <VznPage
+      title={gt("Activity")}
+      subtitle={
+        handoffs.length > 0 ? (
+          handoffCountsLine(handoffs, gt)
+        ) : (
+          <T>Everything your agents did, newest first.</T>
+        )
+      }
+      fullWidth
+    >
+      {handoffs.length > 0 ? (
+        <section className="grid gap-2">
+          <SectionTitle>
+            <T>Handoffs</T>
+          </SectionTitle>
+          <HandoffBoard handoffs={handoffs} threads={threads} onSend={sendToThread} />
+        </section>
+      ) : null}
+      <section className="grid max-w-3xl gap-2">
+        <SectionTitle>
+          <T>Feed</T>
+        </SectionTitle>
+        <ActivityList threads={threads} agents={agents} limit={200} />
+      </section>
     </VznPage>
   );
 }

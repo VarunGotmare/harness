@@ -31,7 +31,9 @@ import {
 } from "./agents";
 import { spaceOfThread, useRouteThread, useSpaceProjectKeys } from "./SpaceParts";
 import { listSpaces } from "./spaces";
+import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { HandoffPreview } from "./VznHandoffBoard";
 import { VznAgentToasts } from "./VznApprovals";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
 import { useLiveVerbLabel, useTaskLive, type TaskLive } from "./useTaskLive";
@@ -398,6 +400,7 @@ function AgentDialogHost() {
 export function VznAgentsRail() {
   const gt = useGT();
   const { agents, allThreads, byAgent, threads } = useAgentWorkspace();
+  const handoffs = listHandoffs(threads, allThreads, agents);
   const route = useRouteThread();
   const [openPreference, setOpenPreference] = useLocalStorage(
     "vzn:agents-rail-open",
@@ -491,6 +494,7 @@ export function VznAgentsRail() {
             </section>
           ) : null,
         )}
+        <HandoffPreview handoffs={handoffs} />
       </div>
       <RunFooter thread={runningTask} />
       <StatusStrip
