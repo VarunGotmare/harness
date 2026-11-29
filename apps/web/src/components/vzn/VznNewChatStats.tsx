@@ -9,9 +9,9 @@ import { useVznData, type VznLimitWindow } from "./mods/useVznData";
 import {
   activeDaySet,
   type Badge,
-  BADGE_TIERS,
   type BadgeId,
   type LevelTier,
+  LEVELS_PER_TIER,
   MAX_BADGE_LEVEL,
   badges,
   bestStreak,
@@ -22,6 +22,7 @@ import {
   levelFor,
   recentDays,
   streakDays,
+  topCounts,
 } from "./newChatStats";
 import { AgentFace } from "./AgentFace";
 import { type AgentState, leadAgent, type VznAgent } from "./agents";
@@ -104,10 +105,6 @@ const COLD_FLAME = {
 };
 
 const BADGE_ART: Record<BadgeId, { readonly hue: string; readonly sprite: Sprite }> = {
-  chatter: {
-    hue: "#5b8cff",
-    sprite: [".aaaaa.", "aaaaaaa", "abababa", "aaaaaaa", ".aaaaa.", ".a.....", "a......"],
-  },
   streak: {
     hue: "#ffb547",
     sprite: ["...a...", "..aa.a.", "..aaaa.", ".aabaa.", "aabbbaa", "abbbbba", ".abbba."],
@@ -116,25 +113,29 @@ const BADGE_ART: Record<BadgeId, { readonly hue: string; readonly sprite: Sprite
     hue: "#a98bff",
     sprite: ["aaaaaaa", "a.aaa.a", "a.aaa.a", ".aaaaa.", "..aaa..", "...a...", "..aaa.."],
   },
-  "crew-boss": {
-    hue: "#3fd68b",
-    sprite: ["a..a..a", "aa.a.aa", "aaaaaaa", "abaaaba", "aaaaaaa", ".aaaaa.", "......."],
+  combo: {
+    hue: "#ffd25b",
+    sprite: ["...aaa.", "..aaa..", ".aaa...", "aaaaaa.", "...aaa.", "..aa...", ".a....."],
+  },
+  marathon: {
+    hue: "#5bd6ff",
+    sprite: ["aaaaaaa", ".abbba.", "..aba..", "...a...", "..aba..", ".abbba.", "aaaaaaa"],
   },
   "night-owl": {
     hue: "#ff6fb1",
     sprite: ["a.....a", "aaaaaaa", "abaaaba", "aaaaaaa", "aa.a.aa", ".aaaaa.", "..a.a.."],
   },
-  "early-bird": {
-    hue: "#ffd25b",
-    sprite: ["a..a..a", ".a...a.", "..aaa..", "aaabaaa", "..aaa..", ".a...a.", "a..a..a"],
+  "crew-boss": {
+    hue: "#3fd68b",
+    sprite: ["a..a..a", "aa.a.aa", "aaaaaaa", "abaaaba", "aaaaaaa", ".aaaaa.", "......."],
   },
-  explorer: {
-    hue: "#5bd6ff",
-    sprite: ["..aaa..", ".aaaaa.", "aabbbaa", "aabbbaa", ".aaaaa.", "..aaa..", "...a..."],
+  "cache-wizard": {
+    hue: "#8f7bff",
+    sprite: ["....a..", "...aa..", "..aab..", "..aaa..", ".abaaa.", "aaaaaaa", "......."],
   },
-  weekender: {
+  veteran: {
     hue: "#ff7a45",
-    sprite: ["a.....a", "aaaaaaa", "a.....a", "a.b.b.a", "a.....a", "a.b.b.a", "aaaaaaa"],
+    sprite: ["a.....a", ".a...a.", "..a.a..", ".aaaaa.", "aabbbaa", "aabbbaa", ".aaaaa."],
   },
 };
 
@@ -199,28 +200,39 @@ function HostStrip({
   host,
   state,
   line,
+  onNext,
 }: {
   readonly host: Pick<VznAgent, "hex" | "faceId"> &
     Partial<Pick<VznAgent, "shapeId" | "accessoryId">> & { readonly name: string };
   readonly state: AgentState;
   readonly line: string;
+  readonly onNext: () => void;
 }) {
+  const gt = useGT();
   return (
-    <div className="flex min-w-0 items-center gap-2.5 px-1">
+    <button
+      type="button"
+      className="group/host flex min-w-0 items-center gap-2.5 rounded-lg px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      onClick={onNext}
+      aria-label={gt("Show another line")}
+    >
       <AgentFace agent={host} animated size={26} state={state} />
       <span className="vzn-stat-label shrink-0">{host.name}</span>
-      <div className="vzn-bubble relative min-w-0 rounded-lg border bg-card/60 px-2.5 py-1 text-xs leading-snug">
+      <span
+        className="vzn-bubble relative min-w-0 rounded-lg border bg-card/60 px-2.5 py-1 text-xs leading-snug transition-colors group-hover/host:border-foreground/20"
+        key={line}
+      >
         {wordsOf(line).map((item) => (
           <span
             className="vzn-word"
             key={item.id}
-            style={{ animationDelay: `${150 + item.index * 45}ms` }}
+            style={{ animationDelay: `${100 + item.index * 35}ms` }}
           >
             {item.word}{" "}
           </span>
         ))}
-      </div>
-    </div>
+      </span>
+    </button>
   );
 }
 
@@ -543,6 +555,9 @@ function DaysCard({
 
 const SEEN_KEY = "vzn:badge-levels";
 
+const PIPS = Array.from({ length: LEVELS_PER_TIER }, (_, pip) => pip);
+const ROMAN = ["", "I", "II", "III", "IV"] as const;
+
 function readSeen(): Record<string, number> | null {
   try {
     const raw = localStorage.getItem(SEEN_KEY);
@@ -555,35 +570,43 @@ function readSeen(): Record<string, number> | null {
 function useBadgeCopy() {
   const gt = useGT();
   const names: Record<BadgeId, string> = {
-    chatter: gt("Chatterbox"),
     streak: gt("On fire"),
     "big-day": gt("Big day"),
-    "crew-boss": gt("Crew boss"),
+    combo: gt("Combo"),
+    marathon: gt("Marathon"),
     "night-owl": gt("Night owl"),
-    "early-bird": gt("Early bird"),
-    explorer: gt("Explorer"),
-    weekender: gt("Weekender"),
+    "crew-boss": gt("Crew boss"),
+    "cache-wizard": gt("Cache wizard"),
+    veteran: gt("Veteran"),
   };
   const goal = (id: BadgeId, target: number) => {
     switch (id) {
-      case "chatter":
-        return gt("Start {count} chats", { count: target });
       case "streak":
         return gt("Chat {count} days in a row", { count: target });
       case "big-day":
         return gt("Use {tokens} tokens in one day", { tokens: formatTokens(target) });
-      case "crew-boss":
-        return gt("Give {count} chats to an agent", { count: target });
+      case "combo":
+        return gt("Start {count} chats in one day", { count: target });
+      case "marathon":
+        return gt("Keep one chat going for {count} hours", { count: target });
       case "night-owl":
         return gt("Start {count} chats between midnight and 5 AM", { count: target });
-      case "early-bird":
-        return gt("Start {count} chats between 5 and 8 AM", { count: target });
-      case "explorer":
-        return gt("Chat in {count} different projects", { count: target });
-      case "weekender":
-        return gt("Start {count} chats on weekends", { count: target });
+      case "crew-boss":
+        return gt("Hand {count} chats to an agent", { count: target });
+      case "cache-wizard":
+        return gt("Get {count}% of your tokens from cache", { count: target });
+      case "veteran":
+        return gt("Start {count} chats", { count: target });
     }
   };
+  const amount = (id: BadgeId, value: number) =>
+    id === "big-day"
+      ? formatTokens(value)
+      : id === "cache-wizard"
+        ? `${value}%`
+        : id === "marathon"
+          ? `${value}h`
+          : String(value);
   const tiers: Record<LevelTier, string> = {
     bronze: gt("Bronze"),
     silver: gt("Silver"),
@@ -591,7 +614,7 @@ function useBadgeCopy() {
     diamond: gt("Diamond"),
     mythic: gt("Mythic"),
   };
-  return { names, goal, tiers };
+  return { names, goal, tiers, amount };
 }
 
 /** Badges that levelled up since the last visit; the first visit marks everything seen. */
@@ -667,11 +690,11 @@ function BadgeShelf({
               >
                 <Pixels palette={{ a: art.hue, b: "#ffffff" }} size={18} sprite={art.sprite} />
                 <span className="flex gap-0.5" aria-hidden>
-                  {BADGE_TIERS.map((name, pip) => (
+                  {PIPS.map((pip) => (
                     <span
-                      className={cn("size-1 rounded-xs", pip >= badge.level && "bg-foreground/12")}
-                      key={name}
-                      style={pip < badge.level && tier ? { background: tier.light } : undefined}
+                      className={cn("size-1 rounded-xs", pip >= badge.step && "bg-foreground/12")}
+                      key={pip}
+                      style={pip < badge.step && tier ? { background: tier.light } : undefined}
                     />
                   ))}
                 </span>
@@ -687,17 +710,15 @@ function BadgeShelf({
                   {badge.tier ? (
                     <span style={{ color: tier?.light }}>
                       {" "}
-                      · {copy.tiers[badge.tier]}{" "}
-                      {gt("{level}/{max}", { level: badge.level, max: MAX_BADGE_LEVEL })}
+                      · {copy.tiers[badge.tier]} {ROMAN[badge.step]} ·{" "}
+                      {gt("level {level} of {max}", { level: badge.level, max: MAX_BADGE_LEVEL })}
                     </span>
                   ) : null}
                 </div>
                 <div className="text-muted-foreground">
                   {badge.next === null
                     ? gt("Maxed out. Legendary.")
-                    : `${gt("Next:")} ${copy.goal(badge.id, badge.next)} · ${
-                        badge.id === "big-day" ? formatTokens(badge.value) : badge.value
-                      } / ${badge.id === "big-day" ? formatTokens(badge.next) : badge.next}`}
+                    : `${gt("Next:")} ${copy.goal(badge.id, badge.next)} · ${copy.amount(badge.id, badge.value)} / ${copy.amount(badge.id, badge.next)}`}
                 </div>
               </TooltipPopup>
             </Tooltip>
@@ -716,6 +737,9 @@ export function VznNewChatStats() {
   const data = useVznData();
   const copy = useBadgeCopy();
   const [now] = useState(() => Date.now());
+  // A different line each visit; clicking the host shows the next one.
+  const [hostSeed] = useState(() => Math.floor(Math.random() * 1000));
+  const [hostClicks, setHostClicks] = useState(0);
 
   const today = new Date(now);
   const days = recentDays(data.usage, today, 14);
@@ -737,6 +761,8 @@ export function VznNewChatStats() {
     chats: data.threads,
     bestStreak: Math.max(streak, bestStreak(active)),
     peakDayTokens: Math.max(0, ...(data.usage?.days ?? []).map((day) => day.tokens)),
+    cacheSharePercent:
+      totals && totals.tokens > 0 ? (totals.cacheReadTokens / totals.tokens) * 100 : 0,
   });
   const fresh = useFreshBadges(shelf);
   if (!prefs.newChatStats) return null;
@@ -749,26 +775,29 @@ export function VznNewChatStats() {
       ? Math.round(((todayTokens - weekAverage) / weekAverage) * 100)
       : null;
 
-  let state: AgentState = "idle";
-  let line: string;
+  const alerts: string[] = [];
   if (limit && limitLeft !== null && limitLeft <= 15) {
-    state = "blocked";
-    line = gt("Careful, only {percent}% of your {limit} limit left.", {
-      percent: limitLeft,
-      limit: limit.label,
-    });
-  } else if (firstFresh) {
-    state = "working";
-    line =
+    alerts.push(
+      gt("Careful, only {percent}% of your {limit} limit left.", {
+        percent: limitLeft,
+        limit: limit.label,
+      }),
+    );
+  }
+  if (firstFresh) {
+    alerts.push(
       firstFresh.level === 1 || !firstFresh.tier
         ? gt("New badge unlocked: {badge}!", { badge: copy.names[firstFresh.id] })
         : gt("{badge} levelled up to {tier}!", {
             badge: copy.names[firstFresh.id],
-            tier: copy.tiers[firstFresh.tier],
-          });
-  } else if (todayActive && streak > 1) {
-    state = "working";
-    line =
+            tier: `${copy.tiers[firstFresh.tier]} ${ROMAN[firstFresh.step]}`,
+          }),
+    );
+  }
+
+  const stats: string[] = [];
+  if (todayActive && streak > 1) {
+    stats.push(
       trend !== null && trend > 0
         ? gt("Day {streak} in a row! {tokens} today, {percent}% above your average.", {
             streak,
@@ -778,19 +807,95 @@ export function VznNewChatStats() {
         : gt("Day {streak} in a row! {tokens} so far today.", {
             streak,
             tokens: formatTokens(todayTokens),
-          });
+          }),
+    );
   } else if (streak > 0) {
-    line = gt("Your {streak}-day streak is on the line. One chat keeps it alive.", { streak });
-  } else if (todayActive) {
-    state = "working";
-    line = gt("Good start. Come back tomorrow to begin a streak.");
+    stats.push(gt("Your {streak}-day streak is on the line. One chat keeps it alive.", { streak }));
   } else {
-    line = gt("Fresh start. Send me something and I'll light the flame.");
+    stats.push(gt("Fresh start. Send me something and I'll light the flame."));
   }
+  const bestDay = days.reduce((top, day) => (day.tokens > top.tokens ? day : top), days[0]!);
+  if (bestDay.tokens > 0) {
+    stats.push(
+      gt("Your best day lately was {day}, with {tokens} tokens.", {
+        day: bestDay.date.toLocaleDateString(locale, { weekday: "long" }),
+        tokens: formatTokens(bestDay.tokens),
+      }),
+    );
+  }
+  const busiestAgent = topCounts(data.threads, "agent", now - 7 * 86_400_000, 1)[0];
+  if (busiestAgent) {
+    stats.push(
+      gt("{agent} picked up {count} chats this week. Busiest on the crew.", {
+        agent: busiestAgent.name,
+        count: busiestAgent.count,
+      }),
+    );
+  }
+  const closest = shelf
+    .filter((badge) => badge.next !== null)
+    .toSorted((a, b) => (a.next! - a.value) / a.next! - (b.next! - b.value) / b.next!)[0];
+  if (closest && closest.next !== null) {
+    stats.push(
+      gt("Closest badge: {badge} needs {amount} more for the next level.", {
+        badge: copy.names[closest.id],
+        amount: copy.amount(closest.id, closest.next - closest.value),
+      }),
+    );
+  }
+  const rank = levelFor(totals?.tokens ?? 0);
+  stats.push(
+    gt("{tokens} XP until you rank up to {next}.", {
+      tokens: formatTokens(rank.toNext),
+      next: rank.nextTitle,
+    }),
+  );
+  if (totals && totals.tokens > 0) {
+    stats.push(
+      gt("{percent}% of your tokens came from cache this month. Cheap and fast.", {
+        percent: Math.round((totals.cacheReadTokens / totals.tokens) * 100),
+      }),
+    );
+    stats.push(
+      gt("30 days: {tokens} tokens over {sessions} sessions, about {cost}.", {
+        tokens: formatTokens(totals.tokens),
+        sessions: totals.sessions,
+        cost: formatUsd(totals.costUsd, locale),
+      }),
+    );
+  }
+
+  const tips = [
+    gt("Tip: type @ in the composer to pull in a file, / for commands, $ for skills."),
+    gt("Tip: double-tap Right Option (Right Alt on Windows) to dictate anywhere."),
+    gt("Tip: right-click the sidebar to add your own sections."),
+    gt("Tip: ask any chat to build you a Mod and it joins your sidebar."),
+    gt("Tip: Spaces keep an orchestrator and its threads out of your chat list."),
+    gt("Tip: hand a task to an agent from the Agents page, then watch it on the Board."),
+    gt("Tip: hover a badge to see what its next level needs."),
+  ];
+  const mixed = stats.flatMap((stat, index) => {
+    const tip = tips[index];
+    return tip ? [stat, tip] : [stat];
+  });
+  const lines = [...alerts, ...mixed, ...tips.slice(stats.length)];
+  const lineAt = alerts.length > 0 ? hostClicks : hostSeed + hostClicks;
+  const line = lines[lineAt % lines.length] ?? "";
+  const state: AgentState =
+    alerts.length > 0 && limitLeft !== null && limitLeft <= 15
+      ? "blocked"
+      : todayActive || alerts.length > 0
+        ? "working"
+        : "idle";
 
   return (
     <div className="@container grid gap-2 pb-4" data-vzn-new-chat-stats>
-      <HostStrip host={host} line={line} state={state} />
+      <HostStrip
+        host={host}
+        line={line}
+        state={state}
+        onNext={() => setHostClicks((clicks) => clicks + 1)}
+      />
       <div className="grid gap-2 @lg:grid-cols-2 @2xl:grid-cols-[1fr_1.35fr_1fr]">
         <StreakCard streak={streak} week={week} />
         <LevelCard tokens={totals?.tokens ?? 0} />

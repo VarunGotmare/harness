@@ -175,60 +175,86 @@ export function levelFor(tokens: number): Level {
 }
 
 export type BadgeId =
-  | "chatter"
   | "streak"
   | "big-day"
+  | "combo"
+  | "marathon"
   | "night-owl"
-  | "early-bird"
   | "crew-boss"
-  | "explorer"
-  | "weekender";
+  | "cache-wizard"
+  | "veteran";
 
-export const BADGE_TIERS: ReadonlyArray<LevelTier> = [
-  "bronze",
-  "silver",
-  "gold",
-  "diamond",
-  "mythic",
-];
+const BADGE_TIERS: ReadonlyArray<LevelTier> = ["bronze", "silver", "gold", "diamond", "mythic"];
 
-/** What each of a badge's five levels needs, easiest first. */
-const BADGE_GOALS: Record<BadgeId, readonly [number, number, number, number, number]> = {
-  chatter: [1, 10, 50, 200, 1000],
-  streak: [3, 7, 14, 30, 100],
-  "big-day": [250_000, 1_000_000, 3_000_000, 10_000_000, 30_000_000],
-  "night-owl": [1, 5, 20, 50, 150],
-  "early-bird": [1, 5, 20, 50, 150],
-  "crew-boss": [1, 10, 50, 200, 500],
-  explorer: [1, 3, 5, 10, 20],
-  weekender: [1, 5, 20, 50, 150],
+/** Each badge is a different kind of challenge, levelled from `first` to `last` over 20 steps. */
+const BADGE_RANGES: Record<BadgeId, { first: number; last: number; linear?: boolean }> = {
+  // Consistency: days in a row.
+  streak: { first: 3, last: 365 },
+  // Volume: tokens in one day.
+  "big-day": { first: 500_000, last: 100_000_000 },
+  // Burst: chats started in one day.
+  combo: { first: 5, last: 200 },
+  // Endurance: hours one chat stayed alive.
+  marathon: { first: 2, last: 336 },
+  // Timing: chats started between midnight and 5 AM.
+  "night-owl": { first: 1, last: 1000 },
+  // Delegation: chats handed to an agent.
+  "crew-boss": { first: 5, last: 5000 },
+  // Efficiency: share of tokens served from cache, in percent.
+  "cache-wizard": { first: 30, last: 97, linear: true },
+  // Loyalty: chats started, ever.
+  veteran: { first: 10, last: 10_000 },
 };
 
+export const LEVELS_PER_TIER = 4;
+export const MAX_BADGE_LEVEL = BADGE_TIERS.length * LEVELS_PER_TIER;
+
+function roundNicely(value: number): number {
+  if (value < 10) return Math.round(value);
+  const magnitude = 10 ** (Math.floor(Math.log10(value)) - 1);
+  return Math.round(value / magnitude) * magnitude;
+}
+
+/** The 20 goals for a badge, easiest first, rounded to friendly numbers and always rising. */
+export function badgeGoals(id: BadgeId): ReadonlyArray<number> {
+  const { first, last, linear } = BADGE_RANGES[id];
+  const goals: number[] = [];
+  for (let step = 0; step < MAX_BADGE_LEVEL; step += 1) {
+    const t = step / (MAX_BADGE_LEVEL - 1);
+    const raw = linear ? first + (last - first) * t : first * (last / first) ** t;
+    goals.push(Math.max(roundNicely(raw), (goals.at(-1) ?? 0) + 1));
+  }
+  return goals;
+}
+
 export interface BadgeInput {
-  readonly chats: ReadonlyArray<Pick<VznChat, "createdAt" | "agent" | "project">>;
+  readonly chats: ReadonlyArray<Pick<VznChat, "createdAt" | "updatedAt" | "agent">>;
   readonly bestStreak: number;
   readonly peakDayTokens: number;
+  /** 0 to 100. */
+  readonly cacheSharePercent: number;
 }
 
 export interface Badge {
   readonly id: BadgeId;
-  /** 0 (locked) to 5 (mythic). */
+  /** 0 (locked) to MAX_BADGE_LEVEL. */
   readonly level: number;
   readonly tier: LevelTier | null;
+  /** 1 to LEVELS_PER_TIER within the tier, e.g. the 3 in Gold III. */
+  readonly step: number;
   readonly value: number;
   /** The goal for the next level, or null at max level. */
   readonly next: number | null;
 }
 
-export const MAX_BADGE_LEVEL = 5;
-
 export function badgeLevel(id: BadgeId, value: number): Badge {
-  const goals = BADGE_GOALS[id];
+  const goals = badgeGoals(id);
   const level = goals.filter((goal) => value >= goal).length;
   return {
     id,
     level,
-    tier: level > 0 ? (BADGE_TIERS[level - 1] ?? null) : null,
+    tier: level > 0 ? (BADGE_TIERS[Math.floor((level - 1) / LEVELS_PER_TIER)] ?? null) : null,
+    step: level > 0 ? ((level - 1) % LEVELS_PER_TIER) + 1 : 0,
     value,
     next: goals[level] ?? null,
   };
@@ -237,28 +263,27 @@ export function badgeLevel(id: BadgeId, value: number): Badge {
 /** The badge shelf, in display order. Everything is derived from data VZN already has. */
 export function badges(input: BadgeInput): ReadonlyArray<Badge> {
   let night = 0;
-  let early = 0;
-  let weekend = 0;
   let withAgent = 0;
-  const projects = new Set<string>();
+  let longestHours = 0;
+  const perDay = new Map<string, number>();
   for (const chat of input.chats) {
-    const date = new Date(chat.createdAt);
-    const hour = date.getHours();
-    if (hour < 5) night += 1;
-    else if (hour < 8) early += 1;
-    if (date.getDay() === 0 || date.getDay() === 6) weekend += 1;
+    const created = new Date(chat.createdAt);
+    if (created.getHours() < 5) night += 1;
     if (chat.agent) withAgent += 1;
-    if (chat.project) projects.add(chat.project);
+    const key = dayKey(created);
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    const hours = (Date.parse(chat.updatedAt) - created.getTime()) / 3_600_000;
+    if (Number.isFinite(hours)) longestHours = Math.max(longestHours, hours);
   }
   return [
-    badgeLevel("chatter", input.chats.length),
     badgeLevel("streak", input.bestStreak),
     badgeLevel("big-day", input.peakDayTokens),
-    badgeLevel("crew-boss", withAgent),
+    badgeLevel("combo", Math.max(0, ...perDay.values())),
+    badgeLevel("marathon", Math.floor(longestHours)),
     badgeLevel("night-owl", night),
-    badgeLevel("early-bird", early),
-    badgeLevel("explorer", projects.size),
-    badgeLevel("weekender", weekend),
+    badgeLevel("crew-boss", withAgent),
+    badgeLevel("cache-wizard", Math.round(input.cacheSharePercent)),
+    badgeLevel("veteran", input.chats.length),
   ];
 }
 

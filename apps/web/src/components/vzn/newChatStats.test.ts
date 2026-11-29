@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  badgeGoals,
   badgeLevel,
   badges,
   bestStreak,
@@ -10,6 +11,7 @@ import {
   headlineLimits,
   levelFor,
   levelThreshold,
+  MAX_BADGE_LEVEL,
   streakDays,
   topCounts,
 } from "./newChatStats";
@@ -145,38 +147,44 @@ describe("levelFor", () => {
 });
 
 describe("badges", () => {
-  it("levels each badge from your own activity", () => {
+  it("levels each kind of challenge from your own activity", () => {
+    const at = (hour: number, lastsHours = 0) => ({
+      createdAt: new Date(2026, 10, 28, hour).toISOString(),
+      updatedAt: new Date(2026, 10, 28, hour + lastsHours).toISOString(),
+    });
     const shelf = badges({
       chats: [
-        // Saturday 2 AM: a night owl and weekend chat.
-        { createdAt: new Date(2026, 10, 28, 2).toISOString(), agent: "Forge", project: "server" },
-        // Friday 7 AM: an early bird.
-        { createdAt: new Date(2026, 10, 27, 7).toISOString(), agent: "Scout", project: "web" },
-        { createdAt: new Date(2026, 10, 27, 14).toISOString(), agent: null, project: "web" },
+        { ...at(2, 4), agent: "Forge" },
+        ...Array.from({ length: 5 }, () => ({ ...at(14), agent: "Scout" })),
       ],
       bestStreak: 8,
-      peakDayTokens: 1_440_000,
+      peakDayTokens: 2_400_000,
+      cacheSharePercent: 85.2,
     });
-    const levels = Object.fromEntries(shelf.map((badge) => [badge.id, badge.level]));
-    expect(levels).toEqual({
-      chatter: 1,
-      streak: 2,
-      "big-day": 2,
-      "crew-boss": 1,
-      "night-owl": 1,
-      "early-bird": 1,
-      explorer: 1,
-      weekender: 1,
-    });
-    expect(shelf.find((badge) => badge.id === "streak")).toMatchObject({
-      tier: "silver",
-      next: 14,
-    });
+    const byId = Object.fromEntries(shelf.map((badge) => [badge.id, badge]));
+    expect(byId.veteran).toMatchObject({ value: 6, level: 0, tier: null, next: 10 });
+    expect(byId.marathon?.value).toBe(4);
+    expect(byId["night-owl"]?.level).toBe(1);
+    expect(byId.streak).toMatchObject({ value: 8, tier: "silver", step: 1 });
+    expect(byId["cache-wizard"]?.tier).toBe("diamond");
   });
 
-  it("is locked below the first goal and stops at mythic", () => {
-    expect(badgeLevel("streak", 2)).toMatchObject({ level: 0, tier: null, next: 3 });
-    expect(badgeLevel("streak", 150)).toMatchObject({ level: 5, tier: "mythic", next: null });
+  it("has 20 rising goals per badge, from easy to months of work", () => {
+    const goals = badgeGoals("streak");
+    expect(goals).toHaveLength(MAX_BADGE_LEVEL);
+    expect(goals[0]).toBe(3);
+    expect(goals.at(-1)).toBe(370);
+    expect(goals.every((goal, index) => index === 0 || goal > (goals[index - 1] ?? 0))).toBe(true);
+  });
+
+  it("is locked below the first goal and stops at Mythic IV", () => {
+    expect(badgeLevel("streak", 2)).toMatchObject({ level: 0, tier: null, step: 0, next: 3 });
+    expect(badgeLevel("streak", 400)).toMatchObject({
+      level: 20,
+      tier: "mythic",
+      step: 4,
+      next: null,
+    });
   });
 });
 
