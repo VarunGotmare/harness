@@ -10,6 +10,7 @@ import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { ModThemeHost } from "../components/vzn/mods/ModThemeHost";
 import { VoicePopupHost } from "../components/vzn/VoicePopupHost";
+import { WhatsNewHost } from "../components/vzn/whatsNew/WhatsNewHost";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
@@ -30,6 +31,7 @@ function ChatRouteLayout() {
       <GlobalVoiceInputIndicator hidden={modalOpen} />
       <ModThemeHost />
       <VoicePopupHost />
+      <WhatsNewHost />
     </>
   );
 }
