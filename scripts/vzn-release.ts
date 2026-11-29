@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 // Usage: node scripts/vzn-release.ts <version> [--upload | --publish]. No flag is a dry run.
 // --upload sends this machine's build to a draft release; run it on the Mac and on Windows.
 // --publish makes the draft public once both are on it. Drafts are invisible to installed apps.

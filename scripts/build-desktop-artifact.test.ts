@@ -571,6 +571,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("prepares Windows server bytecode from the final executable", () =>
+    Effect.gen(function* () {
+      const win = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const mac = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.notProperty(win, "afterPack");
+      assert.match(String(win.afterSign), /prepare-server-compile-cache\.cjs$/);
+      assert.match(String(mac.afterPack), /prepare-server-compile-cache\.cjs$/);
+      assert.notProperty(mac, "afterSign");
+    }),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
