@@ -83,7 +83,8 @@ const snapshot = (): VznClaudeSetupStatus => ({
   log: [...state.log],
 });
 
-const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
+// CSI codes, and OSC sequences (such as terminal hyperlinks) ended by BEL or ST.
+const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 
 function appendLog(chunk: string) {
   for (const raw of chunk.split(/\r?\n|\r/)) {
@@ -306,12 +307,14 @@ async function installClaude(cli: ClaudeCli) {
   }
 }
 
-const URL_PATTERN = /https:\/\/[^\s"'<>]+/;
+// Ends at whitespace, so a URL cut off at the end of a chunk is not taken half-printed.
+const URL_PATTERN = /https:\/\/[^\s"'<>]+(?=\s)/;
 
 async function signIn(cli: ClaudeCli) {
   const resolved = withPath(cli);
   state.phase = "signingIn";
   state.signInUrl = undefined;
+  let printed = "";
   appendLog("Opening Claude sign-in in your browser…");
   const result = await spawnTracked(
     resolved.command,
@@ -319,8 +322,11 @@ async function signIn(cli: ClaudeCli) {
     resolved.env,
     { shell: runsThroughShell(resolved.command), log: true },
     (text) => {
-      const url = text.replace(ANSI, "").match(URL_PATTERN)?.[0];
-      if (url && state.signInUrl === undefined) state.signInUrl = url;
+      // Output can split a URL across chunks, so look at everything printed so far.
+      printed += text;
+      if (state.signInUrl !== undefined) return;
+      const url = printed.replace(ANSI, "").match(URL_PATTERN)?.[0];
+      if (url && /\/oauth\/authorize\?/.test(url)) state.signInUrl = url;
     },
   );
   state.signInUrl = undefined;

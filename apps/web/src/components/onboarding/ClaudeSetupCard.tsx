@@ -131,7 +131,7 @@ export function ClaudeSetupCard({
     : phase === "installingGit"
       ? gt("Claude Code needs Git on Windows. Windows may ask for permission once.")
       : phase === "installingClaude"
-        ? gt("This usually takes under a minute. No terminal needed.")
+        ? gt("This usually takes a minute or two. No terminal needed.")
         : phase === "signingIn"
           ? gt("A Claude sign-in page opened in your browser. Approve it, then come back here.")
           : phase === "failed"
