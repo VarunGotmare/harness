@@ -5,8 +5,9 @@ import { cn } from "~/lib/utils";
 import type { AccessoryId, AgentState, FaceId, ShapeId, VznAgent } from "./agents";
 import { AGENT_STATE_TONE } from "./agents";
 import {
-  drawPortrait,
+  drawPortraitLayers,
   portraitRuns,
+  type FxStyle,
   type PortraitRun,
   type PortraitSpec,
 } from "./portraits/portrait";
@@ -435,18 +436,40 @@ const pixel = (fill: string, opacity: string, key: string, x: number, y: number)
   <rect fill={fill} fillOpacity={opacity} height="1" key={key} width="1" x={x} y={y} />
 );
 
-const runCache = new WeakMap<PortraitSpec, ReadonlyArray<PortraitRun>>();
+interface PortraitRuns {
+  readonly base: ReadonlyArray<PortraitRun>;
+  readonly blink: ReadonlyArray<PortraitRun>;
+  readonly fx?: { readonly style: FxStyle; readonly runs: ReadonlyArray<PortraitRun> };
+}
 
-function runsFor(spec: PortraitSpec) {
-  let runs = runCache.get(spec);
-  if (!runs) {
-    runs = portraitRuns(drawPortrait(spec));
-    runCache.set(spec, runs);
-  }
+const runCache = new WeakMap<PortraitSpec, PortraitRuns>();
+
+function runsFor(spec: PortraitSpec): PortraitRuns {
+  const cached = runCache.get(spec);
+  if (cached) return cached;
+  const layers = drawPortraitLayers(spec);
+  const runs: PortraitRuns = {
+    base: portraitRuns(layers.base),
+    blink: portraitRuns(layers.blink),
+    ...(layers.fx ? { fx: { style: layers.fx.style, runs: portraitRuns(layers.fx.grid) } } : {}),
+  };
+  runCache.set(spec, runs);
   return runs;
 }
 
-/** A character portrait. Small sizes crop to the head so the face stays readable. */
+const runRects = (runs: ReadonlyArray<PortraitRun>) =>
+  runs.map((run) => (
+    <rect
+      fill={run.fill}
+      height="1"
+      key={`${run.x}-${run.y}`}
+      width={run.width}
+      x={run.x}
+      y={run.y}
+    />
+  ));
+
+/** A character's pixel emoticon. Animated, it blinks and now and then plays its signature move. */
 export function PortraitFace({
   spec,
   state = "idle",
@@ -462,7 +485,7 @@ export function PortraitFace({
   readonly className?: string | undefined;
   readonly name?: string;
 }) {
-  const cropped = size < 40;
+  const runs = runsFor(spec);
   const flagged = state === "blocked" || state === "needs-you";
   return (
     <svg
@@ -475,31 +498,28 @@ export function PortraitFace({
       style={
         animated ? ({ "--vzn-delay": delayFor(name ?? "portrait") } as CSSProperties) : undefined
       }
-      viewBox={cropped ? "4 2 24 24" : "0 0 32 32"}
+      viewBox="0 0 24 24"
       width={size}
     >
       <g className="vzn-body">
-        {runsFor(spec).map((run) => (
-          <rect
-            fill={run.fill}
-            height="1"
-            key={`${run.x}-${run.y}`}
-            width={run.width}
-            x={run.x}
-            y={run.y}
-          />
-        ))}
+        {runRects(runs.base)}
+        {animated ? <g className="vzn-blink">{runRects(runs.blink)}</g> : null}
+        {animated && runs.fx ? (
+          <g className="vzn-fx" data-fx={runs.fx.style}>
+            {runRects(runs.fx.runs)}
+          </g>
+        ) : null}
       </g>
       {flagged ? (
         <rect
           fill={AGENT_STATE_TONE[state]}
-          height={cropped ? 6 : 8}
-          rx={cropped ? 3 : 4}
+          height={6}
+          rx={3}
           stroke="var(--color-background)"
-          strokeWidth={cropped ? 1.2 : 1.5}
-          width={cropped ? 6 : 8}
-          x={cropped ? 21.5 : 23.5}
-          y={cropped ? 19.5 : 23.5}
+          strokeWidth={1.2}
+          width={6}
+          x={17.5}
+          y={17.5}
         />
       ) : null}
     </svg>

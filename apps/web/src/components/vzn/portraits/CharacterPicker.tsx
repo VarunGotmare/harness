@@ -15,10 +15,10 @@ import {
   GLASSES_STYLES,
   HAIR_STYLES,
   HAT_STYLES,
-  HEAD_SHAPES,
   MASK_STYLES,
   MOUTH_STYLES,
-  OUTFIT_STYLES,
+  FX_STYLES,
+  EXPRESSIONS,
 } from "./portrait";
 
 /** The message that asks Claude to design a portrait and write it into the agent's file. */
@@ -27,18 +27,19 @@ function portraitDesignPrompt(agentName: string, filePath: string, idea: string)
   // oxlint-disable-next-line t3code/no-untranslated-copy -- a message to Claude, which reads English
   return `Design a pixel-art face for my VZN agent "${agentName}": ${idea.trim()}
 
-Write it into ${filePath} as a \`portrait:\` map in the YAML frontmatter, and remove any \`face:\` line. Do not change anything else in the file. VZN draws the map as a 32x32 portrait. Keys (colours are "#rrggbb"):
-- skin (required), outfit (required: ${list(OUTFIT_STYLES)}), outfitColor (required)
-- head: ${list(HEAD_SHAPES)}
+Write it into ${filePath} as a \`portrait:\` map in the YAML frontmatter, and remove any \`face:\` line. Do not change anything else in the file. VZN draws every face as the same square pixel emoticon with a bold outline; only these features change. Keys (colours are "#rrggbb"):
+- skin (required): the face colour
+- expression: ${list(EXPRESSIONS)}
 - hair, hairStyle: ${list(HAIR_STYLES)}
-- eyes
+- eyes (pupil colour)
 - beard: ${list(BEARD_STYLES)}; beardColor
 - mouth: ${list(MOUTH_STYLES)}
 - glasses: ${list(GLASSES_STYLES)}; glassesColor
 - hat: ${list(HAT_STYLES)}; hatColor, hatBand
-- mask (covers the head): ${list(MASK_STYLES)}; maskColor, maskAccent
-- shirtColor, accent (tie, cape, trim)
+- mask (covers the face): ${list(MASK_STYLES)}; maskColor, maskAccent
+- accent (headband colour)
 - extras (a list): ${list(EXTRAS)}
+- fx, a signature animation: ${list(FX_STYLES)}; fxColor
 
 Pick the parts and colours that make the face read clearly at small sizes, then tell me what you chose.`;
 }
