@@ -74,15 +74,19 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
 };
 
+// Antivirus scanners reopen the file right after it frees up, so wait until it stays free.
 async function waitUntilWritable(file, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
+  let freeChecks = 0;
+  while (freeChecks < 4) {
+    await new Promise((resolve) => setTimeout(resolve, freeChecks === 0 ? 500 : 1000));
     try {
+      fs.closeSync(fs.openSync(file, "r"));
       fs.closeSync(fs.openSync(file, "r+"));
-      return;
+      freeChecks += 1;
     } catch (error) {
       if (!["EBUSY", "EPERM", "EACCES"].includes(error.code) || Date.now() > deadline) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      freeChecks = 0;
     }
   }
 }

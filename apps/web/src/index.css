@@ -159,17 +159,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
   --workspace-controls-top: env(titlebar-area-y, 0px);
   --workspace-controls-left: calc(env(titlebar-area-x, 0px) + 0.75rem);
+  --vzn-native-controls: calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px));
+  --vzn-native-controls-width: calc(var(--vzn-native-controls) + 0.75rem);
+  /* The collapsed agents rail sits under the window controls, so its buttons start below them. */
+  --vzn-rail-collapsed-top: calc(var(--workspace-topbar-height) + 0.5rem);
+  /* The window controls float over the VZN agents rail, so the workspace only clears
+     whichever reaches further left, and its headers keep their gutter beside the rail. */
   --workspace-controls-right: calc(
-    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem +
-      var(--vzn-rail-width)
+    max(var(--vzn-native-controls), var(--vzn-rail-width)) + 0.75rem
   );
-  --vzn-native-controls-width: calc(
-    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
-  );
-  /* The window controls float over the VZN agents rail, so headers left of it only
-     reserve what the rail does not cover. */
   --workspace-native-controls-inset: max(
-    0px,
+    var(--workspace-gutter-end),
     calc(var(--vzn-native-controls-width) - var(--vzn-rail-width))
   );
 }
