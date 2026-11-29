@@ -27,6 +27,7 @@ import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { workEnvironmentIdAtom } from "../state/workEnvironment";
 import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
@@ -48,7 +49,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       [...appAtomRegistry.get(environmentPresentations.presentationsAtom)].map(
         ([environmentId, presentation]) => ({ ...presentation, environmentId }),
       ),
-    primaryEnvironmentId: () => appAtomRegistry.get(primaryEnvironmentIdAtom),
+    primaryEnvironmentId: () => appAtomRegistry.get(workEnvironmentIdAtom),
     registry: appAtomRegistry,
     handleNewThread,
   });

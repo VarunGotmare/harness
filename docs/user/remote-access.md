@@ -36,6 +36,16 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**.
 - **CLI**: Run `vzn serve --tailscale-serve` or `vzn pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
+### Remote mode: one computer hosts, another drives it
+
+Use two desktops as one VZN, for example a Mac that hosts and a Windows laptop that connects to it:
+
+1. On the host, turn on **Settings → Sharing & access → Tailscale HTTPS** (or **Network access**) and create a pairing link.
+2. On the other computer, open **Settings → Environments → Add environment** and paste the link.
+3. Still on the other computer, set **Settings → Environments → Remote mode** to the host.
+
+New chats, Spaces, agents, routines, mods and plugins then use the host, and its chats show in the sidebar live. The sidebar shows which computer you are working on and whether it is reachable. The host must stay awake. Set Remote mode back to **This computer** to work locally again.
+
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.

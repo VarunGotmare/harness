@@ -7,7 +7,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { vznModPage } from "../../../state/claudeAgents";
-import { usePrimaryEnvironmentId } from "../../../state/environments";
+import { useWorkEnvironmentId } from "../../../state/workEnvironment";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import {
   buildModDocument,
@@ -44,7 +44,7 @@ function answerGet(data: VznData, what: unknown) {
 /** A panel mod in its sandbox, answering the calls its page makes through `window.vzn`. */
 export function ModFrame({ mod }: { readonly mod: VznMod }) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useWorkEnvironmentId();
   const page = useAtomValue(
     environmentId === null ? noPage : vznModPage({ environmentId, input: { id: mod.id } }),
   );

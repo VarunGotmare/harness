@@ -11,7 +11,7 @@ import {
   vznPluginsList,
   vznPluginsRun,
 } from "../../../state/claudeAgents";
-import { usePrimaryEnvironmentId } from "../../../state/environments";
+import { useWorkEnvironmentId } from "../../../state/workEnvironment";
 import { useAtomCommand } from "../../../state/use-atom-command";
 
 const idle = Atom.make(AsyncResult.initial(true));
@@ -35,7 +35,7 @@ const errorMessage = (cause: Cause.Cause<unknown>) => {
  * the page checks their times every few seconds and re-reads the list when one moves.
  */
 export function usePlugins() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useWorkEnvironmentId();
   const registry = useContext(RegistryContext);
   const list = listAtom(environmentId);
   const listResult = useAtomValue(list);

@@ -291,6 +291,7 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "../state/environments";
+import { useWorkEnvironmentId } from "../state/workEnvironment";
 import {
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
@@ -531,6 +532,7 @@ export default function ChatView(props: ChatViewProps) {
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironment();
+  const workEnvironment = useEnvironment(useWorkEnvironmentId());
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
@@ -1351,9 +1353,8 @@ export default function ChatView(props: ChatViewProps) {
     });
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
-    : (primaryEnvironment?.serverConfig ?? null);
-  const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
-    ?.environmentId;
+    : (workEnvironment?.serverConfig ?? null);
+  const providerEnvironmentId = (activeThread ? activeEnvironment : workEnvironment)?.environmentId;
   const gitCwd = activeProject
     ? projectScriptCwd({
         project: { cwd: activeProject.workspaceRoot },

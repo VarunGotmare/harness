@@ -49,6 +49,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { RemoteModeSettings } from "./RemoteModeSettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
@@ -1832,6 +1833,9 @@ function ConnectionsSettingsContent({
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
+      <SettingsSection id="remote-mode-section" title={gt("Remote mode")}>
+        <RemoteModeSettings />
+      </SettingsSection>
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt("Environments")}

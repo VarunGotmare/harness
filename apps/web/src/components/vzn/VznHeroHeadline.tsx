@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { type CSSProperties, useEffect, useState } from "react";
 
 import { useVisibleThreadShells } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useWorkEnvironmentId } from "../../state/workEnvironment";
 import { usePreparedConnection } from "../../state/session";
 import { AgentFace } from "./AgentFace";
 import { heroLinesKey, heroWhen, refillHeroLines, takeHeroLines } from "./freshHeroLines";
@@ -44,7 +44,7 @@ export function VznHeroHeadline({ projectName }: { readonly projectName: string 
 
   // Fresh lines from a small model lead the rotation; the fixed lines show until any arrive.
   const fresh = prefs.freshHeadlines;
-  const prepared = Option.getOrNull(usePreparedConnection(usePrimaryEnvironmentId()));
+  const prepared = Option.getOrNull(usePreparedConnection(useWorkEnvironmentId()));
   const shells = useVisibleThreadShells(fresh);
   const recent = shells
     .filter((shell) => shell.latestUserMessageAt !== null && shell.title.trim().length > 0)

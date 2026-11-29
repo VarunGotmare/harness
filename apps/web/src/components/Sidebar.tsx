@@ -147,6 +147,7 @@ import {
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { useWorkEnvironmentId } from "../state/workEnvironment";
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
@@ -1027,6 +1028,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const workEnvironmentId = useWorkEnvironmentId();
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
@@ -3073,7 +3075,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const handleNewThreadClick = (event?: ReactMouseEvent, withoutPicker = false) => {
     const openPicker = () => {
-      const scratchTarget = withoutPicker ? scratchEnvironmentId(primaryEnvironmentId) : null;
+      const scratchTarget = withoutPicker ? scratchEnvironmentId(workEnvironmentId) : null;
       if (scratchTarget !== null) void startScratchThread(scratchTarget);
       else openCommandPalette({ open: "new-thread-in" });
     };

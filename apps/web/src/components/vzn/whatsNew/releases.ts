@@ -24,7 +24,11 @@ export interface WhatsNewStep {
   readonly body: string;
   readonly target?: string;
   /** A Settings page to open for this step. Steps without one close Settings to show the sidebar. */
-  readonly settingsPage?: "/settings/mods" | "/settings/plugins" | "/settings/voice";
+  readonly settingsPage?:
+    | "/settings/mods"
+    | "/settings/plugins"
+    | "/settings/voice"
+    | "/settings/connections";
 }
 
 export interface WhatsNewRelease {
@@ -38,6 +42,21 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.5",
+    steps: [
+      {
+        id: "remote-mode",
+        icon: MonitorIcon,
+        title: msg("Work on your other computer"),
+        body: msg(
+          "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
+        ),
+        target: "#remote-mode-section",
+        settingsPage: "/settings/connections",
+      },
+    ],
+  },
   {
     version: "0.4.3",
     steps: [

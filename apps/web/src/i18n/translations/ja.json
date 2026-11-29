@@ -6162,8 +6162,8 @@
   "9432b465cb835588": "Control UI を開き、[+]、[Plugins] の順に選んで、[Add MCP server] を選択します。",
   "3191819eb8f1e73e": "URL を貼り付け、Streamable HTTP と OAuth を選択します。",
   "afd8b403adb19284": "[Settings] → [MCP] で、そのサーバーの [Sign in] を選択します。",
-  "772cd5ffe0f006d8": "~/.hermes/config.yaml の mcp_servers に、URL と auth: oauth を指定して t3code を追加します。",
-  "dac3e3eb509de945": "hermes mcp login t3code を実行します。",
+  "2479d33621cdb09c": "Add vzn under mcp_servers in ~/.hermes/config.yaml, with the URL and auth: oauth.",
+  "ba1b53d180a266cc": "Run hermes mcp login vzn.",
   "147c7a52c9157e52": "リモートホストの場合は、求められたら最終的な URL を貼り付けます。",
   "8e8bd1433e27f411": "OAuth を使用するリモート MCP サーバーを追加します。",
   "3a986e1dea8c710f": "URL をコピーして {app} を開く",
@@ -6366,35 +6366,37 @@
     "を実行してください。"
   ],
   "9d9b9624c7bd95df": "その他のフォルダー",
-  "1eb8f3d4695033fb": [
+  "f444b0ebad38bc4d": [
+    "Added to ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    " に追加しました。",
+    ". Open a new terminal to use",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "vzn"
     },
-    " を使うには新しいターミナルを開いてください。"
+    "."
   ],
-  "ad72bb102aa39c31": [
+  "a9f6d37182d72d0e": [
+    "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "vzn"
     },
-    " をどのターミナルからでも使えるようにします。",
+    " from any terminal. Adds one line to",
     " ",
     {
       "i": 2,
       "k": "_gt_value_2",
       "v": "v"
     },
-    " に 1 行追加します。"
+    "."
   ],
   "f5d986fad54b4670": "PATH に追加",
   "7f5a37821edc1814": "許可済み",
@@ -7793,7 +7795,7 @@
   "f818040c75078d53": "ブランチの命名をデフォルトにリセット",
   "2c82cf0bf586ddd8": "ワークツリーのブランチの命名",
   "bff8a0d14cb10f17": "ブランチのプレフィックス",
-  "d85cf36000c7653a": "For example, vzn or t3/ produces t3/add-search. Leave empty for no prefix.",
+  "ad3a474e35e18fda": "For example, vzn or vzn/ produces vzn/add-search. Leave empty for no prefix.",
   "fc32aa5738bccb9a": "ブランチのプレフィックスをデフォルトにリセット",
   "452b86cb8c4e0432": "プレフィックスなし",
   "abcdead6f7529103": "ブランチの命名の指示",
@@ -8298,6 +8300,7 @@
   "d087da5017f20fa2": "環境が選択されていません",
   "cb553d31c9d1b1c7": "設定とアクセスを表示するには、環境を接続してください。",
   "9a84dc0e80037e05": "このアプリ",
+  "c9e1e60920c7379e": "Remote mode",
   "3d96310c2214fe2d": "環境の表示形式",
   "41e0e5e03e07db42": "マップ",
   "3a8adb207fb5e078": "リスト",
@@ -9675,6 +9678,12 @@
   "5c0c973276a61fdb": "プルリクエストのルーティング権限を保存できませんでした",
   "1bfcffe8411e2439": "{environment} のプルリクエストのルーティング",
   "ae4761ddc038b102": "ここで信頼したマシン同士は、互いのソース管理のアクセス権を通じて PR のデータを読み取れます。両方のマシンで有効にしてください。「読み取りと操作」では、所有するマシンより広い権限が使われる場合があります。この設定はこのデバイスにのみ適用されます。",
+  "6627f5d804bac724": "This computer",
+  "fd4a7ba6f562546e": "New chats, Spaces, agents, routines, mods and plugins use {name}, and work runs there. Chats from both computers stay in the sidebar.",
+  "2cbf97b42e5b3e1a": "Use another computer's chats and work from here. First pair it: on that computer open Sharing & access, turn on Network access or Tailscale HTTPS, create a pairing link, then add it under Environments below.",
+  "368f738f7d083b8e": "Use another computer's chats and work from here. That computer hosts everything and must stay on.",
+  "392e92d0febd3eaf": "Work on",
+  "2a136e8f07224cef": "Connected to {name}",
   "02bca2d9c90e5f1e": "{value}秒",
   "af22f973466903c3": "{value}分",
   "401ba3f2391d8742": "{value}時間",
@@ -12125,6 +12134,7 @@
   "756e41fd7e0b044c": "追跡フォルダー マルチリポジトリ ワークスペース code-workspace 再スキャン フォルダーを追加 tracked folders multi repo",
   "c349ea1db3f9e9f1": "環境のアイコン",
   "18bd7981d6c50994": "マシン グリフ サイドバー Mac mini Studio ノートパソコン デスクトップ サーバー クラウド VM machine",
+  "b05eb3f2a7e75ba7": "sync other computer mac windows laptop same chats host remote control tailscale",
   "8ac2984f4e732091": "オフ オン 無効 有効 ローカルサーバー エージェント リモートのみ 再起動 local server",
   "3a54b8d98911331a": "ネットワークアクセス",
   "1a31308f0884a68b": "公開 バックエンド リモート ペアリング ローカルマシン インターフェイス ホスト 再起動 expose",
@@ -12641,6 +12651,10 @@
   "fcfe5b1e29e481ac": "Checkouts, worktrees, actions, default model and the rest.",
   "c9ce75d01687e486": "Open project settings",
   "ade88c2841e5a424": "Project settings",
+  "2f4c6844297508ac": "Remote mode settings",
+  "b6d4444ddabc6fe9": "Working on {name}",
+  "b77eae94a68aae47": "Connecting to {name}…",
+  "f02df96d60505a25": "Can't reach {name}",
   "fe6d7b928db4e58b": "Add to this space",
   "25a8aac5eaeadd88": "Plan usage: {used}% used",
   "895524ec20150093": "Resets {when}",
@@ -13809,6 +13823,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "f2d4c8a86a90400a": "Work on your other computer",
+  "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",
   "0a1f505997cb43f5": "Spaces now open from their own page, with pinned spaces first. A new space needs only a name and an icon; add folders and repos later from its Context tab. Each space opens with its chat on the left and its threads and context on the right. Pin, archive or delete a space from its menu.",
   "be7b17721613e29b": "Each new chat opens with a new headline written by Claude Haiku from your name, crew, project and recent chats. It stays put instead of changing while you sit there. Turn it off in Settings, Mods.",

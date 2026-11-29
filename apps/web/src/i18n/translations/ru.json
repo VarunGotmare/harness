@@ -6175,8 +6175,8 @@
   "9432b465cb835588": "Откройте Control UI, затем + и Plugins и выберите Add MCP server.",
   "3191819eb8f1e73e": "Вставьте URL и выберите Streamable HTTP и OAuth.",
   "afd8b403adb19284": "Выберите для него Sign in в Settings → MCP.",
-  "772cd5ffe0f006d8": "Добавьте t3code в mcp_servers в ~/.hermes/config.yaml с URL и auth: oauth.",
-  "dac3e3eb509de945": "Выполните hermes mcp login t3code.",
+  "2479d33621cdb09c": "Add vzn under mcp_servers in ~/.hermes/config.yaml, with the URL and auth: oauth.",
+  "ba1b53d180a266cc": "Run hermes mcp login vzn.",
   "147c7a52c9157e52": "На удалённом хосте вставьте итоговый URL, когда попросят.",
   "8e8bd1433e27f411": "Добавьте удалённый MCP-сервер с OAuth.",
   "3a986e1dea8c710f": "Копировать URL и открыть {app}",
@@ -6383,30 +6383,30 @@
     "в этом терминале."
   ],
   "9d9b9624c7bd95df": "Другие папки",
-  "1eb8f3d4695033fb": [
-    "Добавлено в ",
+  "f444b0ebad38bc4d": [
+    "Added to ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     },
-    ". Откройте новый терминал, чтобы использовать",
+    ". Open a new terminal to use",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "vzn"
     },
     "."
   ],
-  "ad72bb102aa39c31": [
-    "Используйте ",
+  "a9f6d37182d72d0e": [
+    "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "vzn"
     },
-    " из любого терминала. Добавляет одну строку в",
+    " from any terminal. Adds one line to",
     " ",
     {
       "i": 2,
@@ -7820,7 +7820,7 @@
   "f818040c75078d53": "Сбросить именование веток к значению по умолчанию",
   "2c82cf0bf586ddd8": "Именование веток рабочих деревьев",
   "bff8a0d14cb10f17": "Префикс ветки",
-  "d85cf36000c7653a": "For example, vzn or t3/ produces t3/add-search. Leave empty for no prefix.",
+  "ad3a474e35e18fda": "For example, vzn or vzn/ produces vzn/add-search. Leave empty for no prefix.",
   "fc32aa5738bccb9a": "Сбросить префикс веток к значению по умолчанию",
   "452b86cb8c4e0432": "Без префикса",
   "abcdead6f7529103": "Инструкции по именованию веток",
@@ -8330,6 +8330,7 @@
   "d087da5017f20fa2": "Окружение не выбрано",
   "cb553d31c9d1b1c7": "Подключите окружение, чтобы просматривать его настройки и доступ.",
   "9a84dc0e80037e05": "Это приложение",
+  "c9e1e60920c7379e": "Remote mode",
   "3d96310c2214fe2d": "Показывать окружения как",
   "41e0e5e03e07db42": "Карта",
   "3a8adb207fb5e078": "Список",
@@ -9711,6 +9712,12 @@
   "5c0c973276a61fdb": "Не удалось сохранить разрешение маршрутизации пул-реквестов",
   "1bfcffe8411e2439": "Маршрутизация пул-реквестов для {environment}",
   "ae4761ddc038b102": "Машины, которым вы здесь доверяете, могут читать данные PR через доступ друг друга к контролю версий. Включите на обеих машинах. «Чтение и действия» может использовать более широкие права, чем у машины-владельца. Действует только на этом устройстве.",
+  "6627f5d804bac724": "This computer",
+  "fd4a7ba6f562546e": "New chats, Spaces, agents, routines, mods and plugins use {name}, and work runs there. Chats from both computers stay in the sidebar.",
+  "2cbf97b42e5b3e1a": "Use another computer's chats and work from here. First pair it: on that computer open Sharing & access, turn on Network access or Tailscale HTTPS, create a pairing link, then add it under Environments below.",
+  "368f738f7d083b8e": "Use another computer's chats and work from here. That computer hosts everything and must stay on.",
+  "392e92d0febd3eaf": "Work on",
+  "2a136e8f07224cef": "Connected to {name}",
   "02bca2d9c90e5f1e": "{value} с",
   "af22f973466903c3": "{value} мин",
   "401ba3f2391d8742": "{value} ч",
@@ -12167,6 +12174,7 @@
   "756e41fd7e0b044c": "отслеживаемые папки несколько репозиториев рабочая область code-workspace пересканировать добавить папку",
   "c349ea1db3f9e9f1": "Значок окружения",
   "18bd7981d6c50994": "значок компьютера боковая панель mac mini studio ноутбук десктоп сервер облако vm",
+  "b05eb3f2a7e75ba7": "sync other computer mac windows laptop same chats host remote control tailscale",
   "8ac2984f4e732091": "выключить включить отключить локальный сервер агенты только удалённо перезапуск",
   "3a54b8d98911331a": "Доступ по сети",
   "1a31308f0884a68b": "открыть бэкенд удалённый сопряжение локальный компьютер интерфейсы хост перезапуск",
@@ -12683,6 +12691,10 @@
   "fcfe5b1e29e481ac": "Checkouts, worktrees, actions, default model and the rest.",
   "c9ce75d01687e486": "Open project settings",
   "ade88c2841e5a424": "Project settings",
+  "2f4c6844297508ac": "Remote mode settings",
+  "b6d4444ddabc6fe9": "Working on {name}",
+  "b77eae94a68aae47": "Connecting to {name}…",
+  "f02df96d60505a25": "Can't reach {name}",
   "fe6d7b928db4e58b": "Add to this space",
   "25a8aac5eaeadd88": "Plan usage: {used}% used",
   "895524ec20150093": "Resets {when}",
@@ -13864,6 +13876,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "f2d4c8a86a90400a": "Work on your other computer",
+  "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",
   "0a1f505997cb43f5": "Spaces now open from their own page, with pinned spaces first. A new space needs only a name and an icon; add folders and repos later from its Context tab. Each space opens with its chat on the left and its threads and context on the right. Pin, archive or delete a space from its menu.",
   "be7b17721613e29b": "Each new chat opens with a new headline written by Claude Haiku from your name, crew, project and recent chats. It stays put instead of changing while you sit there. Turn it off in Settings, Mods.",

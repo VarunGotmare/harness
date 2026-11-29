@@ -18,7 +18,7 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useWorkEnvironmentId } from "../../state/workEnvironment";
 import { projectEnvironment } from "../../state/projects";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -160,7 +160,7 @@ export type SpaceDraft = {
 export function useCreateSpace() {
   const projects = useProjects();
   const configs = useServerConfigs();
-  const primary = usePrimaryEnvironmentId();
+  const primary = useWorkEnvironmentId();
   const create = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const update = useOrchestrationCommand(projectEnvironment.update, { reportFailure: false });
   const environmentId =
