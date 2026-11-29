@@ -12,8 +12,8 @@ import {
   ActivityIcon,
   ChevronRightIcon,
   FileIcon,
-  FolderIcon,
   ListChecksIcon,
+  OrbitIcon,
   RepeatIcon,
   SquarePenIcon,
   UsersIcon,
@@ -61,7 +61,7 @@ type Drag = { readonly kind: "item" | "section"; readonly id: string } | null;
 
 const PAGES: ReadonlyArray<{ to: string; icon: LucideIcon }> = [
   { to: "/agents", icon: UsersIcon },
-  { to: "/agent-projects", icon: FolderIcon },
+  { to: "/agent-projects", icon: OrbitIcon },
   { to: "/tasks", icon: ListChecksIcon },
   { to: "/routines", icon: RepeatIcon },
   { to: "/workflows", icon: WorkflowIcon },
@@ -96,7 +96,7 @@ export function VznSidebarNav({
   ).length;
   const pageLabels: Record<string, string> = {
     "/agents": gt("Agents"),
-    "/agent-projects": gt("Projects"),
+    "/agent-projects": gt("Spaces"),
     "/tasks": gt("Tasks"),
     "/routines": gt("Routines"),
     "/workflows": gt("Workflows"),

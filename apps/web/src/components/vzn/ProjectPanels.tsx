@@ -6,13 +6,23 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, MessageSquareIcon, SettingsIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MessageSquareIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { claudeProjectNotes, claudeProjectNotesSave } from "../../state/claudeAgents";
 import { useEnvironmentQuery } from "../../state/query";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { ProjectRepositoriesSettings } from "../settings/ProjectRepositoriesSettings";
@@ -21,116 +31,166 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
-import { agentForThread, modelLabel, taskState, taskTitle, type TaskState } from "./agents";
+import { agentForThread, taskTitle } from "./agents";
+import {
+  SpaceStateDot,
+  spaceOfThread,
+  useSpaceStateLabels,
+  useSpaceThreadStatus,
+} from "./SpaceParts";
+import {
+  listSpaces,
+  SPACE_DONE_TAG,
+  SPACE_STATE_ORDER,
+  spaceThreadState,
+  type Space,
+} from "./spaces";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { useAgentWorkspace } from "./useAgentWorkspace";
-import { TaskStateLabel } from "./VznParts";
-
-const STATE_ORDER: Record<TaskState, number> = {
-  "needs-you": 0,
-  running: 1,
-  queued: 2,
-  failed: 3,
-  completed: 4,
-};
-
-/** The project the panel's thread belongs to. */
-function useHostProject(threadRef: ScopedThreadRef) {
-  const { allThreads } = useAgentWorkspace();
-  const host = allThreads.find(
-    (thread) =>
-      thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
-  );
-  return { host };
-}
 
 function ThreadRow({
   thread,
+  active,
   onOpen,
 }: {
   readonly thread: EnvironmentThreadShell;
+  readonly active: boolean;
   readonly onOpen: () => void;
 }) {
+  const gt = useGT();
   const { agents } = useAgentWorkspace();
   const { timestampFormat } = usePrimarySettings();
+  const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+  const status = useSpaceThreadStatus();
   const agent = agentForThread(thread, agents);
+  const state = spaceThreadState(thread);
   return (
-    <li>
+    <li className="group/row relative">
       <button
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-start hover:bg-muted/50"
+        data-active={active}
+        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start hover:bg-muted/50 data-[active=true]:bg-muted"
         onClick={onOpen}
       >
+        <SpaceStateDot state={state} />
         {agent ? (
-          <AgentFace agent={agent} size={18} />
+          <AgentFace agent={agent} size={16} />
         ) : (
           <MessageSquareIcon className="size-4 shrink-0 text-muted-foreground" />
         )}
-        <span className="min-w-0 flex-1 truncate text-sm">
-          {agent ? taskTitle(thread) : thread.title}
+        <span className="grid min-w-0 flex-1">
+          <span className="truncate text-sm">{taskTitle(thread)}</span>
+          <span className="truncate text-muted-foreground text-xs">{status(thread)}</span>
         </span>
-        <span className="hidden shrink-0 font-mono text-muted-foreground text-xs @[22rem]:inline">
-          {modelLabel(thread.modelSelection.model)}
-        </span>
-        <TaskStateLabel state={taskState(thread)} />
-        <span className="w-12 shrink-0 text-right text-muted-foreground text-xs">
+        <span className="shrink-0 text-muted-foreground text-xs group-hover/row:invisible">
           {formatShortTimestamp(thread.updatedAt, timestampFormat)}
         </span>
       </button>
+      {state === "idle" || state === "done" ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="-translate-y-1/2 invisible absolute top-1/2 right-1.5 group-hover/row:visible"
+          onClick={() =>
+            void setTag({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, tag: SPACE_DONE_TAG, tagged: state !== "done" },
+            })
+          }
+        >
+          {state === "done" ? (
+            <>
+              <RotateCcwIcon />
+              {gt("Reopen")}
+            </>
+          ) : (
+            <>
+              <CheckIcon />
+              {gt("Mark done")}
+            </>
+          )}
+        </Button>
+      ) : null}
     </li>
   );
 }
 
-/** A project's threads, most urgent first. */
-export function ProjectThreadList({
-  environmentId,
-  projectId,
-  excludeThreadId,
+/** A Space's threads by what they need: you first, then working, idle and done. */
+function SpaceThreadBoard({
+  space,
+  activeThreadId,
   onOpen,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-  readonly excludeThreadId?: string;
+  readonly space: Space;
+  readonly activeThreadId?: string | undefined;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
-  const { allThreads } = useAgentWorkspace();
-  const threads = allThreads
-    .filter(
-      (thread) =>
-        thread.environmentId === environmentId &&
-        thread.projectId === projectId &&
-        thread.id !== excludeThreadId &&
-        thread.archivedAt === null,
-    )
-    .toSorted(
-      (a, b) =>
-        STATE_ORDER[taskState(a)] - STATE_ORDER[taskState(b)] ||
-        b.updatedAt.localeCompare(a.updatedAt),
+  const labels = useSpaceStateLabels();
+  if (space.threads.length === 0) {
+    return (
+      <p className="px-3 py-6 text-center text-muted-foreground text-sm">
+        <T>
+          Ask the orchestrator something and it opens a thread for each part. They show up here, not
+          in your chats.
+        </T>
+      </p>
     );
-  return threads.length === 0 ? (
-    <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-      <T>Threads the coordinator opens show up here, with their model and status.</T>
-    </p>
-  ) : (
-    <ul className="@container grid gap-0.5">
-      {threads.map((thread) => (
-        <ThreadRow key={thread.id} thread={thread} onOpen={() => onOpen(thread)} />
-      ))}
-    </ul>
+  }
+  return (
+    <div className="grid gap-4">
+      {SPACE_STATE_ORDER.map((state) => {
+        const rows = space.threads
+          .filter((thread) => spaceThreadState(thread) === state)
+          .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        if (rows.length === 0) return null;
+        return (
+          <section key={state} className="grid gap-0.5">
+            <h3
+              className={cn(
+                "px-2.5 pb-1 font-medium text-2xs uppercase tracking-wide",
+                state === "needs-you" ? "text-warning" : "text-muted-foreground",
+              )}
+            >
+              {labels[state]} <span className="tabular-nums">{rows.length}</span>
+            </h3>
+            <ul className="grid gap-0.5">
+              {rows.map((thread) => (
+                <ThreadRow
+                  key={thread.id}
+                  thread={thread}
+                  active={thread.id === activeThreadId}
+                  onOpen={() => onOpen(thread)}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
-/** The project's other threads; one opens beside the chat, with its own composer to steer it. */
+/** The Space's threads beside its orchestrator; one opens in the panel with its own composer. */
 export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const { host } = useHostProject(threadRef);
-  if (!host) return null;
+  const { allThreads } = useAgentWorkspace();
+  const space = spaceOfThread(listSpaces(allThreads), threadRef);
+  if (!space) {
+    return (
+      <p className="px-3 py-6 text-center text-muted-foreground text-sm">
+        <T>This chat is not part of a Space.</T>
+      </p>
+    );
+  }
   return (
     <div className="h-full overflow-y-auto p-2">
-      <ProjectThreadList
-        environmentId={host.environmentId}
-        projectId={host.projectId}
-        excludeThreadId={host.id}
-        onOpen={(thread) => useRightPanelStore.getState().openThread(threadRef, thread.id)}
+      <SpaceThreadBoard
+        space={space}
+        activeThreadId={threadRef.threadId}
+        onOpen={(thread) =>
+          thread.id === threadRef.threadId
+            ? undefined
+            : useRightPanelStore.getState().openThread(threadRef, thread.id)
+        }
       />
     </div>
   );
@@ -280,7 +340,11 @@ export function ProjectContext({
 }
 
 export function ProjectContextPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const { host } = useHostProject(threadRef);
+  const { allThreads } = useAgentWorkspace();
+  const host = allThreads.find(
+    (thread) =>
+      thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
+  );
   if (!host) return null;
   return (
     <div className="h-full overflow-y-auto p-3">

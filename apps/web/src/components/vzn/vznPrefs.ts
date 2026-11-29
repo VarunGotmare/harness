@@ -13,6 +13,8 @@ export interface VznPrefs {
   readonly newChatStats: boolean;
   /** The user's arrangement of the top of the sidebar; null until they change it. */
   readonly sidebarLayout: SidebarLayout | null;
+  /** The sidebar's Spaces list, folded to its header. */
+  readonly spacesCollapsed: boolean;
 }
 
 const KEY = "vzn:prefs";
@@ -22,6 +24,7 @@ const DEFAULTS: VznPrefs = {
   defaultPermission: "default",
   newChatStats: true,
   sidebarLayout: null,
+  spacesCollapsed: false,
 };
 
 function read(): VznPrefs {

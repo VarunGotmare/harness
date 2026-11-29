@@ -29,6 +29,8 @@ import {
   type AgentState,
   type VznAgent,
 } from "./agents";
+import { spaceOfThread, useRouteThread } from "./SpaceParts";
+import { listSpaces } from "./spaces";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { VznAgentToasts } from "./VznApprovals";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
@@ -393,7 +395,8 @@ function AgentDialogHost() {
 /** The right-hand agents panel from the reference: who is active, who is ready, and the run. */
 export function VznAgentsRail() {
   const gt = useGT();
-  const { agents, byAgent, threads } = useAgentWorkspace();
+  const { agents, allThreads, byAgent, threads } = useAgentWorkspace();
+  const route = useRouteThread();
   const [openPreference, setOpenPreference] = useLocalStorage(
     "vzn:agents-rail-open",
     true,
@@ -401,7 +404,9 @@ export function VznAgentsRail() {
   );
   // Below 1440px the open panel would squeeze the chat, so it starts as the icon strip there and
   // opens only for this visit when asked.
-  const roomy = useMediaQuery({ min: 1440 });
+  // A Space already shows its threads beside the chat, so the rail folds there too.
+  const inSpace = spaceOfThread(listSpaces(allThreads), route) !== undefined;
+  const roomy = useMediaQuery({ min: 1440 }) && !inSpace;
   const [peek, setPeek] = useState(false);
   const open = roomy ? openPreference : peek;
   const setOpen = (next: boolean) => {
