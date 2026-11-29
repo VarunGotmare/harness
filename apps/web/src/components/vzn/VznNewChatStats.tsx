@@ -192,63 +192,78 @@ const TIERS: Record<LevelTier, { readonly light: string; readonly dark: string }
 
 const DEFAULT_HOST = { hex: "#f5c84c", faceId: "smile", name: "VZN" } as const;
 
-/** Your lead agent hosts the HUD: its face reacts to your day and it says the headline. */
-function HostCard({
+/** Your lead agent hosts the HUD from a slim strip: its face reacts to your day and it says the headline. */
+function HostStrip({
   host,
   state,
   line,
-  streak,
-  week,
 }: {
   readonly host: Pick<VznAgent, "hex" | "faceId"> &
     Partial<Pick<VznAgent, "shapeId" | "accessoryId">> & { readonly name: string };
   readonly state: AgentState;
   readonly line: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5 px-1">
+      <AgentFace agent={host} animated size={26} state={state} />
+      <span className="vzn-stat-label shrink-0">{host.name}</span>
+      <div className="vzn-bubble relative min-w-0 rounded-lg border bg-card/60 px-2.5 py-1 text-xs leading-snug">
+        {wordsOf(line).map((item) => (
+          <span
+            className="vzn-word"
+            key={item.id}
+            style={{ animationDelay: `${150 + item.index * 45}ms` }}
+          >
+            {item.word}{" "}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StreakCard({
+  streak,
+  week,
+}: {
   readonly streak: number;
   readonly week: ReadonlyArray<{ day: string; active: boolean; today: boolean }>;
 }) {
   const gt = useGT();
   const lit = streak > 0;
+  const todayDone = week.at(-1)?.active ?? false;
   return (
     <Card className="flex items-center gap-3">
-      <div className="grid shrink-0 justify-items-center gap-1">
-        <AgentFace agent={host} animated size={44} state={state} />
-        <span className="vzn-stat-label max-w-14 truncate">{host.name}</span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="vzn-bubble relative rounded-lg border bg-background/70 px-2.5 py-1.5 text-xs leading-snug">
-          {wordsOf(line).map((item) => (
+      <Pixels
+        className={cn(lit && "vzn-flame")}
+        palette={lit ? LIT_FLAME : COLD_FLAME}
+        size={40}
+        sprite={FLAME}
+      />
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-1.5">
+          <span className="font-semibold text-2xl tabular-nums leading-none">{streak}</span>
+          <span className="truncate text-muted-foreground text-sm">{gt("day streak")}</span>
+        </div>
+        <div className="mt-1.5 flex gap-1" aria-hidden>
+          {week.map((day, index) => (
             <span
-              className="vzn-word"
-              key={item.id}
-              style={{ animationDelay: `${150 + item.index * 45}ms` }}
-            >
-              {item.word}{" "}
-            </span>
+              className={cn(
+                "vzn-pop size-2.5 rounded-xs",
+                day.active ? "vzn-streak-on" : "bg-foreground/10",
+                day.today && !day.active && "vzn-streak-today",
+              )}
+              key={day.day}
+              style={{ animationDelay: `${index * 50}ms` }}
+            />
           ))}
         </div>
-        <div className="mt-2 flex items-center gap-2">
-          <Pixels
-            className={cn(lit && "vzn-flame")}
-            palette={lit ? LIT_FLAME : COLD_FLAME}
-            size={16}
-            sprite={FLAME}
-          />
-          <span className="font-semibold text-sm tabular-nums leading-none">{streak}</span>
-          <span className="vzn-stat-label">{gt("day streak")}</span>
-          <div className="ml-auto flex gap-1" aria-hidden>
-            {week.map((day, index) => (
-              <span
-                className={cn(
-                  "vzn-pop size-2 rounded-xs",
-                  day.active ? "vzn-streak-on" : "bg-foreground/10",
-                  day.today && !day.active && "vzn-streak-today",
-                )}
-                key={day.day}
-                style={{ animationDelay: `${index * 50}ms` }}
-              />
-            ))}
-          </div>
+        <div className="mt-1 truncate text-muted-foreground text-xs">
+          {!lit
+            ? gt("Chat today to light it")
+            : todayDone
+              ? gt("Today counted")
+              : gt("Chat today to keep it")}
         </div>
       </div>
     </Card>
@@ -581,7 +596,7 @@ function BadgeShelf({
   const earned = shelf.filter((badge) => badge.earned).length;
   return (
     <Card label={gt("Badges")} aside={gt("{earned} / {total}", { earned, total: shelf.length })}>
-      <div className="grid grid-cols-8 gap-1">
+      <div className="grid grid-cols-4 gap-1.5">
         {shelf.map((badge, index) => {
           const art = BADGE_ART[badge.id];
           const isNew = fresh.has(badge.id);
@@ -593,7 +608,7 @@ function BadgeShelf({
                     type="button"
                     aria-label={copy[badge.id].name}
                     className={cn(
-                      "vzn-badge vzn-pop relative grid aspect-square place-items-center overflow-hidden rounded-lg border bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      "vzn-badge vzn-pop relative grid aspect-[4/3] place-items-center overflow-hidden rounded-lg border bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       !badge.earned && "opacity-35 grayscale",
                       isNew && "vzn-badge-new",
                     )}
@@ -606,7 +621,7 @@ function BadgeShelf({
                   />
                 }
               >
-                <Pixels palette={{ a: art.hue, b: "#ffffff" }} size={16} sprite={art.sprite} />
+                <Pixels palette={{ a: art.hue, b: "#ffffff" }} size={20} sprite={art.sprite} />
                 {isNew ? (
                   <span className="absolute top-0.5 right-0.5 vzn-new-tag rounded-xs px-0.5 font-bold font-mono text-5xs leading-tight">
                     <T>NEW</T>
@@ -703,20 +718,21 @@ export function VznNewChatStats() {
 
   return (
     <div className="@container grid gap-2 pb-4" data-vzn-new-chat-stats>
-      <div className="grid gap-2 @xl:grid-cols-[1.35fr_1fr]">
-        <HostCard host={host} line={line} state={state} streak={streak} week={week} />
+      <HostStrip host={host} line={line} state={state} />
+      <div className="grid gap-2 @lg:grid-cols-2 @2xl:grid-cols-[1fr_1.35fr_1fr]">
+        <StreakCard streak={streak} week={week} />
         <LevelCard tokens={totals?.tokens ?? 0} />
+        <div className="@lg:col-span-2 @2xl:col-span-1">
+          <LimitCard window={limit} now={now} />
+        </div>
       </div>
-      <div className="grid gap-2 @xl:grid-cols-[1.35fr_1fr]">
+      <div className="grid gap-2 @lg:grid-cols-[1.6fr_1fr]">
         <DaysCard
           days={days}
           totalTokens={totals?.tokens ?? 0}
           totalCost={totals ? formatUsd(totals.costUsd, locale) : null}
         />
-        <div className="grid content-start gap-2">
-          <LimitCard window={limit} now={now} />
-          <BadgeShelf fresh={fresh} shelf={shelf} />
-        </div>
+        <BadgeShelf fresh={fresh} shelf={shelf} />
       </div>
     </div>
   );
