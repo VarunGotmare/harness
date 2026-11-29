@@ -48,6 +48,7 @@ import {
   type Space,
 } from "./spaces";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
+import { ProjectMemoryList, useProjectMemory } from "./ProjectMemory";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
 function ThreadRow({
@@ -253,8 +254,9 @@ function ProjectNotesFields({
   const save = useAtomCommand(claudeProjectNotesSave);
   const [draft, setDraft] = useState<ClaudeProjectNotes | null>(null);
   const [saving, setSaving] = useState(false);
-  const current = draft ?? { ...EMPTY_NOTES, ...notes.data };
-  const memoryLines = current.memory.split("\n").filter((line) => line.trim() !== "").length;
+  const memory = useProjectMemory(environmentId, projectId);
+  const current = { ...(draft ?? { ...EMPTY_NOTES, ...notes.data }), memory: memory.memory };
+  const memoryLines = memory.memory.split("\n").filter((line) => line.trim() !== "").length;
   const saveButton =
     draft === null ? null : (
       <Button
@@ -265,6 +267,7 @@ function ProjectNotesFields({
           setSaving(true);
           const result = await save({ environmentId, input: { projectId, ...current } });
           setSaving(false);
+          notes.refresh();
           if (result._tag === "Success") setDraft(null);
           else toastManager.add({ type: "error", title: gt("Could not save the project notes") });
         }}
@@ -285,20 +288,14 @@ function ProjectNotesFields({
           placeholder={gt("For example: use pnpm, keep PRs small, never touch the billing folder.")}
           onValueChange={(instructions) => setDraft({ ...current, instructions })}
         />
+        {saveButton}
       </Section>
       <Section title={<T>Memory</T>} count={memoryLines}>
         <p className="text-muted-foreground text-xs">
-          <T>Notes agents write as they work here. Every thread reads them.</T>
+          <T>Decisions and facts every thread here reads. Saved from chat, or added by you.</T>
         </p>
-        <VoiceTextarea
-          ownerKey="project-panel-memory"
-          rows={6}
-          value={current.memory}
-          placeholder={gt("Empty so far.")}
-          onValueChange={(memory) => setDraft({ ...current, memory })}
-        />
+        <ProjectMemoryList state={memory} />
       </Section>
-      {saveButton}
     </>
   );
 }

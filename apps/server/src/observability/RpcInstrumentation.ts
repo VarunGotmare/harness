@@ -215,6 +215,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.claudeAgentsRemove]: "workspace",
   [WS_METHODS.claudeAgentsProjectNotesGet]: "workspace",
   [WS_METHODS.claudeAgentsProjectNotesSet]: "workspace",
+  [WS_METHODS.claudeAgentsProjectMemoryUpdate]: "workspace",
   [WS_METHODS.vznModsList]: "workspace",
   [WS_METHODS.vznModsRead]: "workspace",
   [WS_METHODS.vznModsUpdate]: "workspace",

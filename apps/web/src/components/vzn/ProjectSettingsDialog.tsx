@@ -23,6 +23,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { VoiceTextarea } from "./VoiceTextarea";
+import { ProjectMemoryList, useProjectMemory } from "./ProjectMemory";
 import { isCoordinatorThread, modelLabel, taskState, type TaskState } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
@@ -40,6 +41,7 @@ export const EMPTY_NOTES: ClaudeProjectNotes = {
   memory: "",
   goal: "",
   autoMemory: true,
+  confirmMemory: true,
   coordinatorModel: "",
   threadModel: "",
 };
@@ -130,6 +132,7 @@ export function ProjectSettingsDialog({
     (candidate) => candidate.environmentId === environmentId && candidate.id === projectId,
   );
   const notes = useEnvironmentQuery(claudeProjectNotes({ environmentId, input: { projectId } }));
+  const projectMemory = useProjectMemory(environmentId, projectId);
   const saveNotes = useAtomCommand(claudeProjectNotesSave);
   const updateThread = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
@@ -157,12 +160,14 @@ export function ProjectSettingsDialog({
   });
 
   if (!group || !member) return null;
-  const current = draft ?? { ...EMPTY_NOTES, ...notes.data };
+  // Memory saves on its own, so a settings draft never brings back a line the user forgot.
+  const current = { ...(draft ?? { ...EMPTY_NOTES, ...notes.data }), memory: projectMemory.memory };
   const edit = (patch: Partial<ClaudeProjectNotes>) => setDraft({ ...current, ...patch });
 
   const save = async () => {
     setSaving(true);
     const result = await saveNotes({ environmentId, input: { projectId, ...current } });
+    notes.refresh();
     if (
       result._tag === "Success" &&
       coordinator &&
@@ -354,20 +359,34 @@ export function ProjectSettingsDialog({
           onCheckedChange={(checked) => edit({ autoMemory: Boolean(checked) })}
         />
       </div>
+      {current.autoMemory ? (
+        <div className="flex items-center gap-3">
+          <div className="grid flex-1 gap-1">
+            <div className="font-medium text-sm">
+              <T>Ask before saving</T>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              <T>
+                Agents suggest each decision as a card in chat, and nothing is saved until you press
+                Save. Off, they write memory themselves.
+              </T>
+            </p>
+          </div>
+          <Switch
+            checked={current.confirmMemory}
+            aria-label={gt("Ask before saving")}
+            onCheckedChange={(checked) => edit({ confirmMemory: Boolean(checked) })}
+          />
+        </div>
+      ) : null}
       <Field
-        title={<T>Memory files</T>}
+        title={<T>Saved memory</T>}
         description={gt(
-          "{count, plural, one {memory.md · # line. Every thread reads it.} other {memory.md · # lines. Every thread reads it.}}",
+          "{count, plural, one {# line in memory.md. Every thread reads it.} other {# lines in memory.md. Every thread reads it.}}",
           { count: memoryLines },
         )}
       >
-        <VoiceTextarea
-          ownerKey="project-memory"
-          rows={8}
-          value={current.memory}
-          placeholder={gt("Empty so far.")}
-          onValueChange={(memory) => edit({ memory })}
-        />
+        <ProjectMemoryList state={projectMemory} />
       </Field>
     </div>
   );

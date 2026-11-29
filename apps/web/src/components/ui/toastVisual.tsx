@@ -15,7 +15,8 @@ export type ToastVisualKind =
   | "session"
   | "handoff"
   | "approval"
-  | "database";
+  | "database"
+  | "memory";
 
 // 7x7 dot maps. g green, r red, a amber, b blue, v violet, w white, . dim, space off.
 const SCENES: Record<ToastVisualKind, ReadonlyArray<string>> = {
@@ -24,6 +25,7 @@ const SCENES: Record<ToastVisualKind, ReadonlyArray<string>> = {
   info: [".......", "...b...", ".......", "...b...", "...b...", "...b...", "......."],
   warning: ["...a...", "...a...", "...a...", "...a...", ".......", "...a...", "......."],
   working: ["b.b.b.b", ".b.b.b.", "b.b.b.b", ".b.b.b.", "b.b.b.b", ".b.b.b.", "b.b.b.b"],
+  memory: [".vvvvv.", ".vvvvv.", ".vvvvv.", ".vvvvv.", ".vv.vv.", ".v...v.", "......."],
   tests: ["ggggggg", "ggggggg", "ggggggg", "ggggggg", "ggggggg", "gggg...", "......."],
   merged: ["v......", "v......", "v...v..", "v..v...", "v.v....", "vv.....", "v......"],
   pushed: ["...b...", "..bbb..", ".b.b.b.", "...b...", "...b...", "...b...", "...b..."],

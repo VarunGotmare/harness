@@ -203,6 +203,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.claudeAgentsRemove]: AuthProvidersManageScope,
   [WS_METHODS.claudeAgentsProjectNotesGet]: AuthOrchestrationReadScope,
   [WS_METHODS.claudeAgentsProjectNotesSet]: AuthOrchestrationOperateScope,
+  [WS_METHODS.claudeAgentsProjectMemoryUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.vznModsList]: AuthOrchestrationReadScope,
   [WS_METHODS.vznModsRead]: AuthOrchestrationReadScope,
   [WS_METHODS.vznModsUpdate]: AuthSettingsWriteScope,

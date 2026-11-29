@@ -34,6 +34,8 @@ import {
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
+  MemorySuggestMcpInput,
+  MemorySuggestMcpResult,
   MessageReactMcpInput,
   MessageReactMcpResult,
   NoReplyMcpInput,
@@ -315,6 +317,18 @@ const NoReplyTool = Tool.make("t3_no_reply", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const MemorySuggestTool = Tool.make("memory_suggest", {
+  description:
+    "Suggest saving a decision, preference or lasting fact to this project's memory, which every later thread reads. The user sees it as a card in this chat and saves, edits or dismisses it; nothing is saved until they do. One short line per call. Never secrets.",
+  parameters: MemorySuggestMcpInput,
+  success: MemorySuggestMcpResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+})
+  .annotate(Tool.Title, "Suggest a project memory")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
     "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
@@ -413,6 +427,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadUpdateTool,
   MessageReactTool,
   NoReplyTool,
+  MemorySuggestTool,
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,

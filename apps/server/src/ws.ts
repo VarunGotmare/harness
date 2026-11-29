@@ -3250,6 +3250,8 @@ export const layerWsRpc = (
           ClaudeAgentFiles.readProjectNotes(input.projectId),
         [WS_METHODS.claudeAgentsProjectNotesSet]: (input) =>
           ClaudeAgentFiles.writeProjectNotes(input),
+        [WS_METHODS.claudeAgentsProjectMemoryUpdate]: (input) =>
+          ClaudeAgentFiles.updateProjectMemory(input),
         [WS_METHODS.vznModsList]: () => VznModFiles.listVznMods(),
         [WS_METHODS.vznModsRead]: (input) => VznModFiles.readVznMod(input),
         [WS_METHODS.vznModsUpdate]: (input) => VznModFiles.updateVznMod(input),

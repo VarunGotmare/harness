@@ -97,6 +97,8 @@ const emptyText = Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("
 export const ClaudeProjectPreferences = Schema.Struct({
   goal: emptyText,
   autoMemory: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Agents suggest memory lines for the user to save instead of writing the file themselves. */
+  confirmMemory: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   coordinatorModel: emptyText,
   threadModel: emptyText,
 });
@@ -119,3 +121,60 @@ export const ClaudeProjectNotesSetInput = Schema.Struct({
   ...ClaudeProjectNotes.fields,
 });
 export type ClaudeProjectNotesSetInput = typeof ClaudeProjectNotesSetInput.Type;
+
+/** One memory line an agent suggested or the user typed; memory.md keeps one per line. */
+export const ClaudeProjectMemoryLine = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(500),
+);
+
+/** Changes only memory.md, so a memory edit never overwrites unsaved instructions or settings. */
+export const ClaudeProjectMemoryUpdateInput = Schema.Struct({
+  ...ClaudeProjectNotesGetInput.fields,
+  edit: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("append"), line: ClaudeProjectMemoryLine }),
+    Schema.Struct({ kind: Schema.Literal("replace"), memory: Schema.String }),
+  ]),
+});
+export type ClaudeProjectMemoryUpdateInput = typeof ClaudeProjectMemoryUpdateInput.Type;
+
+export const MemorySuggestMcpInput = Schema.Struct({
+  line: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)).annotate({
+    description:
+      "The fact as one short line a later thread can act on, e.g. 'Payments use Stripe Checkout, not Elements'.",
+  }),
+  reason: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(200)).annotate({
+      description: "Why it is worth keeping, in a few words. Shown under the line.",
+    }),
+  ),
+});
+export type MemorySuggestMcpInput = typeof MemorySuggestMcpInput.Type;
+
+export const MemorySuggestMcpResult = Schema.Struct({ shown: Schema.Boolean, note: Schema.String });
+export type MemorySuggestMcpResult = typeof MemorySuggestMcpResult.Type;
+
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/;
+const comparable = (text: string) =>
+  text
+    .replace(LIST_MARKER, "")
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "")
+    .trim()
+    .toLowerCase();
+
+/** A memory.md line as the user reads it: without its list marker. */
+export const memoryLineText = (line: string) => line.replace(LIST_MARKER, "").trim();
+
+export const hasMemoryLine = (memory: string, line: string) => {
+  const wanted = comparable(line);
+  return wanted !== "" && memory.split("\n").some((existing) => comparable(existing) === wanted);
+};
+
+/** memory.md with one more `- line`; unchanged when the line is blank or already there. */
+export function appendMemoryLine(memory: string, line: string): string {
+  const text = line.replace(/\s*\n\s*/g, " ").trim();
+  if (text === "" || hasMemoryLine(memory, text)) return memory;
+  const base = memory.trimEnd();
+  return `${base === "" ? "" : `${base}\n`}- ${text}\n`;
+}

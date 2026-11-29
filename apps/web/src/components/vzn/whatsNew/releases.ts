@@ -1,5 +1,6 @@
 import {
   BlocksIcon,
+  BrainIcon,
   LayersIcon,
   LayoutDashboardIcon,
   MonitorIcon,
@@ -53,6 +54,14 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
           "When a thread in a Space finishes, fails or needs you, the Space's main chat gets an update. Threads that land close together share one update, grouped into Needs you, Failed, Done and Still working. Click a thread to open it beside the chat. Routine progress stays in the thread.",
         ),
         target: '[data-tour="spaces"]',
+      },
+      {
+        id: "smart-memory",
+        icon: BrainIcon,
+        title: msg("Smart project memory"),
+        body: msg(
+          "When a decision comes up in chat, the agent suggests saving it as a card: Save, Edit or Dismiss. Every later thread in the Space or project reads what you saved. See and edit it all under Context > Memory, or in project settings.",
+        ),
       },
     ],
   },
