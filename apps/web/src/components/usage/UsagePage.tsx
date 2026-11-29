@@ -83,6 +83,7 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
+import { UsageThreadBreakdown } from "./UsageThreadBreakdown";
 import {
   costTypeSegments,
   modelShare,
@@ -639,7 +640,7 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [breakdown, setBreakdown] = useState<"model" | "thread" | "crew" | "time">("model");
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -908,12 +909,15 @@ function UsageOverview({
             value={[breakdown]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              if (value === "model" || value === "thread" || value === "crew" || value === "time")
+                setBreakdown(value);
             }}
           >
             {(
               [
                 { value: "model", label: gt("Model") },
+                { value: "thread", label: gt("Thread") },
+                { value: "crew", label: gt("Crew") },
                 { value: "time", label: shownHourly ? gt("Hour") : gt("Day") },
               ] as const
             ).map((option) => (
@@ -924,7 +928,15 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
+        {breakdown === "thread" || breakdown === "crew" ? (
+          <UsageThreadBreakdown
+            view={breakdown}
+            metric={metric}
+            environments={selectedEnvironments}
+            hiddenProviders={hiddenProviders}
+            figureClassName={figureClass(loadingPartial)}
+          />
+        ) : breakdown === "model" ? (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">

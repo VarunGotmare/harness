@@ -71,6 +71,27 @@ function aggregate(
 }
 
 describe("UsageAggregator", () => {
+  it("totals each session per day, counting a duplicated message once", () => {
+    const { threads } = aggregate([
+      record({ dedupeKey: "m1" }),
+      record({ dedupeKey: "m1" }),
+      record({ sessionId: "session-b" }),
+      record({ timestampMs: Date.parse("2026-08-08T01:00:00.000Z") }),
+      record({ sessionId: "" }),
+    ]);
+
+    expect(
+      threads
+        .map((cell) => [cell.day, cell.sessionId, cell.records, cell.totals.outputTokens])
+        .toSorted((a, b) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ["2026-08-07", "session-a", 1, 50],
+      ["2026-08-07", "session-b", 1, 50],
+      ["2026-08-08", "session-a", 1, 50],
+    ]);
+    expect(threads[0]!.costUsd).toBeGreaterThan(0);
+  });
+
   it("splits a bucket's cost by category and speed", () => {
     const [bucket] = aggregate([record(), record({ speed: "fast" })]).buckets;
 

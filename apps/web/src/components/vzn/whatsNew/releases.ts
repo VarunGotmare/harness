@@ -8,6 +8,7 @@ import {
   PlugIcon,
   SmileIcon,
   RocketIcon,
+  ReceiptIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -42,6 +43,19 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.8",
+    steps: [
+      {
+        id: "cost-per-thread",
+        icon: ReceiptIcon,
+        title: msg("See what each thread costs"),
+        body: msg(
+          "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.4.5",
     steps: [

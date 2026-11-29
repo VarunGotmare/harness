@@ -72,6 +72,23 @@ export const UsageBucket = Schema.Struct({
 });
 export type UsageBucket = typeof UsageBucket.Type;
 
+/**
+ * One provider session's usage on one day. The server keeps only sessions it can name as one of
+ * its threads; session ids are globally unique, so clients count each (provider, session, day) once
+ * across environments.
+ */
+export const UsageThreadBucket = Schema.Struct({
+  day: UsageDay,
+  provider: UsageProviderKind,
+  sessionId: TrimmedNonEmptyString,
+  threadId: Schema.optional(TrimmedNonEmptyString),
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+});
+export type UsageThreadBucket = typeof UsageThreadBucket.Type;
+
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
   provider: UsageProviderKind,
@@ -156,6 +173,8 @@ export const UsageSummary = Schema.Struct({
   untilDay: UsageDay,
   buckets: ForwardCompatibleArray(UsageBucket),
   sources: ForwardCompatibleArray(UsageSource),
+  /** Absent from servers that predate per-thread usage. */
+  threads: Schema.optional(ForwardCompatibleArray(UsageThreadBucket)),
   pricing: UsagePricing,
   scanDurationMs: NonNegativeInt,
   /** The filter the server applied; absent means unfiltered, including servers that predate filters. */

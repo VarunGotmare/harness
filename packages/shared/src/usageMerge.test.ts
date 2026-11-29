@@ -10,7 +10,12 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { isModelCostUnknown, mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import {
+  isModelCostUnknown,
+  mergeThreadUsage,
+  mergeUsage,
+  type EnvironmentUsage,
+} from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -705,5 +710,75 @@ describe("mergeUsage", () => {
 
     expect(merged.sessions).toBe(1);
     expect(merged.providers[0]?.sessions).toBe(1);
+  });
+});
+
+describe("mergeThreadUsage", () => {
+  const cell = (overrides: Partial<NonNullable<UsageSummary["threads"]>[number]> = {}) => ({
+    day: "2026-08-07" as UsageDay,
+    provider: "claude" as const,
+    sessionId: "session-a",
+    threadId: "thread-a",
+    totals: {
+      uncachedInputTokens: 10,
+      cachedInputTokens: 100,
+      cacheCreationTokens: 0,
+      outputTokens: 5,
+      reasoningTokens: 2,
+    },
+    costUsd: 1,
+    records: 2,
+    unpricedRecords: 0,
+    ...overrides,
+  });
+  const environment = (
+    id: string,
+    readAt: string,
+    threads: NonNullable<UsageSummary["threads"]>,
+  ): EnvironmentUsage => ({
+    environmentId: id as EnvironmentId,
+    label: id,
+    summary: { ...summary([], []), readAt, threads },
+  });
+
+  it("totals a thread's sessions and days, most expensive first", () => {
+    const merged = mergeThreadUsage([
+      environment("mac", "2026-08-07T00:00:00.000Z", [
+        cell(),
+        cell({ day: "2026-08-08" as UsageDay }),
+        cell({ sessionId: "session-b", costUsd: 0.5 }),
+        cell({ sessionId: "session-c", threadId: "thread-b", costUsd: 5 }),
+      ]),
+    ]);
+
+    expect(merged.map((entry) => [entry.threadId, entry.costUsd, entry.totalTokens])).toEqual([
+      ["thread-b", 5, 115],
+      ["thread-a", 2.5, 345],
+    ]);
+    expect(merged[1]!.days).toEqual(["2026-08-07", "2026-08-08"]);
+  });
+
+  it("counts a session two computers both read only once", () => {
+    const merged = mergeThreadUsage([
+      environment("windows", "2026-08-07T00:00:00.000Z", [cell({ costUsd: 3 })]),
+      environment("mac", "2026-08-07T01:00:00.000Z", [cell({ costUsd: 4 })]),
+    ]);
+
+    expect(merged.map((entry) => [entry.environmentId, entry.costUsd])).toEqual([["mac", 4]]);
+  });
+
+  it("skips hidden providers and sessions no thread owns", () => {
+    const merged = mergeThreadUsage(
+      [
+        environment("mac", "2026-08-07T00:00:00.000Z", [
+          cell({ provider: "codex" }),
+          cell({ sessionId: "cli", threadId: undefined }),
+          cell({ sessionId: "kept" }),
+        ]),
+      ],
+      (provider) => provider !== "codex",
+    );
+
+    expect(merged.map((entry) => entry.costUsd)).toEqual([1]);
   });
 });
