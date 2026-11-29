@@ -1,6 +1,9 @@
 import type { UsageSummary, UsageThreadBucket } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
+const encodeSessionIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /**
  * Names the thread that owns each session and drops sessions this server has no thread for, so
@@ -12,7 +15,7 @@ export const nameUsageThreads = Effect.fn("UsageService.nameThreads")(
     const sessions = summary.threads ?? [];
     if (sessions.length === 0) return summary;
     const sql = yield* SqlClient.SqlClient;
-    const sessionIds = JSON.stringify([...new Set(sessions.map((cell) => cell.sessionId))]);
+    const sessionIds = encodeSessionIds([...new Set(sessions.map((cell) => cell.sessionId))]);
     const rows = yield* sql<{ readonly native_id: string; readonly owner_id: string }>`
     SELECT
       json_extract(provider.payload_json, '$.nativeThreadRef.nativeId') AS native_id,

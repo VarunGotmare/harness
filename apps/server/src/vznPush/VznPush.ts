@@ -17,7 +17,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -38,6 +40,7 @@ const SUBSCRIPTIONS_SECRET = "vzn-push-subscriptions";
 // Push services want a contact; Apple rejects mailto addresses on localhost.
 const VAPID_SUBJECT = "https://github.com/YuvrajxGarg/vzn";
 const MAX_DEVICES = 20;
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 interface StoredDevice extends VznPushSubscription {
   readonly label: string;
@@ -100,13 +103,14 @@ export class VznPush extends Context.Service<
     readonly test: (endpoint: string) => Effect.Effect<void, VznPushError>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
->()("vzn/push/VznPush") {}
+>()("t3/vznPush/VznPush") {}
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
+  const http = yield* HttpClient.HttpClient;
   const lock = yield* Semaphore.make(1);
   const phaseByThread = new Map<ThreadId, string>();
 
@@ -124,7 +128,7 @@ const make = Effect.gen(function* () {
     );
   const writeJson = (name: string, value: unknown) =>
     secrets
-      .set(name, new TextEncoder().encode(JSON.stringify(value)))
+      .set(name, new TextEncoder().encode(encodeJson(value)))
       .pipe(Effect.mapError(fail("Could not save push settings")));
 
   const vapidKeys = lock.withPermits(1)(
@@ -164,35 +168,34 @@ const make = Effect.gen(function* () {
   ) {
     const keys = yield* vapidKeys;
     const nowSeconds = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetch(device.endpoint, {
-          method: "POST",
-          headers: {
+    const body = encryptPushPayload(new TextEncoder().encode(encodeJson(message)), device.keys);
+    const response = yield* http
+      .execute(
+        HttpClientRequest.post(device.endpoint).pipe(
+          HttpClientRequest.setHeaders({
             TTL: "86400",
             Urgency: "high",
             "Content-Encoding": "aes128gcm",
-            "Content-Type": "application/octet-stream",
             Authorization: vapidAuthorization({
               endpoint: device.endpoint,
               keys,
               subject: VAPID_SUBJECT,
               nowSeconds,
             }),
-          },
-          body: new Uint8Array(
-            encryptPushPayload(new TextEncoder().encode(JSON.stringify(message)), device.keys),
-          ),
-          signal: AbortSignal.timeout(15_000),
-        }),
-      catch: fail("Could not reach the phone's push service"),
-    });
+          }),
+          HttpClientRequest.bodyUint8Array(new Uint8Array(body), "application/octet-stream"),
+        ),
+      )
+      .pipe(
+        Effect.timeout("15 seconds"),
+        Effect.mapError(fail("Could not reach the phone's push service")),
+      );
     if (response.status === 404 || response.status === 410) {
       // The browser dropped this subscription; forget it.
       yield* updateDevices((devices) => devices.filter((d) => d.endpoint !== device.endpoint));
       return yield* new VznPushError({ message: "This phone is no longer subscribed." });
     }
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       return yield* new VznPushError({
         message: `The push service refused the notification (${response.status}).`,
       });
@@ -269,21 +272,20 @@ const make = Effect.gen(function* () {
 
   return VznPush.of({
     status,
-    subscribe: (input) =>
-      updateDevices((devices) =>
+    subscribe: Effect.fn("VznPush.subscribe")(function* (input: VznPushSubscribeInput) {
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      yield* updateDevices((devices) =>
         [
-          {
-            ...input.subscription,
-            label: input.label.trim() || "Phone",
-            createdAt: new Date().toISOString(),
-          },
+          { ...input.subscription, label: input.label.trim() || "Phone", createdAt },
           ...devices.filter((device) => device.endpoint !== input.subscription.endpoint),
         ].slice(0, MAX_DEVICES),
-      ).pipe(Effect.andThen(status)),
-    unsubscribe: (endpoint) =>
-      updateDevices((devices) => devices.filter((device) => device.endpoint !== endpoint)).pipe(
-        Effect.andThen(status),
-      ),
+      );
+      return yield* status;
+    }),
+    unsubscribe: Effect.fn("VznPush.unsubscribe")(function* (endpoint: string) {
+      yield* updateDevices((devices) => devices.filter((device) => device.endpoint !== endpoint));
+      return yield* status;
+    }),
     test: Effect.fn("VznPush.test")(function* (endpoint: string) {
       const device = (yield* readDevices).find((d) => d.endpoint === endpoint);
       if (!device) {
@@ -296,8 +298,8 @@ const make = Effect.gen(function* () {
         tag: "vzn:test",
       });
     }),
-    start: () =>
-      forkParked(
+    start: Effect.fn("VznPush.start")(function* () {
+      yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) =>
           shouldPublishAgentAwarenessEvent(event)
             ? observeThread(event.threadId).pipe(
@@ -307,7 +309,8 @@ const make = Effect.gen(function* () {
               )
             : Effect.void,
         ),
-      ).pipe(Effect.asVoid),
+      );
+    }),
   });
 });
 
