@@ -23,7 +23,6 @@ import {
 import { useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
-import { cn } from "../../lib/utils";
 import { claudeProjectNotes } from "../../state/claudeAgents";
 import { useEnvironmentQuery } from "../../state/query";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -275,11 +274,12 @@ export function VznProjectWorkspace({
             </div>
           </div>
           <div className="mx-auto w-full max-w-2xl px-6 pb-5">
-            <div data-space-composer className="grid gap-2 rounded-2xl border bg-card p-3">
+            <div data-space-composer className="rounded-2xl border bg-card p-3">
               <VoiceTextarea
                 ownerKey={`project-message:${project.id}`}
                 rows={2}
                 unstyled
+                className="resize-none"
                 value={message}
                 disabled={!lead}
                 placeholder={
@@ -288,25 +288,29 @@ export function VznProjectWorkspace({
                 onValueChange={setMessage}
                 submitKey="enter"
                 onSend={(text) => void send(text)}
+                footerStart={
+                  lead ? (
+                    <>
+                      <AgentFace agent={lead} size={18} />
+                      <span className="truncate text-muted-foreground text-xs">
+                        <T>
+                          <Var>{lead.label}</Var> plans the work and opens a thread for each part.
+                        </T>
+                      </span>
+                    </>
+                  ) : null
+                }
+                footerEnd={
+                  <Button
+                    size="icon-sm"
+                    aria-label={gt("Send")}
+                    disabled={!lead || sending || message.trim() === ""}
+                    onClick={() => void send()}
+                  >
+                    <ArrowUpIcon />
+                  </Button>
+                }
               />
-              <div className="flex items-center gap-2">
-                {lead ? <AgentFace agent={lead} size={18} /> : null}
-                <span className="flex-1 truncate text-muted-foreground text-xs">
-                  {lead ? (
-                    <T>
-                      <Var>{lead.label}</Var> plans the work and opens a thread for each part.
-                    </T>
-                  ) : null}
-                </span>
-                <Button
-                  size="icon-sm"
-                  aria-label={gt("Send")}
-                  disabled={!lead || sending || message.trim() === ""}
-                  onClick={() => void send()}
-                >
-                  <ArrowUpIcon />
-                </Button>
-              </div>
             </div>
           </div>
         </section>
@@ -343,13 +347,10 @@ export function VznProjectWorkspace({
                 </label>
                 <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center">
                   <div className="flex gap-2">
-                    {[ListTodoIcon, GitBranchIcon, WrenchIcon].map((Icon, index) => (
+                    {[ListTodoIcon, GitBranchIcon, WrenchIcon].map((Icon) => (
                       <span
                         key={Icon.displayName ?? String(Icon)}
-                        className={cn(
-                          "flex size-10 items-center justify-center rounded-lg border bg-card",
-                          index === 1 && "-translate-y-1",
-                        )}
+                        className="flex size-10 items-center justify-center rounded-lg border bg-card"
                       >
                         <Icon className="size-4 text-muted-foreground" />
                       </span>

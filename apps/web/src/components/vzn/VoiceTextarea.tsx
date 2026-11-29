@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "../../speech/useTextFieldSpeech";
@@ -13,14 +13,27 @@ type VoiceTextareaProps = Omit<TextareaProps, "value" | "onChange" | "ref" | "on
   /** Called with the final text, after any dictation in progress lands. */
   readonly onSend?: (text: string) => void;
   readonly submitKey?: "mod-enter" | "enter";
+  /** Shown in the dictation row, before the mic, so a composer keeps its controls on one line. */
+  readonly footerStart?: ReactNode;
+  /** Shown in the dictation row, after the mic, such as a send button. */
+  readonly footerEnd?: ReactNode;
 };
 
 /** A textarea with a dictation button, for every place the user describes something. */
 export function VoiceTextarea(props: VoiceTextareaProps) {
   const environmentId = usePrimaryEnvironmentId();
   if (environmentId === null) {
-    const { value, onValueChange, ownerKey: _ownerKey, onSend, submitKey, ...rest } = props;
-    return (
+    const {
+      value,
+      onValueChange,
+      ownerKey: _ownerKey,
+      onSend,
+      submitKey,
+      footerStart,
+      footerEnd,
+      ...rest
+    } = props;
+    const field = (
       <Textarea
         {...rest}
         value={value}
@@ -32,6 +45,16 @@ export function VoiceTextarea(props: VoiceTextareaProps) {
           }
         }}
       />
+    );
+    if (footerStart === undefined && footerEnd === undefined) return field;
+    return (
+      <div className="grid gap-1.5">
+        {field}
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">{footerStart}</div>
+          {footerEnd}
+        </div>
+      </div>
     );
   }
   return <SpeechTextarea {...props} environmentId={environmentId} />;
@@ -50,6 +73,8 @@ function SpeechTextarea({
   onSend,
   submitKey,
   disabled,
+  footerStart,
+  footerEnd,
   ...rest
 }: VoiceTextareaProps & { readonly environmentId: EnvironmentId }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -78,7 +103,11 @@ function SpeechTextarea({
         }}
       />
       <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        {footerStart === undefined ? null : (
+          <div className="flex min-w-0 flex-1 items-center gap-2">{footerStart}</div>
+        )}
         <TextFieldSpeechControls speech={speech} disabled={disabled ?? false} />
+        {footerEnd}
       </div>
     </div>
   );
