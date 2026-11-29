@@ -430,7 +430,7 @@ export function VznAgentsRail() {
 
   if (!open) {
     return (
-      <aside className="hidden w-11 shrink-0 flex-col items-center gap-1 border-l bg-background py-2 lg:flex">
+      <aside className="hidden w-11 shrink-0 flex-col items-center gap-1 border-l bg-background py-2 wco:pt-(--vzn-rail-collapsed-top) lg:flex">
         <Button
           size="icon-sm"
           variant="ghost"

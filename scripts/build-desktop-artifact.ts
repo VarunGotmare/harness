@@ -3025,6 +3025,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   }
 
   if (platform === "win") {
+    // Resource editing and fuses rewrite VZN.exe after afterPack, and bytecode prepared by the
+    // earlier binary crashes the server at launch, so prepare it from the final executable.
+    buildConfig.afterSign = buildConfig.afterPack;
+    delete buildConfig.afterPack;
     buildConfig.npmRebuild = false;
     buildConfig.nsis = {
       differentialPackage: true,

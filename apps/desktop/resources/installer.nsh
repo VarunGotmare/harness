@@ -34,6 +34,17 @@
   Pop $0
 !macroend
 
+!ifndef BUILD_UNINSTALLER
+  !macro customInit
+    # A pre-rename build can leave the saved per-user location at Programs\t3code while VZN and its
+    # shortcuts live in Programs\vzn; installing into the stale folder leaves the shortcuts on the old app.
+    ${If} $installMode == "CurrentUser"
+    ${AndIf} ${FileExists} "$LocalAppData\Programs\vzn\${APP_EXECUTABLE_FILENAME}"
+      StrCpy $INSTDIR "$LocalAppData\Programs\vzn"
+    ${EndIf}
+  !macroend
+!endif
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"

@@ -29,14 +29,21 @@ const modsDirectory = Effect.fnUntraced(function* () {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+function parseJson(contents: string): unknown {
+  try {
+    return JSON.parse(contents);
+  } catch {
+    return undefined;
+  }
+}
+
+// Hand-edited files, so keep them indented.
+const formatManifest = (manifest: Record<string, unknown>) =>
+  `${JSON.stringify(manifest, null, 2)}\n`;
+
 /** Reads a mod's `mod.json`; anything unreadable is skipped rather than failing the list. */
 export function parseVznManifest(id: string, contents: string, directory: string): VznMod | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(contents);
-  } catch {
-    return null;
-  }
+  const parsed = parseJson(contents);
   if (!isRecord(parsed) || !ID.test(id)) return null;
   const kind = KINDS.find((candidate) => candidate === parsed.kind) ?? "panel";
   const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : id;
@@ -109,12 +116,8 @@ export const updateVznMod = Effect.fn("VznModFiles.update")(function* (input: Vz
   const contents = yield* fileSystem
     .readFileString(manifestPath)
     .pipe(Effect.mapError(() => fail(`No mod named ${input.id}.`)));
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(contents);
-  } catch {
-    return yield* fail(`${manifestPath} isn't valid JSON.`);
-  }
+  const manifest = parseJson(contents);
+  if (manifest === undefined) return yield* fail(`${manifestPath} isn't valid JSON.`);
   if (!isRecord(manifest)) return yield* fail(`${manifestPath} isn't a mod manifest.`);
   const next = {
     ...manifest,
@@ -123,7 +126,7 @@ export const updateVznMod = Effect.fn("VznModFiles.update")(function* (input: Vz
     ...(input.order !== undefined ? { order: input.order } : {}),
   };
   yield* fileSystem
-    .writeFileString(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
+    .writeFileString(manifestPath, formatManifest(next))
     .pipe(Effect.mapError(() => fail(`Couldn't write ${manifestPath}.`)));
   return { updated: true };
 });
