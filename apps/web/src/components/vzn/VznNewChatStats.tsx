@@ -203,7 +203,9 @@ function HostStrip({
   onNext,
 }: {
   readonly host: Pick<VznAgent, "hex" | "faceId"> &
-    Partial<Pick<VznAgent, "shapeId" | "accessoryId">> & { readonly name: string };
+    Partial<Pick<VznAgent, "shapeId" | "accessoryId" | "portraitSpec">> & {
+      readonly name: string;
+    };
   readonly state: AgentState;
   readonly line: string;
   readonly onNext: () => void;

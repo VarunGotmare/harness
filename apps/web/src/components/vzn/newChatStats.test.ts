@@ -166,7 +166,7 @@ describe("badges", () => {
     expect(byId.marathon?.value).toBe(4);
     expect(byId["night-owl"]?.level).toBe(1);
     expect(byId.streak).toMatchObject({ value: 8, tier: "silver", step: 1 });
-    expect(byId["cache-wizard"]?.tier).toBe("diamond");
+    expect(byId["cache-wizard"]?.tier).toBe("gold");
   });
 
   it("has 20 rising goals per badge, from easy to months of work", () => {

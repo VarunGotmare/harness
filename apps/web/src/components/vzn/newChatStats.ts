@@ -201,7 +201,7 @@ const BADGE_RANGES: Record<BadgeId, { first: number; last: number; linear?: bool
   // Delegation: chats handed to an agent.
   "crew-boss": { first: 5, last: 5000 },
   // Efficiency: share of tokens served from cache, in percent.
-  "cache-wizard": { first: 30, last: 97, linear: true },
+  "cache-wizard": { first: 70, last: 99, linear: true },
   // Loyalty: chats started, ever.
   veteran: { first: 10, last: 10_000 },
 };
