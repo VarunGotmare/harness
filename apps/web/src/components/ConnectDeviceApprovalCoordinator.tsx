@@ -24,7 +24,7 @@ import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
 
 /**
- * Asks whoever can approve to look at T3 Connect devices waiting on an environment, and tells
+ * Asks whoever can approve to look at VZN Connect devices waiting on an environment, and tells
  * them about devices that got in without approval.
  */
 export function ConnectDeviceApprovalCoordinator() {

@@ -40,7 +40,7 @@ export const SPACE_STATE_ORDER: ReadonlyArray<SpaceThreadState> = [
   "done",
 ];
 
-/** The user's mark on a finished thread. Not T3's settle, which every delegated thread gets. */
+/** The user's mark on a finished thread. Not VZN's settle, which every delegated thread gets. */
 export const SPACE_DONE_TAG = "vzn:done";
 
 /** Where a thread sits in the Threads panel. A failed run needs you; a thread you closed is done. */

@@ -168,9 +168,9 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
       pullRequests: [
         {
           host: "github.com",
-          repository: "pingdotgg/t3code",
+          repository: "YuvrajxGarg/vzn",
           number: 124,
-          url: "https://github.com/pingdotgg/t3code/pull/124",
+          url: "https://github.com/YuvrajxGarg/vzn/pull/124",
           source: "manual",
           linkedAt: "2026-01-01T00:00:00.000Z",
           snapshot: null,
@@ -230,9 +230,9 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
         ? []
         : [
             {
-              repository: "pingdotgg/t3code",
+              repository: "YuvrajxGarg/vzn",
               number: 124,
-              url: "https://github.com/pingdotgg/t3code/pull/124",
+              url: "https://github.com/YuvrajxGarg/vzn/pull/124",
               title: "Fix keyboard shortcuts",
               state: "open",
               isDraft: false,

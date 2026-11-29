@@ -4,7 +4,7 @@ import { T, useGT, Var } from "gt-react";
 import type { ReactNode } from "react";
 
 import { useManagedTunnelUsage } from "../../cloud/managedRelayState";
-import { T3CHAT_SUBSCRIPTION_URL, TunnelUsageMeter } from "../cloud/TunnelUsage";
+import { TunnelUsageMeter } from "../cloud/TunnelUsage";
 import { Button } from "../ui/button";
 import {
   ClerkUserProfilePage,
@@ -24,36 +24,15 @@ function planLabel(link: RelayT3ChatLink): ReactNode {
     case "pro":
       return (
         <T>
-          Pro · up to <Var>{T3CHAT_PLAN_TUNNEL_LIMITS.pro}</Var> tunnels.{" "}
-          <a
-            className="underline"
-            href={T3CHAT_SUBSCRIPTION_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Upgrade on Partner Chat
-          </a>{" "}
-          to Premier for <Var>{T3CHAT_PLAN_TUNNEL_LIMITS.premier}</Var>.
+          Pro · up to <Var>{T3CHAT_PLAN_TUNNEL_LIMITS.pro}</Var> tunnels
         </T>
       );
     case "free":
-      return (
-        <T>
-          <a
-            className="underline"
-            href={T3CHAT_SUBSCRIPTION_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Upgrade on Partner Chat
-          </a>{" "}
-          for more tunnels
-        </T>
-      );
+      return <T>Free plan</T>;
   }
 }
 
-/** Links a T3 Chat account so paid subscribers get more tunnels. */
+/** Links a Partner Chat account so paid subscribers get more tunnels. */
 export function T3ChatUserProfilePage() {
   const { linkState, pending, linkUrl, link: handleLink, unlink: handleUnlink } = useT3ChatLink();
   const usage = useManagedTunnelUsage();
@@ -108,12 +87,12 @@ export function T3ChatUserProfilePage() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        t3.chat
+                        Partner Chat
                       </a>
                       , then select Refresh.
                     </T>
                   ) : (
-                    gt("You confirm the link on t3.chat.")
+                    gt("You confirm the link on Partner Chat.")
                   )}
                 </p>
               </div>
