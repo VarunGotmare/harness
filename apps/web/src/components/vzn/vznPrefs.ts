@@ -15,6 +15,8 @@ export interface VznPrefs {
   readonly sidebarLayout: SidebarLayout | null;
   /** The sidebar's Spaces list, folded to its header. */
   readonly spacesCollapsed: boolean;
+  /** What the new chat headline calls you; empty leaves names out. */
+  readonly yourName: string;
 }
 
 const KEY = "vzn:prefs";
@@ -25,6 +27,7 @@ const DEFAULTS: VznPrefs = {
   newChatStats: true,
   sidebarLayout: null,
   spacesCollapsed: false,
+  yourName: "",
 };
 
 function read(): VznPrefs {

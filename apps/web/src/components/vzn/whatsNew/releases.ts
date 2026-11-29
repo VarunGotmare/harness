@@ -39,6 +39,20 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.4.2",
+    steps: [
+      {
+        id: "new-chat-headline",
+        icon: SmileIcon,
+        title: msg("A livelier new chat"),
+        body: msg(
+          "New chats now greet you with your crew on deck and a headline that changes every few seconds, naming you and your agents. Add your name in Settings, Mods. The project picker moved under the composer, on the left.",
+        ),
+        settingsPage: "/settings/mods",
+      },
+    ],
+  },
+  {
     version: "0.4.1",
     steps: [
       {

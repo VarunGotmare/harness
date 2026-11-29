@@ -11,6 +11,7 @@ import { VOICE_GLOW_PRESETS } from "../../../speech/voiceGlowStyles";
 import { removeCustomThemes } from "../../../themePalette";
 import { Button } from "../../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
+import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../../settings/settingsLayout";
 import { clearModStorage } from "./modDocument";
@@ -110,6 +111,24 @@ export function ModsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection title={gt("Built in")}>
+        <SettingsRow
+          title={gt("Your name")}
+          description={gt(
+            "The new chat headline greets you by it. Leave it empty to keep names out.",
+          )}
+          control={
+            <Input
+              aria-label={gt("Your name")}
+              className="w-44"
+              placeholder={gt("Your name")}
+              defaultValue={prefs.yourName}
+              onBlur={(event) => setVznPrefs({ yourName: event.currentTarget.value.trim() })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+            />
+          }
+        />
         <SettingsRow
           title={gt("New chat stats")}
           description={gt(

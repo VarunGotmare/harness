@@ -41,7 +41,7 @@ const listAtom = (environmentId: EnvironmentId | null) =>
   environmentId === null ? noAgents : claudeAgentsList({ environmentId, input: {} });
 
 /** The Claude Code agents on the primary environment's host. */
-function useVznAgents() {
+export function useVznAgents() {
   const environmentId = usePrimaryEnvironmentId();
   const registry = useContext(RegistryContext);
   const atom = listAtom(environmentId);

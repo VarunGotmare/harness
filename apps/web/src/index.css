@@ -3288,3 +3288,42 @@ code {
     translate: 60% 0;
   }
 }
+
+/* New chat headline: names glow in their own colour, and each line rises in word by word. */
+.vzn-hero-word {
+  display: inline-block;
+  white-space: pre;
+}
+.vzn-hero-live {
+  background: #34d399;
+  box-shadow: 0 0 6px rgb(52 211 153 / 0.7);
+}
+.vzn-hero-name[data-kind="agent"] {
+  color: var(--vzn-name);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--vzn-name) 45%, transparent);
+}
+.vzn-hero-name[data-kind="you"] {
+  background: linear-gradient(100deg, var(--primary), #c084fc 55%, #f472b6);
+  background-clip: text;
+  color: transparent;
+}
+.vzn-hero-name[data-kind="project"] {
+  text-decoration: underline dotted color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-vzn-motion="reduced"]) .vzn-hero-word {
+    animation: vzn-hero-rise 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+  :root:not([data-vzn-motion="reduced"]) .vzn-hero-face {
+    animation: vzn-hero-rise 360ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+    animation-delay: calc(var(--vzn-i) * 50ms);
+  }
+}
+@keyframes vzn-hero-rise {
+  from {
+    opacity: 0;
+    translate: 0 0.35em;
+    filter: blur(4px);
+  }
+}
