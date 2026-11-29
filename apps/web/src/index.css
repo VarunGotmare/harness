@@ -2764,6 +2764,56 @@ code {
   outline: none;
 }
 
+/* Character faces: blink and signature-move frames stay hidden until their keyframes flash them. */
+.vzn-portrait .vzn-blink,
+.vzn-portrait .vzn-fx {
+  visibility: hidden;
+}
+@keyframes vzn-portrait-blink {
+  0%,
+  95% {
+    visibility: hidden;
+  }
+  96% {
+    visibility: visible;
+  }
+  99% {
+    visibility: hidden;
+  }
+}
+@keyframes vzn-portrait-fx {
+  0%,
+  80% {
+    visibility: hidden;
+  }
+  81% {
+    visibility: visible;
+  }
+  95% {
+    visibility: hidden;
+  }
+}
+@keyframes vzn-portrait-smoke {
+  0%,
+  78% {
+    visibility: hidden;
+    transform: translateY(0);
+  }
+  79% {
+    visibility: visible;
+    transform: translateY(1px);
+  }
+  85% {
+    transform: translateY(0);
+  }
+  91% {
+    transform: translateY(-1px);
+  }
+  97% {
+    visibility: hidden;
+  }
+}
+
 /* VZN agent faces. Each face has its own idle habit; state swaps in a reaction. Motion
    is mostly still and steps between pixel positions, so it repaints only a few frames. */
 @media (prefers-reduced-motion: no-preference) {
@@ -2818,6 +2868,18 @@ code {
 
   .vzn-portrait[data-animated] .vzn-body {
     animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-portrait[data-animated] .vzn-blink {
+    animation: vzn-portrait-blink 4.8s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-portrait[data-animated] .vzn-fx {
+    animation: vzn-portrait-fx 11s steps(1, end) var(--vzn-delay) infinite;
+  }
+  .vzn-portrait[data-animated] .vzn-fx[data-fx="smoke"] {
+    animation-name: vzn-portrait-smoke;
+  }
+  .vzn-portrait[data-animated][data-state="working"] .vzn-fx {
+    animation-duration: 5s;
   }
 
   /* State reactions replace the idle habit. */

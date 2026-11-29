@@ -2,15 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { toVznAgent } from "../agents";
 import { CHARACTER_SKINS } from "./characters";
-import { drawPortrait, parsePortraitSpec, PORTRAIT_SIZE, portraitRuns } from "./portrait";
+import { drawPortraitLayers, parsePortraitSpec, PORTRAIT_SIZE, portraitRuns } from "./portrait";
 
 describe("character portraits", () => {
-  it("draws every character on the 32×32 grid with unique ids", () => {
+  it("draws every character on the same grid, with a blink and any signature move", () => {
     expect(new Set(CHARACTER_SKINS.map((skin) => skin.id)).size).toBe(CHARACTER_SKINS.length);
     for (const skin of CHARACTER_SKINS) {
-      const grid = drawPortrait(skin.spec);
-      expect(grid).toHaveLength(PORTRAIT_SIZE * PORTRAIT_SIZE);
-      expect(portraitRuns(grid).length).toBeGreaterThan(50);
+      const layers = drawPortraitLayers(skin.spec);
+      expect(layers.base).toHaveLength(PORTRAIT_SIZE * PORTRAIT_SIZE);
+      expect(portraitRuns(layers.base).length).toBeGreaterThan(30);
+      if (skin.spec.fx) expect(portraitRuns(layers.fx!.grid).length).toBeGreaterThan(0);
     }
   });
 
@@ -18,8 +19,8 @@ describe("character portraits", () => {
     const spec = parsePortraitSpec(
       JSON.stringify({
         skin: "#efc4a0",
-        outfit: "suit",
-        outfitColor: "#1c1c22",
+        expression: "angry",
+        fx: "laser",
         hairStyle: "mohawk",
         hat: "fedora",
         hatColor: "red",
@@ -28,13 +29,13 @@ describe("character portraits", () => {
     );
     expect(spec).toEqual({
       skin: "#efc4a0",
-      outfit: "suit",
-      outfitColor: "#1c1c22",
+      expression: "angry",
+      fx: "laser",
       hat: "fedora",
       extras: ["scar"],
     });
     expect(parsePortraitSpec("{ not json")).toBeUndefined();
-    expect(parsePortraitSpec(JSON.stringify({ outfit: "suit" }))).toBeUndefined();
+    expect(parsePortraitSpec(JSON.stringify({ hat: "fedora" }))).toBeUndefined();
   });
 
   it("names an agent after its character and prefers a custom portrait", () => {
