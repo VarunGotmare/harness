@@ -475,6 +475,11 @@ export function VznAgentsRail() {
           <PanelRightCloseIcon />
         </Button>
       </div>
+      {handoffs.length > 0 ? (
+        <div className="shrink-0 border-b px-1.5 py-3">
+          <HandoffPreview handoffs={handoffs} />
+        </div>
+      ) : null}
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-1.5 py-3">
         {[
           { key: "active", title: <T>Active</T>, list: active },
@@ -494,7 +499,6 @@ export function VznAgentsRail() {
             </section>
           ) : null,
         )}
-        <HandoffPreview handoffs={handoffs} />
       </div>
       <RunFooter thread={runningTask} />
       <StatusStrip
