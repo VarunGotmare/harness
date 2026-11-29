@@ -440,6 +440,10 @@ interface PortraitRuns {
   readonly base: ReadonlyArray<PortraitRun>;
   readonly blink: ReadonlyArray<PortraitRun>;
   readonly fx?: { readonly style: FxStyle; readonly runs: ReadonlyArray<PortraitRun> };
+  readonly frames?: ReadonlyArray<{
+    readonly id: string;
+    readonly runs: ReadonlyArray<PortraitRun>;
+  }>;
 }
 
 const runCache = new WeakMap<PortraitSpec, PortraitRuns>();
@@ -452,6 +456,14 @@ function runsFor(spec: PortraitSpec): PortraitRuns {
     base: portraitRuns(layers.base),
     blink: portraitRuns(layers.blink),
     ...(layers.fx ? { fx: { style: layers.fx.style, runs: portraitRuns(layers.fx.grid) } } : {}),
+    ...(layers.frames
+      ? {
+          frames: layers.frames.map((grid, index) => ({
+            id: `frame-${index}`,
+            runs: portraitRuns(grid),
+          })),
+        }
+      : {}),
   };
   runCache.set(spec, runs);
   return runs;
@@ -509,6 +521,18 @@ export function PortraitFace({
             {runRects(runs.fx.runs)}
           </g>
         ) : null}
+        {animated && runs.frames
+          ? runs.frames.map((frame, index, frames) => (
+              <g
+                className="vzn-fx"
+                data-fx={frames.length === 1 ? "custom" : "frames"}
+                key={frame.id}
+                style={{ "--vzn-frame": index } as CSSProperties}
+              >
+                {runRects(frame.runs)}
+              </g>
+            ))
+          : null}
       </g>
       {flagged ? (
         <rect

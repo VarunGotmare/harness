@@ -26,7 +26,7 @@ export const ClaudeAgentDefinition = Schema.Struct({
   shape: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   accessory: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
   /** A custom pixel portrait as JSON (a `PortraitSpec`); the file stores it as a YAML map. */
-  portrait: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  portrait: Schema.optional(Schema.String.check(Schema.isMaxLength(16_000))),
   lead: Schema.optional(Schema.Boolean),
 });
 export type ClaudeAgentDefinition = typeof ClaudeAgentDefinition.Type;

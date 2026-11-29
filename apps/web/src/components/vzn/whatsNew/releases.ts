@@ -2,6 +2,7 @@ import {
   BlocksIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  MonitorIcon,
   MicIcon,
   PanelLeftIcon,
   PlugIcon,
@@ -43,27 +44,20 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
       {
         id: "dashboard",
         icon: LayoutDashboardIcon,
-        title: msg("Your dashboard"),
+        title: msg("Your arcade dashboard"),
         body: msg(
-          "A new chat now opens on your dashboard: your usage limits, streaks, levels and badges, with your lead agent hosting.",
+          "A new chat opens on a game-style HUD hosted by your lead agent: streaks, XP levels, ranks and badges to earn, your usage limits, and how much you have built each day.",
         ),
+        target: "[data-vzn-new-chat-stats]",
       },
       {
         id: "character-faces",
         icon: SmileIcon,
         title: msg("Character faces"),
         body: msg(
-          "Your agents can wear pixel faces of film, TV and game characters, from Homelander to Kratos, each with its own animation. Pick one when you edit an agent, or describe your own and Claude designs it.",
+          "Give your agents the pixel faces of film, TV and game characters, from Homelander to Kratos, each with its own animation. Pick one when you edit an agent, or describe your own and Claude draws it, hats and heart eyes included.",
         ),
-        target: 'a[href="/agents"]',
-      },
-      {
-        id: "easier-setup",
-        icon: RocketIcon,
-        title: msg("Easier setup"),
-        body: msg(
-          "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
-        ),
+        target: 'a[href$="/agents"]',
       },
       {
         id: "spaces",
@@ -112,6 +106,22 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         ),
         target: '#voice-popup, [data-settings-section="/settings/voice"]',
         settingsPage: "/settings/voice",
+      },
+      {
+        id: "easier-setup",
+        icon: RocketIcon,
+        title: msg("Easier setup"),
+        body: msg(
+          "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
+        ),
+      },
+      {
+        id: "windows",
+        icon: MonitorIcon,
+        title: msg("Better on Windows"),
+        body: msg(
+          "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
+        ),
       },
     ],
   },

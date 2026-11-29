@@ -77,4 +77,24 @@ describe("character portraits", () => {
       ),
     ).toBe("Your name in VZN is Saul Goodman.");
   });
+
+  it("draws hand-drawn pixels and frames from the palette, and drops broken ones", () => {
+    const row = (x: number, key: string) => ".".repeat(x) + key;
+    const spec = parsePortraitSpec(
+      JSON.stringify({
+        skin: "#c68a5e",
+        palette: { c: "#1d2a5a", h: "#ff2d55", bad: "#000000", z: "red" },
+        pixels: [row(10, "cc"), row(10, "zz")],
+        fxFrames: [[], [".", "", row(6, "h")], [".", "", row(15, "h")]],
+      }),
+    );
+    expect(spec?.palette).toEqual({ c: "#1d2a5a", h: "#ff2d55" });
+    expect(spec?.fxFrames).toHaveLength(2);
+    const layers = drawPortraitLayers(spec!);
+    expect(layers.base[10]).toBe("#1d2a5a");
+    expect(layers.base[24 + 10]).not.toBe("red");
+    expect(layers.fx).toBeUndefined();
+    expect(layers.frames?.[0]?.[2 * 24 + 6]).toBe("#ff2d55");
+    expect(layers.frames?.[1]?.[2 * 24 + 15]).toBe("#ff2d55");
+  });
 });

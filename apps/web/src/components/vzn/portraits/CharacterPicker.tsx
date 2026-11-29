@@ -20,6 +20,7 @@ import {
   MOUTH_STYLES,
   FX_STYLES,
   EXPRESSIONS,
+  MAX_FX_FRAMES,
   parsePortraitSpec,
 } from "./portrait";
 
@@ -41,9 +42,14 @@ Save it as a new JSON file in ${facesDirectory}/ (create the folder if needed). 
 - mask (covers the face): ${list(MASK_STYLES)}; maskColor, maskAccent
 - accent (headband colour)
 - extras (a list): ${list(EXTRAS)}
-- fx, a signature animation: ${list(FX_STYLES)}; fxColor
+- fx, a ready-made signature animation: ${list(FX_STYLES)}; fxColor
 
-Pick the parts and colours that make the face read clearly at small sizes, then tell me what you chose. It appears under "Your characters" in the agent editor's face picker.`;
+Draw anything the parts don't cover yourself, such as a police cap, a badge, heart-shaped lenses or a custom animation:
+- palette: a map of single characters to colours, like {"c": "#1d2a5a", "g": "#f2c94c"}
+- pixels: 24 strings of 24 characters, laid over the face. Each character is a palette key, or "." to leave that pixel as it is. Row 0 is the top. The face square fills x 2-21 and y 4-21, the eyes sit at x 6-8 and 15-17 on rows 11-12, the mouth is around row 17, and hats live in rows 0-6. VZN adds the black outline around everything for you.
+- fxFrames: 1 to ${MAX_FX_FRAMES} grids drawn like pixels and played in turn now and then, instead of fx. Use them for a custom move, like hearts popping over the eyes or a siren light flashing on a cap.
+
+Use the parts where they fit and draw only what's missing. Pick colours that read clearly at small sizes, then tell me what you chose. It appears under "Your characters" in the agent editor's face picker.`;
 }
 
 export interface CustomFaces {

@@ -62,7 +62,7 @@ const text = (value: unknown) =>
 function portraitText(value: unknown): string | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const json = JSON.stringify(value);
-  return json.length <= 4_000 ? json : undefined;
+  return json.length <= 16_000 ? json : undefined;
 }
 
 function portraitValue(json: string): unknown {

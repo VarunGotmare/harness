@@ -179,11 +179,11 @@ function spawnTracked(
       resolve({ code: null, stdout: "", missing: true });
       return;
     }
-    // @effect-diagnostics-next-line globalTimers:off - a plain kill deadline on a child process outside Effect.
     const timer =
       options.timeoutMs === undefined
         ? undefined
-        : setTimeout(() => proc.kill(), options.timeoutMs);
+        : // @effect-diagnostics-next-line globalTimers:off - a plain kill deadline on a child process outside Effect.
+          setTimeout(() => proc.kill(), options.timeoutMs);
     if (options.log) child = proc;
     const take = (data: Buffer) => {
       const text = data.toString("utf8");

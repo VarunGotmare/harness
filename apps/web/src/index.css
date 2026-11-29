@@ -2781,6 +2781,18 @@ code {
     visibility: hidden;
   }
 }
+@keyframes vzn-portrait-frame {
+  0%,
+  80% {
+    visibility: hidden;
+  }
+  81% {
+    visibility: visible;
+  }
+  84.5% {
+    visibility: hidden;
+  }
+}
 @keyframes vzn-portrait-fx {
   0%,
   80% {
@@ -2880,6 +2892,15 @@ code {
   }
   .vzn-portrait[data-animated][data-state="working"] .vzn-fx {
     animation-duration: 5s;
+  }
+  /* Hand-drawn frames each take a short slot in turn inside the same 11s (5s working) cycle. */
+  .vzn-portrait[data-animated] .vzn-fx[data-fx="frames"] {
+    --vzn-fx-cycle: 11s;
+    animation-name: vzn-portrait-frame;
+    animation-delay: calc(var(--vzn-delay) + var(--vzn-fx-cycle) * 0.035 * var(--vzn-frame));
+  }
+  .vzn-portrait[data-animated][data-state="working"] .vzn-fx[data-fx="frames"] {
+    --vzn-fx-cycle: 5s;
   }
 
   /* State reactions replace the idle habit. */

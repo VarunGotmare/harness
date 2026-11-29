@@ -95,7 +95,18 @@ export interface PortraitSpec {
   /** The character's signature move, played now and then when the face is animated. */
   readonly fx?: FxStyle;
   readonly fxColor?: string;
+  /**
+   * Hand-drawn pixels for anything the parts don't cover (a police cap, a scar, a badge):
+   * 24 rows of 24 characters over the face, each a `palette` key or `.` to leave the face be.
+   */
+  readonly pixels?: ReadonlyArray<string>;
+  /** Up to 4 overlay grids, drawn like `pixels`, played in turn as the signature move instead of `fx`. */
+  readonly fxFrames?: ReadonlyArray<ReadonlyArray<string>>;
+  /** One character to "#rrggbb" for `pixels` and `fxFrames`. */
+  readonly palette?: Readonly<Record<string, string>>;
 }
+
+export const MAX_FX_FRAMES = 4;
 
 export type PortraitGrid = ReadonlyArray<string | null>;
 
@@ -1076,8 +1087,19 @@ function drawPortrait(spec: PortraitSpec): PortraitGrid {
   drawGlasses(canvas, spec);
   drawHat(canvas, spec);
   drawExtras(canvas, spec);
+  if (spec.pixels) paint(canvas, spec.pixels, spec.palette);
   outline(canvas);
   return canvas.pixels;
+}
+
+/** Lays a hand-drawn grid over the canvas; unknown characters and `.` leave the pixel alone. */
+function paint(canvas: Canvas, rows: ReadonlyArray<string>, palette: PortraitSpec["palette"]) {
+  rows.forEach((row, y) => {
+    [...row].forEach((key, x) => {
+      const fill = palette?.[key];
+      if (fill) canvas.set(x, y, fill);
+    });
+  });
 }
 
 export interface PortraitRun {
@@ -1135,6 +1157,27 @@ export function parsePortraitSpec(json: string | undefined): PortraitSpec | unde
   };
   const skin = color("skin");
   if (!skin) return undefined;
+  const palette: Record<string, string> = {};
+  if (raw.palette && typeof raw.palette === "object" && !Array.isArray(raw.palette)) {
+    for (const [key, value] of Object.entries(raw.palette)) {
+      if ([...key].length === 1 && key !== "." && typeof value === "string" && HEX.test(value)) {
+        palette[key] = value;
+      }
+    }
+  }
+  const grid = (value: unknown) =>
+    Array.isArray(value) && value.length > 0 && value.every((row) => typeof row === "string")
+      ? value.slice(0, N).map((row: string) => [...row].slice(0, N).join(""))
+      : undefined;
+  const hasPalette = Object.keys(palette).length > 0;
+  const pixels = hasPalette ? grid(raw.pixels) : undefined;
+  const fxFrames =
+    hasPalette && Array.isArray(raw.fxFrames)
+      ? raw.fxFrames.slice(0, MAX_FX_FRAMES).flatMap((frame) => {
+          const rows = grid(frame);
+          return rows ? [rows] : [];
+        })
+      : [];
   const extras = Array.isArray(raw.extras)
     ? raw.extras.filter((extra): extra is Extra =>
         (EXTRAS as ReadonlyArray<unknown>).includes(extra),
@@ -1161,6 +1204,9 @@ export function parsePortraitSpec(json: string | undefined): PortraitSpec | unde
     extras: extras.length > 0 ? extras : undefined,
     fx: oneOf("fx", FX_STYLES),
     fxColor: color("fxColor"),
+    pixels,
+    fxFrames: fxFrames.length > 0 ? fxFrames : undefined,
+    palette: hasPalette && (pixels || fxFrames.length > 0) ? palette : undefined,
   };
   for (const key of Object.keys(spec)) if (spec[key] === undefined) delete spec[key];
   return spec as unknown as PortraitSpec;
@@ -1171,6 +1217,8 @@ export interface PortraitLayers {
   /** Closed eyes, flashed now and then. */
   readonly blink: PortraitGrid;
   readonly fx?: { readonly style: FxStyle; readonly grid: PortraitGrid };
+  /** A hand-drawn signature move, frame by frame; it replaces `fx`. */
+  readonly frames?: ReadonlyArray<PortraitGrid>;
 }
 
 /** The pixels that read as eyes: whites, irises, and a robot's lights. */
@@ -1308,6 +1356,14 @@ export function drawPortraitLayers(spec: PortraitSpec): PortraitLayers {
   const blink = new Canvas();
   if (spec.glasses !== "shades" && spec.mask !== "visor") {
     for (const [x, y] of eyePixels(base, spec)) blink.set(x, y, y >= 12 ? INK : closedLid(spec));
+  }
+  if (spec.fxFrames) {
+    const frames = spec.fxFrames.map((rows) => {
+      const frame = new Canvas();
+      paint(frame, rows, spec.palette);
+      return frame.pixels;
+    });
+    return { base, blink: blink.pixels, frames };
   }
   return {
     base,
