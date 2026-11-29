@@ -47,20 +47,24 @@ function useClaudeSetup(environmentId: EnvironmentId) {
     setActionError(cause instanceof Error ? cause.message : String(cause));
     return null;
   };
-  const poll = useEffectEvent(() => void send({ type: "status" }));
   const busy = status !== null && BUSY.has(status.phase);
+  const ready = status !== null && status.installed && status.signedIn;
+  // While a step runs, read its progress; otherwise check the computer again, since Claude Code
+  // can be installed or signed in from a terminal too. A failure stays up until the user retries.
+  const failed = status?.phase === "failed";
+  const poll = useEffectEvent(() => void send({ type: busy || failed ? "status" : "check" }));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the installer and Claude's sign-in run on the host, so their progress is polled
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- the first status read is the external sync this effect exists for
     poll();
-    const timer = window.setInterval(poll, busy ? 900 : 6_000);
+    const timer = ready || failed ? undefined : window.setInterval(poll, busy ? 900 : 15_000);
     window.addEventListener("focus", poll);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", poll);
     };
-  }, [busy]);
+  }, [busy, ready, failed]);
 
   return { status, busy, actionError, send };
 }
