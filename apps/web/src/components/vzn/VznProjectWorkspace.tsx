@@ -13,14 +13,14 @@ import { toastManager } from "../ui/toast";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import { COORDINATOR_TAG, isCoordinatorThread } from "./agents";
-import { ProjectContext, ProjectThreadList } from "./ProjectPanels";
+import { ProjectContext } from "./ProjectPanels";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { openProjectChat, useAgentWorkspace } from "./useAgentWorkspace";
 import { SectionTitle, VznPage } from "./VznParts";
 
 /**
- * A project's home. Like a Claude project it is the coordinator chat, with the project's threads
- * and context beside it; until the first message there is no chat, so this page stands in.
+ * A Space's home before its first message. After it, the Space is its orchestrator chat with the
+ * Threads panel beside it, so this page stands in only until then.
  */
 export function VznProjectWorkspace({
   environmentId,
@@ -56,12 +56,12 @@ export function VznProjectWorkspace({
 
   if (!project || coordinator) {
     return (
-      <VznPage title={project?.title ?? gt("Project")}>
+      <VznPage title={project?.title ?? gt("Space")}>
         <p className="text-muted-foreground text-sm">
           {project ? (
-            <T>Opening the project…</T>
+            <T>Opening the space…</T>
           ) : (
-            <T>This project is loading or no longer exists.</T>
+            <T>This space is loading or its folder no longer exists.</T>
           )}
         </p>
       </VznPage>
@@ -90,7 +90,7 @@ export function VznProjectWorkspace({
       actions={
         <Button size="sm" variant="outline" onClick={() => setSettingsOpen(true)}>
           <SettingsIcon />
-          <T>Project settings</T>
+          <T>Space settings</T>
         </Button>
       }
     >
@@ -99,7 +99,15 @@ export function VznProjectWorkspace({
           <span className="flex size-10 items-center justify-center rounded-xl bg-muted">
             <ProjectFavicon project={project} className="size-5" />
           </span>
-          <h2 className="font-semibold text-xl">{project.title}</h2>
+          <div className="grid">
+            <h2 className="font-semibold text-xl">{project.title}</h2>
+            <p className="text-muted-foreground text-sm">
+              <T>
+                A Space: ask once, and the orchestrator splits the work into threads. Threads stay
+                in this Space and never fill up your chats.
+              </T>
+            </p>
+          </div>
         </div>
         <div className="grid gap-2 rounded-2xl border bg-card p-3">
           <VoiceTextarea
@@ -120,8 +128,8 @@ export function VznProjectWorkspace({
             <span className="flex-1 text-muted-foreground text-xs">
               {lead ? (
                 <T>
-                  <Var>{lead.label}</Var> coordinates: it plans the work and opens a thread for each
-                  part.
+                  <Var>{lead.label}</Var> orchestrates: it plans the work and opens a thread for
+                  each part.
                 </T>
               ) : null}
             </span>
@@ -135,18 +143,6 @@ export function VznProjectWorkspace({
             </Button>
           </div>
         </div>
-      </section>
-      <section className="mx-auto grid w-full max-w-2xl gap-3">
-        <SectionTitle>
-          <T>Threads</T>
-        </SectionTitle>
-        <ProjectThreadList
-          environmentId={environmentId}
-          projectId={projectId}
-          onOpen={(thread) =>
-            openProjectChat(navigate, scopeThreadRef(thread.environmentId, thread.id))
-          }
-        />
       </section>
       {settingsOpen ? (
         <ProjectSettingsDialog
