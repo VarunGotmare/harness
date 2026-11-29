@@ -5,6 +5,7 @@ import { isLocalLoopbackHost, normalizeHostname } from "@t3tools/shared/hostClas
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -107,12 +108,29 @@ export class TailscaleCommandExitError extends Schema.TaggedError<TailscaleComma
     stdoutLength: Schema.optional(Schema.Number),
     stderrLength: Schema.Number,
     stderrDiagnostic: Schema.optional(TailscaleStderrDiagnostic),
+    /** `serve` only: the end of its stderr with auth keys and login links redacted, for logs. */
+    stderrExcerpt: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    return `tailscale ${this.subcommand} exited with code ${this.exitCode}.`;
+    const base = `tailscale ${this.subcommand} exited with code ${this.exitCode}.`;
+    return this.stderrExcerpt ? `${base} ${this.stderrExcerpt}` : base;
   }
 }
+
+const STDERR_EXCERPT_LENGTH = 500;
+
+// Status and debug output can carry auth keys, so only `serve` errors keep any stderr text.
+const stderrExcerptOf = (stderr: string): { readonly stderrExcerpt?: string } => {
+  const redacted = stderr
+    .replace(/tskey-[\w-]+/giu, "tskey-[redacted]")
+    .replace(
+      /https:\/\/login\.tailscale\.com\/a\/\S+/giu,
+      "https://login.tailscale.com/a/[redacted]",
+    )
+    .trim();
+  return redacted.length === 0 ? {} : { stderrExcerpt: redacted.slice(-STDERR_EXCERPT_LENGTH) };
+};
 
 export class TailscaleCommandTimeoutError extends Schema.TaggedError<TailscaleCommandTimeoutError>()(
   "TailscaleCommandTimeoutError",
@@ -433,6 +451,7 @@ const runTailscaleCommand = Effect.fn("tailscale.runTailscaleCommand")(function*
         ...commandContext,
         exitCode,
         stderrLength: stderr.length,
+        ...stderrExcerptOf(stderr),
         ...(stderrDiagnosticOf(stderr) !== undefined
           ? { stderrDiagnostic: stderrDiagnosticOf(stderr) }
           : {}),
@@ -463,6 +482,13 @@ export class TailscaleServeHttpsDisabledError extends Schema.TaggedError<Tailsca
   }
 }
 
+const TAILSCALE_SERVE_RETRIES = 5;
+const TAILSCALE_SERVE_RETRY_SPACING = "5 seconds";
+
+const isRetryableServeFailure = (error: TailscaleCommandError): boolean =>
+  error._tag === "TailscaleCommandExitError" &&
+  (error.stderrDiagnostic === undefined || error.stderrDiagnostic === "unknown");
+
 export const ensureTailscaleServe = Effect.fn("tailscale.ensureTailscaleServe")(function* (input: {
   readonly localPort: number;
   readonly servePort?: number;
@@ -481,7 +507,15 @@ export const ensureTailscaleServe = Effect.fn("tailscale.ensureTailscaleServe")(
   const servePort = input.servePort ?? DEFAULT_TAILSCALE_SERVE_PORT;
   const localHost = input.localHost ?? "127.0.0.1";
   const args = ["serve", "--bg", `--https=${servePort}`, `http://${localHost}:${input.localPort}`];
-  return yield* runTailscaleCommand(args, TAILSCALE_SERVE_TIMEOUT);
+  // Right after a tailnet turns HTTPS certificates on, `serve` can fail while the first
+  // certificate is issued (about 20 s on Windows); retry only failures that may be that.
+  return yield* runTailscaleCommand(args, TAILSCALE_SERVE_TIMEOUT).pipe(
+    Effect.retry({
+      times: TAILSCALE_SERVE_RETRIES,
+      schedule: Schedule.spaced(TAILSCALE_SERVE_RETRY_SPACING),
+      while: isRetryableServeFailure,
+    }),
+  );
 });
 
 /** A Serve route: a web handler at `mount` on `servePort`, or a TCP forward without one. */

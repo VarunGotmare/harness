@@ -495,4 +495,44 @@ describe("tailscale", () => {
       assert.deepEqual(killGraces, [500, 500, 500, 500]);
     });
   });
+  it.effect("retries serve while the tailnet's first HTTPS certificate is issued", () => {
+    let serveAttempts = 0;
+    const layer = layerMockSpawner((_command, args) => {
+      if (args[0] === "status") {
+        return { stdout: '{"BackendState":"Running","Self":{"CapMap":{"https":[]}}}' };
+      }
+      serveAttempts += 1;
+      return serveAttempts < 3
+        ? { code: 1, stderr: "certificate not ready tskey-auth-secret-token-value" }
+        : { stdout: "" };
+    });
+
+    return Effect.gen(function* () {
+      const fiber = yield* ensureTailscaleServe({ localPort: 3773 }).pipe(
+        Effect.provide(layer),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("10 seconds");
+      yield* Fiber.join(fiber);
+      assert.equal(serveAttempts, 3);
+    });
+  });
+
+  it.effect("keeps a redacted end of serve's stderr on its exit error", () => {
+    const layer = layerMockSpawner((_command, args) =>
+      args[0] === "status"
+        ? { stdout: '{"BackendState":"Running","Self":{"CapMap":{"https":[]}}}' }
+        : { code: 1, stderr: "permission denied for tskey-auth-secret-token-value\n" },
+    );
+
+    return Effect.gen(function* () {
+      const error = yield* ensureTailscaleServe({ localPort: 3773 }).pipe(
+        Effect.flip,
+        Effect.provide(layer),
+      );
+      assert.instanceOf(error, TailscaleCommandExitError);
+      assert.equal(error.stderrExcerpt, "permission denied for tskey-[redacted]");
+      assertCarriesNoSecret(error, "tskey-auth-secret-token-value");
+    });
+  });
 });
