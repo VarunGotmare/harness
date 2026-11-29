@@ -936,6 +936,7 @@ export function notificationChildThreadId(
     case "monitor":
     case "background_task":
     case "system":
+    case "space_threads":
       return undefined;
     default:
       source satisfies never;

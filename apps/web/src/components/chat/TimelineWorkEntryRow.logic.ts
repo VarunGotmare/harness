@@ -167,6 +167,8 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
         return "zap";
       case "system":
         return "t3-code";
+      case "space_threads":
+        return "bot";
       default:
         source satisfies never;
         return "zap";

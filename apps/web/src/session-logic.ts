@@ -608,7 +608,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
   const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input.visibleTurnItems);
   for (const row of input.visibleTurnItems) {
     const { item } = row;
-    if (item.type !== "user_message" && item.runId !== null && silentRunIds.has(item.runId)) {
+    if (
+      item.type !== "user_message" &&
+      item.type !== "notification" &&
+      item.runId !== null &&
+      silentRunIds.has(item.runId)
+    ) {
       continue;
     }
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;

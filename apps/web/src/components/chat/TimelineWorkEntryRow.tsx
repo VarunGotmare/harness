@@ -83,6 +83,7 @@ import {
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { actionCardFor } from "../vzn/actionCards";
+import { VznSpaceUpdateCard } from "../vzn/VznSpaceUpdateCard";
 import { VznActionCardRow } from "../vzn/VznActionCard";
 
 export function useThreadReadTarget(entry: TimelineWorkEntry, environmentId: EnvironmentId) {
@@ -245,6 +246,11 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   const projectedItem = props.workEntry.projectedItem;
   if (projectedItem && actionCardFor(item)) {
     return <VznActionCardRow id={props.workEntry.id} projectedItem={projectedItem} />;
+  }
+  if (item?.type === "notification" && item.source.kind === "space_threads") {
+    return (
+      <VznSpaceUpdateCard threads={item.source.threads} createdAt={props.workEntry.createdAt} />
+    );
   }
   if (item?.type !== "notification" || childThreadId === undefined) {
     return <WorkEntryLogRow {...props} />;

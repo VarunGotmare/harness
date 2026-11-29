@@ -1474,6 +1474,15 @@ const MonitorPullRequestStamp = Schema.Struct({
   section: Schema.optional(PullRequestWakeSection),
 });
 
+/** A Space thread that finished, failed or needs the user, or is still working, on an orchestrator's update. */
+export const SpaceThreadUpdate = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  state: Schema.Literals(["done", "needs_you", "failed", "working"]),
+  detail: Schema.optional(Schema.String),
+});
+export type SpaceThreadUpdate = typeof SpaceThreadUpdate.Type;
+
 /** Encode legacy background_command/background_task shapes first so older clients accept command/subagent sources. */
 export const OrchestrationV2NotificationSource = kindUnionWithFallback(
   [
@@ -1511,6 +1520,10 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
     Schema.Struct({ kind: Schema.Literal("system") }),
+    Schema.Struct({
+      kind: Schema.Literal("space_threads"),
+      threads: Schema.Array(SpaceThreadUpdate),
+    }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),

@@ -43,6 +43,20 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.4.8",
+    steps: [
+      {
+        id: "space-updates",
+        icon: LayersIcon,
+        title: msg("Spaces keep you posted"),
+        body: msg(
+          "When a thread in a Space finishes, fails or needs you, the Space's main chat gets an update. Threads that land close together share one update, grouped into Needs you, Failed, Done and Still working. Click a thread to open it beside the chat. Routine progress stays in the thread.",
+        ),
+        target: '[data-tour="spaces"]',
+      },
+    ],
+  },
+  {
     version: "0.4.5",
     steps: [
       {
