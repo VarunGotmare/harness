@@ -33,6 +33,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   listSpaceEntries,
   spaceFolderPath,
+  spaceProjectKeys,
   spaceThreadState,
   type Space,
   type SpaceThreadState,
@@ -136,6 +137,16 @@ export function useSpaceFamilies(spaces: ReadonlyArray<Space>) {
       for (const release of releases) release();
     };
   }, [keys]);
+}
+
+/** Keys of the projects made as Spaces; every thread in one belongs to its Space. */
+export function useSpaceProjectKeys() {
+  const projects = useProjects();
+  const configs = useServerConfigs();
+  return spaceProjectKeys(
+    projects,
+    (environmentId) => configs.get(environmentId as EnvironmentId)?.newProjectsRoot,
+  );
 }
 
 /** Every Space with its project, orchestrator and threads, most recently active first. */
