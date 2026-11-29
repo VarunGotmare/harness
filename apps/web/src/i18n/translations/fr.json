@@ -3280,7 +3280,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3292,7 +3295,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -14070,6 +14076,12 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "b8a5f9cf548a0f50": "Side panels made for your phone",
+  "0a7b99a1984cb337": "On your phone, swipe in from the left edge to open the sidebar, and swipe a side panel back toward its edge to close it. Rows are bigger to tap, and keyboard shortcut hints stay out of the way.",
+  "0e15a4122a7e1b56": "Pairing links point at your computer",
+  "28e2d6ccab35489a": "Pairing and share links now open straight on the computer that made them, so a new phone or laptop connects to your own VZN and nothing else.",
+  "67aca23f68c39d99": "Works with the Tailscale Mac app",
+  "6efcf1c092e9bb30": "VZN now finds Tailscale when it's installed from the Mac App Store, so Tailscale HTTPS and phone alerts can be turned on without installing anything else.",
   "5211e923e920fe05": "Spaces keep you posted",
   "f7ae4148ea326df3": "When a thread in a Space finishes, fails or needs you, the Space's main chat gets an update. Threads that land close together share one update, grouped into Needs you, Failed, Done and Still working. Click a thread to open it beside the chat. Routine progress stays in the thread.",
   "0d8bb5cc4f8006d6": "Smart project memory",
