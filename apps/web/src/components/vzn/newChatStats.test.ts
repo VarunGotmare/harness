@@ -14,6 +14,7 @@ import {
   MAX_BADGE_LEVEL,
   MAX_RANK,
   mergeXpDays,
+  xpFor,
   streakDays,
   topCounts,
 } from "./newChatStats";
@@ -132,17 +133,17 @@ describe("levelFor", () => {
       nextTitle: "Button Masher",
       tier: "bronze",
       progress: 0,
-      toNext: 1_000_000,
+      toNext: 47,
     });
   });
 
   it("changes title every 10 levels and tier every 100", () => {
     expect(levelFor(levelThreshold(11))).toMatchObject({ level: 11, title: "Button Masher" });
-    expect(levelFor(6_000_000_000)).toMatchObject({
-      level: 78,
-      title: "Merge Monkey",
-      nextTitle: "Semicolon Sniper",
-      tier: "bronze",
+    expect(levelFor(levelThreshold(11) - 1).level).toBe(10);
+    expect(levelFor(levelThreshold(150))).toMatchObject({
+      level: 150,
+      title: "Cache Raider",
+      tier: "silver",
     });
     expect(levelFor(levelThreshold(1000))).toMatchObject({ title: "Final Boss", tier: "cosmic" });
   });
@@ -154,6 +155,41 @@ describe("levelFor", () => {
       title: "Final Boss +3",
       nextTitle: "Final Boss +4",
     });
+  });
+});
+
+describe("xpFor", () => {
+  const at = (date: number, agent: string | null = null) => ({
+    createdAt: new Date(2026, 10, date, 12).toISOString(),
+    agent,
+  });
+
+  it("rewards days, chats, streaks and hand-offs more than raw tokens", () => {
+    const xp = xpFor({
+      tokensByDay: { "2026-11-27": 1_000_000, "2026-11-28": 0 },
+      chats: [at(27), at(28, "Forge"), at(28)],
+      badgeLevels: 2,
+    });
+    expect(xp).toEqual({
+      days: 200,
+      chats: 60,
+      crew: 30,
+      streaks: 10 + 20,
+      tokens: 50,
+      badges: 500,
+      total: 200 + 60 + 30 + 30 + 50 + 500,
+    });
+  });
+
+  it("gives a billion-token day about ten times a million-token day, not a thousand", () => {
+    const tokens = (count: number) =>
+      xpFor({ tokensByDay: { "2026-11-27": count }, chats: [], badgeLevels: 0 }).tokens;
+    expect(tokens(1_000_000_000)).toBe(498);
+  });
+
+  it("restarts the streak bonus after a missed day", () => {
+    const xp = xpFor({ tokensByDay: {}, chats: [at(1), at(2), at(4)], badgeLevels: 0 });
+    expect(xp.streaks).toBe(10 + 20 + 10);
   });
 });
 

@@ -270,13 +270,12 @@ const RANK_TITLES: ReadonlyArray<string> = [
 const LEVELS_PER_TITLE = 10;
 export const MAX_RANK = RANK_TITLES.length * LEVELS_PER_TITLE;
 
-/**
- * Lifetime tokens needed to reach `level`. Quadratic, so it slows down without stalling:
- * level 100 is about 10B tokens, level 1000 about 1T: years of billion-token days.
- */
+/** XP needed to reach `level`. Level 1000 takes about three years of busy days. */
 export function levelThreshold(level: number): number {
-  return 1_000_000 * (level - 1) ** 2;
+  return Math.round(XP_CURVE * Math.max(0, level - 1) ** 1.5);
 }
+
+const XP_CURVE = 47;
 
 /** The title for a level; after level 1000 it keeps counting as "Final Boss +n". */
 function rankTitle(level: number): string {
@@ -298,7 +297,9 @@ export interface Level {
 }
 
 export function levelFor(xp: number): Level {
-  const level = Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 1_000_000)) + 1);
+  let level = Math.max(1, Math.floor((Math.max(0, xp) / XP_CURVE) ** (2 / 3)) + 1);
+  while (level > 1 && xp < levelThreshold(level)) level -= 1;
+  while (xp >= levelThreshold(level + 1)) level += 1;
   const floor = levelThreshold(level);
   const ceiling = levelThreshold(level + 1);
   const nextTitleLevel =
@@ -317,8 +318,8 @@ export function levelFor(xp: number): Level {
 }
 
 /**
- * Lifetime XP: usage only covers the last 30 days, so each day's tokens are kept on the device
- * and merged with what usage reports now (the larger count wins for a day seen twice).
+ * Usage only covers the last 30 days, so each day's tokens are kept on the device and merged
+ * with what usage reports now (the larger count wins for a day seen twice).
  */
 export function mergeXpDays(
   stored: Readonly<Record<string, number>>,
@@ -329,6 +330,66 @@ export function mergeXpDays(
     if (day.tokens > (merged[day.day] ?? 0)) merged[day.day] = day.tokens;
   }
   return merged;
+}
+
+export interface XpInput {
+  /** Tokens per day key, all the days known. */
+  readonly tokensByDay: Readonly<Record<string, number>>;
+  readonly chats: ReadonlyArray<Pick<VznChat, "createdAt" | "agent">>;
+  /** Badge levels earned, summed across the shelf. */
+  readonly badgeLevels: number;
+}
+
+export interface Xp {
+  readonly total: number;
+  readonly days: number;
+  readonly chats: number;
+  readonly streaks: number;
+  readonly crew: number;
+  readonly tokens: number;
+  readonly badges: number;
+}
+
+/**
+ * XP rewards showing up and doing varied work, not raw volume. Per active day: 100 for showing
+ * up, 20 per chat (up to 30), 30 per chat handed to an agent (up to 20), 10 per day of the
+ * running streak (up to 30), and tokens on a log scale (1M is 50, 1B is about 500).
+ * Each badge level adds 250.
+ */
+export function xpFor(input: XpInput): Xp {
+  const chatsByDay = new Map<string, { chats: number; crew: number }>();
+  for (const chat of input.chats) {
+    const key = dayKey(new Date(chat.createdAt));
+    const entry = chatsByDay.get(key) ?? { chats: 0, crew: 0 };
+    entry.chats += 1;
+    if (chat.agent) entry.crew += 1;
+    chatsByDay.set(key, entry);
+  }
+  const active = new Set([
+    ...Object.keys(input.tokensByDay).filter((key) => (input.tokensByDay[key] ?? 0) > 0),
+    ...chatsByDay.keys(),
+  ]);
+  const xp = { days: 0, chats: 0, streaks: 0, crew: 0, tokens: 0 };
+  let streak = 0;
+  let previous: string | null = null;
+  for (const key of [...active].toSorted()) {
+    const [year, month, date] = key.split("-").map(Number);
+    const yesterday = new Date(year ?? 0, (month ?? 1) - 1, (date ?? 1) - 1);
+    streak = previous === dayKey(yesterday) ? streak + 1 : 1;
+    previous = key;
+    const day = chatsByDay.get(key) ?? { chats: 0, crew: 0 };
+    xp.days += 100;
+    xp.chats += 20 * Math.min(day.chats, 30);
+    xp.crew += 30 * Math.min(day.crew, 20);
+    xp.streaks += 10 * Math.min(streak, 30);
+    xp.tokens += Math.round(50 * Math.log2(1 + (input.tokensByDay[key] ?? 0) / 1_000_000));
+  }
+  const badges = 250 * input.badgeLevels;
+  return {
+    ...xp,
+    badges,
+    total: xp.days + xp.chats + xp.crew + xp.streaks + xp.tokens + badges,
+  };
 }
 
 export type BadgeId =
