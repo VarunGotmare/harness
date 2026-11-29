@@ -24,7 +24,8 @@ const LOG_LINES = 60;
 let hostPlatform: NodeJS.Platform = "darwin";
 const isWindowsHost = () => hostPlatform === "win32";
 
-const POSIX_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
+// pipefail, so a failed download is not hidden behind bash exiting 0 on empty input.
+const POSIX_INSTALL = "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash";
 const WINDOWS_INSTALL = "irm https://claude.ai/install.ps1 | iex";
 const WINGET_GIT = [
   "install",
