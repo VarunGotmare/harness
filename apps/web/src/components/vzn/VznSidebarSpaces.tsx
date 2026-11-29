@@ -41,7 +41,7 @@ export function VznSidebarSpaces() {
   useSpaceFamilies(spaces);
 
   return (
-    <SidebarGroup>
+    <SidebarGroup data-tour="spaces">
       <SidebarMenu>
         <SidebarMenuItem>
           <div className="flex h-6 items-center gap-1 pr-1 pl-2 text-muted-foreground text-xs">

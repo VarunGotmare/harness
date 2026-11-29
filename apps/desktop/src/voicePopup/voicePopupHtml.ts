@@ -70,7 +70,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;height:18px;pa
 #dot.busy{background:transparent;box-shadow:none;width:12px;height:12px;border:2px solid #3a3e4a;border-top-color:#a78bfa;animation:spin .8s linear infinite}
 #dot.done{background:#4ade80;box-shadow:0 0 10px #4ade80}
 #dot.error{background:#fbbf24;box-shadow:0 0 10px #fbbf24}
-#glow{width:190px;height:36px}
+#glow{width:190px;height:36px;margin:0 auto}
 #timer{font-size:13px;color:#7d8392;font-variant-numeric:tabular-nums;min-width:30px}
 @keyframes spin{to{transform:rotate(360deg)}}
 `;
@@ -81,7 +81,7 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let editing = false;
 let lastLevels = [];
-const COLS = 32, ROWS = 6;
+const COLS = 32, ROWS = 7, MID = 3;
 
 function hex(h){return [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))}
 function grad(cols,t){
@@ -98,12 +98,13 @@ function draw(levels){
   for(let i=0;i<COLS;i++){
     const t=i/(COLS-1);
     const v=levels.length?levels[Math.floor(t*(levels.length-1))]||0:0;
-    const lit=Math.max(1,Math.round(Math.min(1,v)*ROWS));
+    // Rows light outward from the middle row, so the glow is centred in the pill.
+    const reach=Math.round(Math.min(1,v)*MID);
     for(let r=0;r<ROWS;r++){
-      const y=c.height-(r+1)*rowH+(rowH-dot)/2,px=i*cell+(cell-dot)/2;
+      const y=r*rowH+(rowH-dot)/2,px=i*cell+(cell-dot)/2,d=Math.abs(r-MID);
       x.fillStyle=grad(cols,t);
-      if(r<lit&&lit>1){x.shadowColor=x.fillStyle;x.shadowBlur=10;x.globalAlpha=.95-(r/ROWS)*.5}
-      else{x.shadowBlur=0;x.globalAlpha=r===0?.22:.07}
+      if(reach>0&&d<=reach){x.shadowColor=x.fillStyle;x.shadowBlur=10;x.globalAlpha=.95-(d/MID)*.5}
+      else{x.shadowBlur=0;x.globalAlpha=d===0?.22:.07}
       x.fillRect(px,y,dot,dot);
     }
   }

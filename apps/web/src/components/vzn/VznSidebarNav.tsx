@@ -254,7 +254,7 @@ export function VznSidebarNav({
     show ? <div aria-hidden className="mx-2 h-0.5 rounded-full bg-primary" /> : null;
 
   return (
-    <div className="border-b py-1.5">
+    <div className="border-b py-1.5" data-tour="sidebar-sections">
       <SidebarGroup>
         <SidebarMenu onDrop={onDropHere} onDragEnd={endDrag}>
           {layout.sections.map((section) => {

@@ -118,6 +118,7 @@ export default defineConfig({
         "src/snapShot/GlobalShiftShortcutWorker.ts",
         "src/snapShot/RegionSnapShotWorker.ts",
         "src/snapShot/SnapShotAccessibilityWorker.ts",
+        "src/voicePopup/RightAltWorker.ts",
       ],
       clean: false,
       deps: {

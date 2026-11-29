@@ -341,6 +341,34 @@ export const EnvironmentVoiceVisualizerResult = Schema.Struct({
 });
 export type EnvironmentVoiceVisualizerResult = typeof EnvironmentVoiceVisualizerResult.Type;
 
+/** A spoken command from the voice popup, and every place and agent it could mean. */
+export const EnvironmentVoiceRouteRequest = Schema.Struct({
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)),
+  places: Schema.Array(
+    Schema.Struct({
+      id: Schema.String.check(Schema.isMaxLength(200)),
+      kind: Schema.Literals(["space", "project", "chat"]),
+      name: Schema.String.check(Schema.isMaxLength(200)),
+    }),
+  ).check(Schema.isMaxLength(400)),
+  agents: Schema.Array(
+    Schema.Struct({
+      name: Schema.String.check(Schema.isMaxLength(80)),
+      label: Schema.String.check(Schema.isMaxLength(80)),
+    }),
+  ).check(Schema.isMaxLength(50)),
+  /** A place the person already picked; only the message is worked out. */
+  fixedPlaceId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+});
+export type EnvironmentVoiceRouteRequest = typeof EnvironmentVoiceRouteRequest.Type;
+export const EnvironmentVoiceRouteResult = Schema.Struct({
+  placeId: Schema.NullOr(Schema.String),
+  agent: Schema.NullOr(Schema.String),
+  /** What to post there, as the person would type it themselves. */
+  message: Schema.String,
+});
+export type EnvironmentVoiceRouteResult = typeof EnvironmentVoiceRouteResult.Type;
+
 export const DEFAULT_SPEECH_POST_PROCESSING_PROMPT = `Clean this speech-to-text transcript. Fix punctuation, capitalization, and obvious spelling errors. Convert spoken numbers and punctuation where appropriate. Remove hesitation sounds and filler words, except when they contribute to the speaker's meaning. For example, keep words such as "like" when they serve a purpose in the sentence, and keep repetition used for emphasis.
 
 Resolve clear spoken corrections. "Make it 42, sorry, 24" becomes "Make it 24". Keep contrasts such as "42, not 24".

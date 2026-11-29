@@ -81,6 +81,29 @@ describe("resolveVoiceRoute", () => {
   });
 
   it("keeps the whole prompt if stripping would leave almost nothing", () => {
-    expect(route("open habit-tracker").prompt).toBe("open habit-tracker");
+    expect(route("in habit-tracker").prompt).toBe("in habit-tracker");
+  });
+
+  it("treats a bare name as part of the request, not the destination", () => {
+    const text = "Open my second brain and send a random link there";
+    const result = resolveVoiceRoute(text, {
+      ...catalog,
+      projects: [{ key: "p4", name: "second_brain" }],
+      spaces: [{ key: "s2", name: "second_brain" }],
+    });
+    expect(result.target).toEqual({ kind: "new-chat" });
+    expect(result.prompt).toBe(text);
+  });
+
+  it("keeps a destination named mid-sentence in the words when cutting it would break them", () => {
+    const result = route("summarize what changed in server and post it as a note");
+    expect(result.target).toMatchObject({ kind: "project", key: "p2" });
+    expect(result.prompt).toBe("summarize what changed in server and post it as a note");
+  });
+
+  it("routes by a leading label", () => {
+    const result = route("server: run the migrations");
+    expect(result.target).toMatchObject({ kind: "project", key: "p2" });
+    expect(result.prompt).toBe("Run the migrations");
   });
 });

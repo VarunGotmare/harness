@@ -330,6 +330,11 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     const runWithServices = Effect.runPromiseWith(yield* Effect.context<never>());
     voicePopup.install({
       preloadPath: environment.path.join(environment.dirname, "voice-popup-preload.cjs"),
+      rightAltWorkerPath: environment.path.join(
+        environment.dirname,
+        "voicePopup",
+        "RightAltWorker.cjs",
+      ),
       platform: environment.platform,
       ensureMain: () => runWithServices(desktopWindow.ensureMain),
     });

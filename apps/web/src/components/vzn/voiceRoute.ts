@@ -88,6 +88,10 @@ function findNamed(
         new RegExp(String.raw`\b${word}\s+(?:called |named )?$`, "i").test(before),
     );
     const preposition = new RegExp(String.raw`\b${PREPOSITION}\s+${ARTICLE}$`, "i").test(before);
+    // A bare name is often what the prompt is about ("open my second brain and…"), not where
+    // it should run, so it only routes after "in/to/on…", with its kind, or as a leading label.
+    const label = atSentenceStart(text.slice(0, match.index)) && /^\s*[,:]/.test(after);
+    if (!preposition && !kindNamed && !label) continue;
     // Longer names are less likely to be an accident; naming the kind settles a tie.
     const score = match[0].length + (kindNamed ? 100 : 0) + (preposition ? 10 : 0);
     hits.push({ kind, candidate, start: match.index, end: match.index + match[0].length, score });
@@ -140,12 +144,16 @@ function findAgent(text: string, agents: VoiceRouteCatalog["agents"]) {
   return best;
 }
 
+const atSentenceStart = (before: string) => /^\s*(?:(?:hey|ok|okay)\s+vzn[\s,]*)?$/i.test(before);
+
 /** Takes "in the X space" / "ask Scout to" out of the prompt, leaving what to do. */
 function stripRouting(
   text: string,
   spans: ReadonlyArray<{ start: number; end: number; kind: "agent" | VoiceTargetKind }>,
 ) {
   let out = text;
+  let stripped = false;
+  const agentEnds = spans.filter((span) => span.kind === "agent").map((span) => span.end);
   for (const span of spans.toSorted((a, b) => b.start - a.start)) {
     let start = span.start;
     let end = span.end;
@@ -157,6 +165,9 @@ function stripRouting(
         "i",
       ).exec(before);
       if (lead) start -= lead[0].length;
+      // A name in the middle of a sentence is part of what to do ("compare Scout's notes").
+      if (!lead && !atSentenceStart(out.slice(0, start)) && !out.slice(start).startsWith("@"))
+        continue;
       const tail = /^\s*(?:agent\b)?\s*(?:to|should|can you|could you|please|,|:)?\s*/i.exec(after);
       if (tail) end += tail[0].length;
     } else {
@@ -165,14 +176,28 @@ function stripRouting(
         String.raw`\b${PREPOSITION}\s+${ARTICLE}(?:(?:${kindWords})\s+(?:called\s+|named\s+)?)?$`,
         "i",
       ).exec(before);
+      // Only a whole "in the X space" clause (or a leading "X:" label) comes out, and only where
+      // removing it leaves a sentence: at the start or end, set off by a comma, or right after
+      // "ask Scout". "Open my second brain and…" keeps its words.
+      const label = atSentenceStart(before) && /^\s*[,:]/.test(after);
+      if (!lead && !label) continue;
       if (lead) start -= lead[0].length;
       const tail = new RegExp(String.raw`^\s*(?:(?:${kindWords})s?\b)?\s*(?:,|:)?`, "i").exec(
         after,
       );
       if (tail) end += tail[0].length;
+      const rest = out.slice(end);
+      const removable =
+        atSentenceStart(out.slice(0, start)) ||
+        /^\s*(?:[.!?]\s*)?$/.test(rest) ||
+        /[,:]\s*$/.test(out.slice(span.end, end)) ||
+        agentEnds.some((agentEnd) => agentEnd <= start && out.slice(agentEnd, start).trim() === "");
+      if (!removable) continue;
     }
     out = `${out.slice(0, start)} ${out.slice(end)}`;
+    stripped = true;
   }
+  if (!stripped) return text.trim();
   const cleaned = out
     .replace(/^\s*(?:hey|ok|okay)\s+vzn[\s,]*/i, "")
     .replace(/\s+([,.!?])/g, "$1")

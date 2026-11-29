@@ -3,6 +3,8 @@ import {
   type EnvironmentSpeechPostProcessingRequest,
   type EnvironmentVoiceVisualizerRequest,
   type EnvironmentVoiceVisualizerResult,
+  type EnvironmentVoiceRouteRequest,
+  type EnvironmentVoiceRouteResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,6 +19,7 @@ import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/Transc
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
 import { buildVoiceVisualizerPrompt, parseVoiceVisualizerReply } from "./visualizer.ts";
+import { buildVoiceRoutePrompt, parseVoiceRouteReply } from "./voiceRoute.ts";
 
 export class SpeechPostProcessing extends Context.Service<
   SpeechPostProcessing,
@@ -27,6 +30,9 @@ export class SpeechPostProcessing extends Context.Service<
     readonly generateVisualizer: (
       input: EnvironmentVoiceVisualizerRequest,
     ) => Effect.Effect<EnvironmentVoiceVisualizerResult, SpeechOperationError>;
+    readonly routeCommand: (
+      input: EnvironmentVoiceRouteRequest,
+    ) => Effect.Effect<EnvironmentVoiceRouteResult, SpeechOperationError>;
   }
 >()("t3/speech/postProcessing/SpeechPostProcessing") {}
 
@@ -80,6 +86,21 @@ const make = Effect.gen(function* () {
           modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
         });
         return parseVoiceVisualizerReply(generated.transcription);
+      },
+      Effect.scoped,
+      Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
+    ),
+    routeCommand: Effect.fn("SpeechPostProcessing.routeCommand")(
+      function* (input) {
+        const settings = yield* settingsService.getSettings;
+        const providers = yield* providerRegistry.getProviders;
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-voice-route-" });
+        const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+          cwd,
+          prompt: buildVoiceRoutePrompt(input),
+          modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
+        });
+        return parseVoiceRouteReply(generated.transcription, input);
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),

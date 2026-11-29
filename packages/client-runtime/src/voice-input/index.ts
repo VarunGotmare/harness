@@ -27,6 +27,7 @@ export {
   linkEnvironmentSpeechModels,
   postProcessEnvironmentTranscript,
   generateEnvironmentVoiceVisualizer,
+  routeEnvironmentVoiceCommand,
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   transcribeEnvironmentPcm,

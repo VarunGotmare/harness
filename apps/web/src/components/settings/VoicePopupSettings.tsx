@@ -31,6 +31,12 @@ export function VoicePopupSettings() {
   const current = useClientSettings().voicePopup;
   const [shortcut, setShortcut] = useState(current.shortcut);
   if (typeof window === "undefined" || !window.desktopBridge?.voicePopup) return null;
+  const triggerLabel =
+    current.shortcut === "RightAlt"
+      ? isMac
+        ? gt("Double-tap or hold Right Option")
+        : gt("Double-tap or hold Right Alt")
+      : shortcutLabel(current.shortcut);
   const save = (next: Partial<typeof current>) =>
     void updateClientSettings({ voicePopup: { ...current, ...next } });
 
@@ -40,7 +46,7 @@ export function VoicePopupSettings() {
         title={gt("Talk to VZN from any app")}
         description={gt(
           "{shortcut} opens a small popup at the bottom-right of your screen. Say or type a prompt. Name a project, chat, Space or agent and it goes there; otherwise it starts a new chat. Tab changes where it goes, Enter sends, Esc closes.",
-          { shortcut: shortcutLabel(current.shortcut) },
+          { shortcut: triggerLabel },
         )}
         control={
           <Switch
@@ -53,7 +59,7 @@ export function VoicePopupSettings() {
       <SettingsRow
         title={gt("Shortcut")}
         description={gt(
-          "Uses Electron's key names, like CommandOrControl+Shift+Space or Alt+Space. CommandOrControl is Cmd on Mac and Ctrl on Windows.",
+          "RightAlt means double-tap Right Alt (Right Option on Mac) to open and again to send, or hold it while you talk and let go to send. You can also use a key combination like CommandOrControl+Shift+Space.",
         )}
         control={
           <Input
