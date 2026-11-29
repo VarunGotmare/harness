@@ -96,3 +96,104 @@ export function listSpaces(threads: ReadonlyArray<EnvironmentThreadShell>) {
 }
 
 export type Space = ReturnType<typeof listSpaces>[number];
+
+const SPACES_DIR = "spaces";
+
+function separatorOf(root: string) {
+  return root.includes("\\") && !root.includes("/") ? "\\" : "/";
+}
+
+/** A Space gets a folder of its own under the server's projects folder, so it never asks for one. */
+export function spaceFolderPath(newProjectsRoot: string, name: string, taken: ReadonlySet<string>) {
+  const sep = separatorOf(newProjectsRoot);
+  const base =
+    name
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "space";
+  const root = newProjectsRoot.replace(/[\\/]+$/, "");
+  let slug = base;
+  for (let n = 2; taken.has(`${root}${sep}${SPACES_DIR}${sep}${slug}`); n += 1)
+    slug = `${base}-${n}`;
+  return `${root}${sep}${SPACES_DIR}${sep}${slug}`;
+}
+
+/** True when a project is a Space's own folder rather than a folder the user picked. */
+export function isSpaceFolder(workspaceRoot: string, newProjectsRoot: string | null | undefined) {
+  if (!newProjectsRoot) return false;
+  const norm = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+  return norm(workspaceRoot).startsWith(`${norm(newProjectsRoot)}/${SPACES_DIR}/`);
+}
+
+type SpaceProject = {
+  readonly environmentId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly workspaceRoot: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly pinnedAt?: string | null | undefined;
+  readonly archivedAt?: string | null | undefined;
+};
+
+/**
+ * Every Space, one per project: a project made as a Space, or an older folder project that has an
+ * orchestrator. A Space with no message yet has no orchestrator.
+ */
+export function listSpaceEntries<P extends SpaceProject>(
+  projects: ReadonlyArray<P>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  newProjectsRootOf: (environmentId: string) => string | null | undefined,
+) {
+  const spaces = listSpaces(threads);
+  return projects
+    .flatMap((project) => {
+      const space = spaces.find(
+        (candidate) =>
+          candidate.orchestrator.environmentId === project.environmentId &&
+          candidate.orchestrator.projectId === project.id,
+      );
+      const ownFolder = isSpaceFolder(
+        project.workspaceRoot,
+        newProjectsRootOf(project.environmentId),
+      );
+      // An older Space lives in a folder project of the user's; archiving that project is not
+      // archiving the Space, so only a Space's own project shows as archived.
+      if (!ownFolder && (!space || project.archivedAt != null)) return [];
+      const lastActivity =
+        space && space.lastActivity > project.updatedAt ? space.lastActivity : project.updatedAt;
+      return [
+        {
+          project,
+          orchestrator: space?.orchestrator ?? null,
+          threads: space?.threads ?? [],
+          lastActivity,
+          needsYou: space?.needsYou ?? 0,
+          working: space?.working ?? 0,
+          pinned: project.pinnedAt != null,
+          archived: project.archivedAt != null,
+          ownFolder,
+        },
+      ];
+    })
+    .toSorted((a, b) => b.lastActivity.localeCompare(a.lastActivity));
+}
+
+export type SpaceEntry<P extends SpaceProject = SpaceProject> = ReturnType<
+  typeof listSpaceEntries<P>
+>[number];
+
+export type SpaceSort = "activity" | "name" | "created";
+
+export function sortSpaceEntries<E extends { project: SpaceProject; lastActivity: string }>(
+  entries: ReadonlyArray<E>,
+  sort: SpaceSort,
+) {
+  if (sort === "name")
+    return entries.toSorted((a, b) => a.project.title.localeCompare(b.project.title));
+  if (sort === "created")
+    return entries.toSorted((a, b) => b.project.createdAt.localeCompare(a.project.createdAt));
+  return entries.toSorted((a, b) => b.lastActivity.localeCompare(a.lastActivity));
+}

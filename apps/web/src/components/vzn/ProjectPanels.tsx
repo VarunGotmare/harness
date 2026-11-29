@@ -314,7 +314,7 @@ export function ProjectContext({
         onClick={() => setSettingsOpen(true)}
       >
         <SettingsIcon />
-        <T>Project settings</T>
+        <T>Settings</T>
       </Button>
       {settingsOpen ? (
         <ProjectSettingsDialog

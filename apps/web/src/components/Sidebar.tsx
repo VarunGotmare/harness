@@ -261,7 +261,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { VznSidebarNav } from "./vzn/VznSidebarNav";
 import { VznSidebarSpaces } from "./vzn/VznSidebarSpaces";
-import { isSpaceThread, spaceOrchestratorKeys } from "./vzn/spaces";
+import { isSpaceFolder, isSpaceThread, spaceOrchestratorKeys } from "./vzn/spaces";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -835,7 +835,16 @@ function useSidebarLookups() {
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups();
+  // A Space's own folder project lives on the Spaces page, not among the chat folders.
+  const projectGroups = useSidebarProjectGroups().filter(
+    (group) =>
+      !group.memberProjects.every((member) =>
+        isSpaceFolder(
+          member.workspaceRoot,
+          serverConfigs.get(member.environmentId)?.newProjectsRoot,
+        ),
+      ),
+  );
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );

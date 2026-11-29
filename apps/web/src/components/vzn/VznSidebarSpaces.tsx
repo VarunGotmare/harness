@@ -1,11 +1,11 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { useVisibleThreadShells } from "../../state/entities";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   SidebarGroup,
@@ -17,7 +17,14 @@ import {
   SidebarMenuSubItem,
 } from "../ui/sidebar";
 import { taskTitle } from "./agents";
-import { SpaceStateDot, spaceOfThread, useRouteThread, useSpaceFamilies } from "./SpaceParts";
+import {
+  SpaceStateDot,
+  spaceOfThread,
+  useRouteThread,
+  useSpaceActions,
+  useSpaceEntries,
+  useSpaceFamilies,
+} from "./SpaceParts";
 import { listSpaces, SPACE_STATE_ORDER, spaceThreadState } from "./spaces";
 import { openProjectChat } from "./useAgentWorkspace";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
@@ -32,13 +39,25 @@ export function VznSidebarSpaces() {
   const gt = useGT();
   const navigate = useNavigate();
   const threads = useVisibleThreadShells();
-  const projects = useProjects();
+  const entries = useSpaceEntries();
+  const actions = useSpaceActions();
   const route = useRouteThread();
+  const routeProject = useParams({ strict: false }) as {
+    readonly projectEnvironmentId?: string;
+    readonly projectId?: string;
+  };
   const collapsed = useVznPrefs().spacesCollapsed;
   const [showAll, setShowAll] = useState(false);
   const spaces = listSpaces(threads);
-  const open = spaceOfThread(spaces, route);
   useSpaceFamilies(spaces);
+  const openOrchestrator = spaceOfThread(spaces, route)?.orchestrator;
+  const isOpenEntry = (entry: (typeof entries)[number]) =>
+    (openOrchestrator !== undefined && entry.orchestrator?.id === openOrchestrator.id) ||
+    (routeProject.projectId === entry.project.id &&
+      routeProject.projectEnvironmentId === entry.project.environmentId);
+  // Pinned Spaces stay listed; any other shows while it is open, like Claude's projects list.
+  const listed = entries.filter((entry) => !entry.archived && (entry.pinned || isOpenEntry(entry)));
+  const hidden = entries.filter((entry) => !entry.archived).length - listed.length;
 
   return (
     <SidebarGroup data-tour="spaces">
@@ -55,7 +74,13 @@ export function VznSidebarSpaces() {
                 className={cn("size-3 transition-transform", !collapsed && "rotate-90")}
               />
             </button>
-            <span className="flex-1 truncate">{gt("Spaces")}</span>
+            <button
+              type="button"
+              className="flex-1 truncate text-start hover:text-foreground"
+              onClick={() => void navigate({ to: "/agent-projects", search: {} })}
+            >
+              {gt("Spaces")}
+            </button>
             <button
               type="button"
               aria-label={gt("New space")}
@@ -68,15 +93,10 @@ export function VznSidebarSpaces() {
         </SidebarMenuItem>
         {collapsed
           ? null
-          : spaces.map((space) => {
-              const { orchestrator } = space;
-              const project = projects.find(
-                (candidate) =>
-                  candidate.environmentId === orchestrator.environmentId &&
-                  candidate.id === orchestrator.projectId,
-              );
-              const isOpen = open?.orchestrator.id === orchestrator.id;
-              const rows = space.threads.toSorted(
+          : listed.map((entry) => {
+              const { project, orchestrator } = entry;
+              const isOpen = isOpenEntry(entry);
+              const rows = entry.threads.toSorted(
                 (a, b) =>
                   SPACE_STATE_ORDER.indexOf(spaceThreadState(a)) -
                     SPACE_STATE_ORDER.indexOf(spaceThreadState(b)) ||
@@ -84,29 +104,25 @@ export function VznSidebarSpaces() {
               );
               const shown = showAll ? rows : rows.slice(0, SHOWN_THREADS);
               return (
-                <SidebarMenuItem key={`${orchestrator.environmentId}:${orchestrator.id}`}>
+                <SidebarMenuItem key={`${project.environmentId}:${project.id}`}>
                   <SidebarMenuButton
                     size="sm"
-                    isActive={isOpen && route?.threadId === orchestrator.id}
-                    onClick={() =>
-                      openProjectChat(
-                        navigate,
-                        scopeThreadRef(orchestrator.environmentId, orchestrator.id),
-                      )
+                    isActive={
+                      isOpen && (orchestrator === null || route?.threadId === orchestrator.id)
                     }
+                    onClick={() => actions.open(entry)}
                   >
-                    {project ? (
-                      <ProjectFavicon project={project} className="size-4" />
-                    ) : (
-                      <span className="size-4" />
-                    )}
-                    <span className="flex-1 truncate">{project?.title ?? orchestrator.title}</span>
-                    {space.needsYou > 0 ? (
+                    <ProjectFavicon project={project} className="size-4" />
+                    <span className="flex-1 truncate">{project.title}</span>
+                    {entry.needsYou > 0 ? (
                       <span className="rounded-full bg-warning/15 px-1.5 text-3xs text-warning tabular-nums">
-                        {space.needsYou}
+                        {entry.needsYou}
                       </span>
-                    ) : space.working > 0 ? (
-                      <SpaceStateDot state="working" />
+                    ) : entry.working > 0 ? (
+                      <span
+                        aria-label={gt("Working")}
+                        className="size-1.5 shrink-0 rounded-full bg-info"
+                      />
                     ) : null}
                   </SidebarMenuButton>
                   {isOpen && rows.length > 0 ? (
@@ -148,14 +164,25 @@ export function VznSidebarSpaces() {
                 </SidebarMenuItem>
               );
             })}
-        {!collapsed && spaces.length === 0 ? (
+        {!collapsed && (listed.length === 0 || hidden > 0) ? (
           <SidebarMenuItem>
             <SidebarMenuButton
               size="sm"
-              onClick={() => void navigate({ to: "/agent-projects", search: { new: true } })}
+              onClick={() =>
+                void navigate({
+                  to: "/agent-projects",
+                  search: entries.length === 0 ? { new: true } : {},
+                })
+              }
             >
-              <PlusIcon />
-              <span className="flex-1 truncate text-muted-foreground">{gt("Start a space")}</span>
+              {entries.length === 0 ? <PlusIcon /> : <LayoutGridIcon />}
+              <span className="flex-1 truncate text-muted-foreground">
+                {entries.length === 0
+                  ? gt("Start a space")
+                  : listed.length === 0
+                    ? gt("All spaces")
+                    : gt("{count} more spaces", { count: hidden })}
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         ) : null}

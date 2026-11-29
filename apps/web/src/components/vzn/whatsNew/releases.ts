@@ -39,6 +39,20 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.4.3",
+    steps: [
+      {
+        id: "spaces-home",
+        icon: LayersIcon,
+        title: msg("Spaces have a home of their own"),
+        body: msg(
+          "Spaces now open from their own page, with pinned spaces first. A new space needs only a name and an icon; add folders and repos later from its Context tab. Each space opens with its chat on the left and its threads and context on the right. Pin, archive or delete a space from its menu.",
+        ),
+        target: '[data-tour="spaces"]',
+      },
+    ],
+  },
+  {
     version: "0.4.2",
     steps: [
       {

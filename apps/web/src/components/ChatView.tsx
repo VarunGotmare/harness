@@ -1,4 +1,5 @@
 import { m } from "../i18n/messages";
+import { isCoordinatorThread } from "./vzn/agents";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -3606,7 +3607,12 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
+              activeThreadTitle={
+                // A Space's orchestrator chat is the Space itself, so it goes by the Space's name.
+                activeThreadShell && activeProject && isCoordinatorThread(activeThreadShell)
+                  ? activeProject.title
+                  : activeThread.title
+              }
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
               activeProject={activeProject ?? null}
               parentThreadLink={headerParentThreadLink}
