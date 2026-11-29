@@ -132,17 +132,17 @@ describe("levelFor", () => {
       nextTitle: "Button Masher",
       tier: "bronze",
       progress: 0,
-      toNext: 360_000,
+      toNext: 1_000_000,
     });
   });
 
   it("changes title every 10 levels and tier every 100", () => {
     expect(levelFor(levelThreshold(11))).toMatchObject({ level: 11, title: "Button Masher" });
     expect(levelFor(6_000_000_000)).toMatchObject({
-      level: 130,
-      title: "Loop Rider",
-      nextTitle: "Regex Ranger",
-      tier: "silver",
+      level: 78,
+      title: "Merge Monkey",
+      nextTitle: "Semicolon Sniper",
+      tier: "bronze",
     });
     expect(levelFor(levelThreshold(1000))).toMatchObject({ title: "Final Boss", tier: "cosmic" });
   });

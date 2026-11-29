@@ -272,10 +272,10 @@ export const MAX_RANK = RANK_TITLES.length * LEVELS_PER_TITLE;
 
 /**
  * Lifetime tokens needed to reach `level`. Quadratic, so it slows down without stalling:
- * level 100 is about 3.5B tokens, level 1000 about 360B, years of heavy daily use.
+ * level 100 is about 10B tokens, level 1000 about 1T: years of billion-token days.
  */
 export function levelThreshold(level: number): number {
-  return 360_000 * (level - 1) ** 2;
+  return 1_000_000 * (level - 1) ** 2;
 }
 
 /** The title for a level; after level 1000 it keeps counting as "Final Boss +n". */
@@ -298,7 +298,7 @@ export interface Level {
 }
 
 export function levelFor(xp: number): Level {
-  const level = Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 360_000)) + 1);
+  const level = Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 1_000_000)) + 1);
   const floor = levelThreshold(level);
   const ceiling = levelThreshold(level + 1);
   const nextTitleLevel =
@@ -348,7 +348,7 @@ const BADGE_RANGES: Record<BadgeId, { first: number; last: number; linear?: bool
   // Consistency: days in a row.
   streak: { first: 3, last: 365 },
   // Volume: tokens in one day.
-  "big-day": { first: 500_000, last: 100_000_000 },
+  "big-day": { first: 5_000_000, last: 5_000_000_000 },
   // Burst: chats started in one day.
   combo: { first: 5, last: 200 },
   // Endurance: hours one chat stayed alive.
