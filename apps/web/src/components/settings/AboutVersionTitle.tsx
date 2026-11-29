@@ -5,6 +5,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { openWhatsNew } from "../vzn/whatsNew/whatsNewStore";
 
 export function AboutVersionTitle() {
   const gt = useGT();
@@ -48,6 +49,9 @@ export function AboutVersionTitle() {
           }
         />
       </code>
+      <InlineButton tone="muted" onClick={openWhatsNew}>
+        <T>What's new</T>
+      </InlineButton>
     </span>
   );
 }
