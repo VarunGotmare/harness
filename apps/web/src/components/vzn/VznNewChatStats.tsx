@@ -13,6 +13,7 @@ import {
   type LevelTier,
   mergeXpDays,
   type RankTier,
+  xpFor,
   LEVELS_PER_TIER,
   MAX_BADGE_LEVEL,
   badges,
@@ -752,7 +753,9 @@ function readXpDays(): Record<string, number> {
   }
 }
 
-function useLifetimeXp(days: ReadonlyArray<{ day: string; tokens: number }>): number {
+function useTokenDays(
+  days: ReadonlyArray<{ day: string; tokens: number }>,
+): Record<string, number> {
   const merged = mergeXpDays(readXpDays(), days);
   const mergedKey = JSON.stringify(merged);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps each day's tokens in localStorage so XP outlives the 30-day usage window
@@ -760,10 +763,10 @@ function useLifetimeXp(days: ReadonlyArray<{ day: string; tokens: number }>): nu
     try {
       localStorage.setItem(XP_KEY, mergedKey);
     } catch {
-      // Without storage, XP covers the last 30 days only.
+      // Without storage, XP only sees the last 30 days of tokens.
     }
   }, [mergedKey]);
-  return Object.values(merged).reduce((sum, tokens) => sum + tokens, 0);
+  return merged;
 }
 
 /** The user's own numbers under the composer of a new chat, as a small game HUD. */
@@ -794,7 +797,7 @@ export function VznNewChatStats() {
   const limit = session ?? weekly;
   const limitLeft = limit ? Math.round(100 - limit.usedPercent) : null;
   const totals = data.usage?.totals;
-  const xp = useLifetimeXp(data.usage?.days ?? []);
+  const tokensByDay = useTokenDays(data.usage?.days ?? []);
   const shelf = badges({
     chats: data.threads,
     bestStreak: Math.max(streak, bestStreak(active)),
@@ -803,6 +806,11 @@ export function VznNewChatStats() {
       totals && totals.tokens > 0 ? (totals.cacheReadTokens / totals.tokens) * 100 : 0,
   });
   const fresh = useFreshBadges(shelf);
+  const xp = xpFor({
+    tokensByDay,
+    chats: data.threads,
+    badgeLevels: shelf.reduce((sum, badge) => sum + badge.level, 0),
+  }).total;
   if (!prefs.newChatStats) return null;
 
   const lead = leadAgent(data.agentList);
@@ -911,6 +919,9 @@ export function VznNewChatStats() {
     gt("Tip: Spaces keep an orchestrator and its threads out of your chat list."),
     gt("Tip: hand a task to an agent from the Agents page, then watch it on the Board."),
     gt("Tip: hover a badge to see what its next level needs."),
+    gt(
+      "Tip: XP comes from showing up, chats, streaks, crew hand-offs and badges. Tokens count a little.",
+    ),
   ];
   const mixed = stats.flatMap((stat, index) => {
     const tip = tips[index];
