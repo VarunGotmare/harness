@@ -4,6 +4,7 @@ import { use, useEffect, useState, type ReactNode } from "react";
 
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
@@ -16,6 +17,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ToastVisual, type ToastVisualKind } from "../ui/toastVisual";
 import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
+import { VznMemorySuggestionCard } from "./ProjectMemory";
 
 function sceneFor(card: ActionCard): ToastVisualKind {
   if (card.status === "running") return "working";
@@ -30,6 +32,8 @@ function sceneFor(card: ActionCard): ToastVisualKind {
       return card.status === "failed" ? "failed" : "database";
     case "tests":
       return card.status === "failed" ? "failed" : "tests";
+    case "memory":
+      return "memory";
   }
 }
 
@@ -108,13 +112,15 @@ function Mono({ children }: { readonly children: ReactNode }) {
   return <span className="truncate font-mono text-muted-foreground text-xs">{children}</span>;
 }
 
+type OutcomeCard = Exclude<ActionCard, { kind: "memory" }>;
+
 function VznActionCard({
   id,
   card,
   finishedAtMs = null,
 }: {
   readonly id: string;
-  readonly card: ActionCard;
+  readonly card: OutcomeCard;
   /** Set once the full output is in, so a toast carries it. */
   readonly finishedAtMs?: number | null;
 }) {
@@ -322,5 +328,15 @@ export function VznActionCardRow({
     settled && !detail.isPending && completedAt !== null
       ? DateTime.toEpochMillis(completedAt)
       : null;
+  if (card?.kind === "memory") {
+    return (
+      <VznMemorySuggestionCard
+        id={`${projectedItem.sourceThreadId}:${projectedItem.sourceItemId}`}
+        threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, projectedItem.sourceThreadId)}
+        line={card.line}
+        reason={card.reason}
+      />
+    );
+  }
   return card ? <VznActionCard id={id} card={card} finishedAtMs={finishedAtMs} /> : null;
 }

@@ -192,6 +192,13 @@ const handlers = {
         return yield* service.noReply(scope, input);
       }),
   ),
+  // The suggestion lives in the tool call itself: the chat draws it as a card the user saves.
+  memory_suggest: McpToolAccess.reads(() =>
+    Effect.succeed({
+      shown: true,
+      note: "The user sees a Save card for it. Do not write it to the memory file yourself.",
+    }),
+  ),
   t3_thread_send: McpToolAccess.afterForwarding(
     McpToolAccess.writesThreads(
       (input) => [input.threadId],

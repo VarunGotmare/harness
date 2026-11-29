@@ -1,4 +1,5 @@
 import {
+  appendMemoryLine,
   ClaudeAgentsError,
   ClaudeProjectPreferences,
   type ClaudeAgentDefinition,
@@ -8,6 +9,7 @@ import {
   type ClaudeAgentsListResult,
   type ClaudeAgentsRemoveInput,
   type ClaudeAgentsSaveInput,
+  type ClaudeProjectMemoryUpdateInput,
   type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
 import * as NodeOS from "node:os";
@@ -396,11 +398,35 @@ export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")
   return { instructions, memory, ...preferences };
 });
 
+/** Appends a line to memory.md or replaces it whole; an append that is already there is skipped. */
+export const updateProjectMemory = Effect.fn("ClaudeAgentFiles.updateProjectMemory")(function* (
+  input: ClaudeProjectMemoryUpdateInput,
+) {
+  if (!PROJECT_ID.test(input.projectId)) return yield* fail("Unknown project.");
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* projectNotesDirectory(input.projectId);
+  const file = path.join(directory, "memory.md");
+  const edit = input.edit;
+  yield* Effect.gen(function* () {
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    if (edit.kind === "replace") {
+      yield* fileSystem.writeFileString(file, edit.memory);
+      return;
+    }
+    const current = (yield* readOptional(fileSystem, file)) ?? "";
+    const next = appendMemoryLine(current, edit.line);
+    if (next !== current) yield* fileSystem.writeFileString(file, next);
+  }).pipe(Effect.mapError(() => fail("The project memory could not be saved.")));
+  return yield* readProjectNotes(input.projectId);
+});
+
 function projectNotesInstructions(notes: {
   readonly instructions: string;
   readonly memory: string;
   readonly goal: string;
   readonly autoMemory: boolean;
+  readonly confirmMemory: boolean;
   readonly threadModel: string;
   readonly memoryPath: string;
 }): string {
@@ -412,9 +438,11 @@ function projectNotesInstructions(notes: {
     [
       `Project memory lives in ${notes.memoryPath}. It holds lasting facts about this project from earlier threads.`,
       notes.memory.trim() === "" ? "It is empty so far." : `It says:\n${notes.memory.trim()}`,
-      notes.autoMemory
-        ? "When you learn something a later thread would otherwise have to ask the user again, such as a decision, a preference or where something lives, append it to that file as one short line. Keep it under 4 KB, and do not save secrets."
-        : "The user turned off auto memory for this project: read it, but do not change that file unless they ask.",
+      !notes.autoMemory
+        ? "The user turned off auto memory for this project: read it, but do not change that file unless they ask."
+        : notes.confirmMemory
+          ? "When a decision, preference or lasting fact comes up that a later thread would otherwise have to ask the user again, call memory_suggest with it as one short line. The user saves it with one click, so do not write that file yourself unless they ask. Suggest only real decisions, at most a few per turn, nothing already in memory, and never secrets."
+          : "When you learn something a later thread would otherwise have to ask the user again, such as a decision, a preference or where something lives, append it to that file as one short line. Keep it under 4 KB, and do not save secrets.",
     ].join("\n"),
     notes.threadModel.trim() === ""
       ? null

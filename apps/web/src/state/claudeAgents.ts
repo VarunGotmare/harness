@@ -37,6 +37,12 @@ export const claudeProjectNotesSave = createEnvironmentRpcCommand(connectionAtom
   tag: WS_METHODS.claudeAgentsProjectNotesSet,
 });
 
+/** Appends one line to a project's memory.md, or replaces it, leaving instructions alone. */
+export const claudeProjectMemoryUpdate = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:claude-agents:project-memory-update",
+  tag: WS_METHODS.claudeAgentsProjectMemoryUpdate,
+});
+
 /** Mods (user-built panels, themes, visualizers) in the host's `~/.vzn/mods`. */
 export const vznModsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:vzn-mods:list",

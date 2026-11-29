@@ -1,5 +1,6 @@
 import {
   BlocksIcon,
+  BrainIcon,
   LayersIcon,
   LayoutDashboardIcon,
   MonitorIcon,
@@ -42,6 +43,19 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.9",
+    steps: [
+      {
+        id: "smart-memory",
+        icon: BrainIcon,
+        title: msg("Smart project memory"),
+        body: msg(
+          "When a decision comes up in chat, the agent suggests saving it as a card: Save, Edit or Dismiss. Every later thread in the Space or project reads what you saved. See and edit it all under Context > Memory, or in project settings.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.4.5",
     steps: [

@@ -79,4 +79,22 @@ describe("actionCardFor", () => {
       applied: true,
     });
   });
+
+  it("shows a memory suggestion from the VZN tool, whatever server prefix it has", () => {
+    expect(
+      actionCardFor(
+        tool("mcp__vzn__memory_suggest", { line: " Use Stripe Checkout ", reason: "decided" }, {}),
+      ),
+    ).toEqual({
+      kind: "memory",
+      status: "done",
+      line: "Use Stripe Checkout",
+      reason: "decided",
+    });
+    expect(actionCardFor(tool("vzn.memory_suggest", { line: "Ship Fridays" }, {}))).toMatchObject({
+      kind: "memory",
+    });
+    expect(actionCardFor(tool("memory_suggest", { line: "" }, {}))).toBeNull();
+    expect(actionCardFor(tool("mcp__x__memory_suggestions", { line: "a" }, {}))).toBeNull();
+  });
 });

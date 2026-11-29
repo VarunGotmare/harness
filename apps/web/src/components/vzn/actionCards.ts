@@ -36,6 +36,12 @@ export type ActionCard =
       readonly passed: number | null;
       readonly failed: number | null;
       readonly command: string;
+    }
+  | {
+      readonly kind: "memory";
+      readonly status: ActionStatus;
+      readonly line: string;
+      readonly reason: string | null;
     };
 
 const stringify = (value: unknown): string => {
@@ -160,6 +166,12 @@ function fromTool(
   const output = stringify(item.output);
   const status = toolStatus(item);
 
+  if (/(?:^|[./]|__)memory_suggest$/.test(name)) {
+    const line = text(field(item.input, "line"));
+    return line === null
+      ? null
+      : { kind: "memory", status, line: line.trim(), reason: text(field(item.input, "reason")) };
+  }
   if (name.includes("create_pull_request") || name.includes("pull_request_create")) {
     const url = firstMatch(/(https:\/\/[^"\s]+\/pull\/\d+)/, output);
     return {

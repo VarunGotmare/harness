@@ -499,6 +499,7 @@ import {
   ClaudeProjectNotes,
   ClaudeProjectNotesGetInput,
   ClaudeProjectNotesSetInput,
+  ClaudeProjectMemoryUpdateInput,
   ClaudeAgentsSaveInput,
   ClaudeAgentsSaveResult,
 } from "./claudeAgents.ts";
@@ -562,6 +563,7 @@ export const WS_METHODS = {
   claudeAgentsRemove: "claudeAgents.remove",
   claudeAgentsProjectNotesGet: "claudeAgents.projectNotesGet",
   claudeAgentsProjectNotesSet: "claudeAgents.projectNotesSet",
+  claudeAgentsProjectMemoryUpdate: "claudeAgents.projectMemoryUpdate",
   vznModsList: "vznMods.list",
   vznModsRead: "vznMods.read",
   vznModsUpdate: "vznMods.update",
@@ -1872,6 +1874,12 @@ const WsClaudeAgentsProjectNotesSetRpc = Rpc.make(WS_METHODS.claudeAgentsProject
   error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
 });
 
+const WsClaudeAgentsProjectMemoryUpdateRpc = Rpc.make(WS_METHODS.claudeAgentsProjectMemoryUpdate, {
+  payload: ClaudeProjectMemoryUpdateInput,
+  success: ClaudeProjectNotes,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
 const WsVznModsListRpc = Rpc.make(WS_METHODS.vznModsList, {
   payload: VznModsListInput,
   success: VznModsListResult,
@@ -2833,6 +2841,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsClaudeAgentsRemoveRpc,
   WsClaudeAgentsProjectNotesGetRpc,
   WsClaudeAgentsProjectNotesSetRpc,
+  WsClaudeAgentsProjectMemoryUpdateRpc,
   WsVznModsListRpc,
   WsVznModsReadRpc,
   WsVznModsUpdateRpc,
