@@ -70,6 +70,8 @@ import {
   EnvironmentSpeechPostProcessingResult,
   EnvironmentVoiceVisualizerRequest,
   EnvironmentVoiceVisualizerResult,
+  EnvironmentVoiceRouteRequest,
+  EnvironmentVoiceRouteResult,
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
@@ -999,6 +1001,14 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
       headers: OptionalBearerHeaders,
       payload: EnvironmentVoiceVisualizerRequest,
       success: EnvironmentVoiceVisualizerResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("routeCommand", "/api/voice/route", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentVoiceRouteRequest,
+      success: EnvironmentVoiceRouteResult,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

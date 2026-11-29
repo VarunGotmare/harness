@@ -273,6 +273,23 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
               ),
             );
         }),
+      )
+      .handle(
+        "routeCommand",
+        Effect.fn("environment.voice.routeCommand")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* postProcessing
+            .routeCommand(args.payload)
+            .pipe(
+              Effect.catch((error) =>
+                failEnvironmentInternal(
+                  "internal_error",
+                  error,
+                  isTextGenerationError(error.cause) ? error.cause.detail : undefined,
+                ),
+              ),
+            );
+        }),
       );
   }),
 ).pipe(Layer.provide(bodyLimit), Layer.provide(SpeechPostProcessing.layer));

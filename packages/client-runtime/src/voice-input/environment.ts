@@ -7,6 +7,7 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   EnvironmentSpeechModelDownload,
+  EnvironmentVoiceRouteRequest,
   SettingsSecretValue,
   SpeechAcceleration,
   SpeechModelUnloadTimeout,
@@ -304,6 +305,20 @@ export const generateEnvironmentVoiceVisualizer = (
         headers,
         payload: { description, ...(previous ? { previous } : {}) },
       }),
+  });
+
+/** Asks a provider on `prepared` where a spoken popup command goes and what to post there. */
+export const routeEnvironmentVoiceCommand = (
+  prepared: PreparedConnection,
+  payload: EnvironmentVoiceRouteRequest,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.routeCommand(),
+    timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
+    run: ({ client, headers }) => client.routeCommand({ headers, payload }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (

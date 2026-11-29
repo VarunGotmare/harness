@@ -1,5 +1,6 @@
 // oxlint-disable t3code/no-untranslated-copy -- the popup window draws outside the app's i18n runtime; copy is short status text
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { routeEnvironmentVoiceCommand } from "@t3tools/client-runtime/voice-input";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -10,6 +11,7 @@ import {
   type DesktopVoicePopupState,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import * as Option from "effect/Option";
 import { useEffect, useRef, useState } from "react";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -18,8 +20,10 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { newMessageId, newThreadId } from "../../lib/utils";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { resolveVoiceGlowStyle } from "../../speech/voiceGlowStyles";
+import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import { readVoiceSpectrum, voiceSpectrumBinCount } from "../../speech/voiceSpectrum";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { usePreparedConnection } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -39,6 +43,9 @@ const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
 const AURORA = ["#22d3ee", "#a78bfa", "#fb923c", "#f472b6"];
 const COLUMNS = 32;
 const MENU_PER_KIND = 3;
+/** Past this, send with the words-only route rather than keep the popup waiting. */
+const AI_ROUTE_TIMEOUT_MS = 20_000;
+const AI_ROUTE_MAX_CHATS = 150;
 
 type Phase = DesktopVoicePopupState["phase"];
 type MenuItem =
@@ -80,6 +87,7 @@ function VoicePopupController({
   const defaultRuntimeMode = useEnvironmentSettings(environmentId, (s) => s.defaultRuntimeMode);
   const createThread = useOrchestrationCommand(threadEnvironment.create);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
+  const prepared = Option.getOrNull(usePreparedConnection(environmentId));
 
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("preparing");
@@ -372,20 +380,78 @@ function VoicePopupController({
     };
   };
 
+  /**
+   * Asks the cleanup model where the command goes and what to post: it drops the routing words
+   * and turns "send a link there" into the link itself. Null when it can't answer in time.
+   */
+  const routeWithAi = async (text: string): Promise<VoiceRoute | null> => {
+    if (!prepared) return null;
+    const places = [
+      ...catalog.spaces.map((place) => ({
+        id: place.key,
+        kind: "space" as const,
+        name: place.name,
+      })),
+      ...catalog.projects.map((place) => ({
+        id: place.key,
+        kind: "project" as const,
+        name: place.name,
+      })),
+      ...catalog.chats
+        .slice(0, AI_ROUTE_MAX_CHATS)
+        .map((place) => ({ id: place.key, kind: "chat" as const, name: place.name })),
+    ].slice(0, 400);
+    const fixedPlaceId = targetOverride
+      ? targetOverride.kind === "new-chat"
+        ? "new-chat"
+        : targetOverride.key
+      : undefined;
+    let timer = 0;
+    const timeout = new Promise<null>((resolve) => {
+      timer = window.setTimeout(() => resolve(null), AI_ROUTE_TIMEOUT_MS);
+    });
+    const answer = await Promise.race([
+      runEnvironmentSpeech(
+        routeEnvironmentVoiceCommand(prepared, {
+          text: text.slice(0, 4_000),
+          places,
+          agents: catalog.agents.slice(0, 50),
+          ...(fixedPlaceId ? { fixedPlaceId } : {}),
+        }),
+      ).catch(() => null),
+      timeout,
+    ]);
+    window.clearTimeout(timer);
+    if (!answer) return null;
+    const find = (
+      kind: "space" | "project" | "chat",
+      list: ReadonlyArray<{ key: string; name: string }>,
+    ) => {
+      const hit = list.find((place) => place.key === answer.placeId);
+      return hit ? ({ kind, ...hit } as const) : null;
+    };
+    const target: VoiceTarget = targetOverride ??
+      find("space", catalog.spaces) ??
+      find("project", catalog.projects) ??
+      find("chat", catalog.chats) ?? { kind: "new-chat" };
+    const agent = agentOverride ?? catalog.agents.find((a) => a.name === answer.agent) ?? null;
+    return { target, agent, prompt: answer.message.trim() || text };
+  };
+
   const submit = useStableCallback(async () => {
     if (phase === "sending" || phase === "sent") return;
     if (recording || speechBusy) await speech.stop();
     // The final transcript lands in the draft when recording stops.
     const text = (typed ?? draft.current).trim();
     if (!text) return;
+    setMenu({ open: false, index: 0 });
+    setPhase("sending");
     const detectedNow = resolveVoiceRoute(text, catalog);
-    const next: VoiceRoute = {
+    const next: VoiceRoute = (await routeWithAi(text)) ?? {
       target: targetOverride ?? detectedNow.target,
       agent: agentOverride ?? detectedNow.agent,
       prompt: targetOverride || agentOverride ? text : detectedNow.prompt,
     };
-    setMenu({ open: false, index: 0 });
-    setPhase("sending");
     const sent = await dispatch(next).catch(() => null);
     if (!sent) {
       setPhase("error");
