@@ -15,7 +15,7 @@ import { useContext } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { claudeAgentsList, claudeAgentsRemove, claudeAgentsSave } from "../../state/claudeAgents";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useWorkEnvironmentId } from "../../state/workEnvironment";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -42,7 +42,7 @@ const listAtom = (environmentId: EnvironmentId | null) =>
 
 /** The Claude Code agents on the primary environment's host. */
 export function useVznAgents() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useWorkEnvironmentId();
   const registry = useContext(RegistryContext);
   const atom = listAtom(environmentId);
   const result = useAtomValue(atom);

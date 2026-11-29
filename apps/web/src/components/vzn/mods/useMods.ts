@@ -4,7 +4,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext, useEffect } from "react";
 
 import { vznModsList, vznModsRemove, vznModsUpdate } from "../../../state/claudeAgents";
-import { usePrimaryEnvironmentId } from "../../../state/environments";
+import { useWorkEnvironmentId } from "../../../state/workEnvironment";
 import { useAtomCommand } from "../../../state/use-atom-command";
 
 const noMods = Atom.make(AsyncResult.initial(true));
@@ -15,7 +15,7 @@ export type ModSwitches = { enabled?: boolean; pinned?: boolean; order?: number 
 
 /** The mods on the primary environment's host, and the switches the user changes from VZN. */
 export function useMods() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useWorkEnvironmentId();
   const registry = useContext(RegistryContext);
   const atom = listAtom(environmentId);
   const result = useAtomValue(atom);

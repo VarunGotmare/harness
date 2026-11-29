@@ -1381,6 +1381,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("machine glyph sidebar mac mini studio laptop desktop server cloud vm")],
   },
   {
+    id: "remote-mode",
+    title: msg("Remote mode"),
+    to: "/settings/connections",
+    searchTerms: [
+      msg("sync other computer mac windows laptop same chats host remote control tailscale"),
+    ],
+  },
+  {
     id: "local-environment",
     title: msg("Local environment"),
     to: "/settings/connections",

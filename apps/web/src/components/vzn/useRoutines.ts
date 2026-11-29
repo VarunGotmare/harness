@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useGT, useMessages } from "gt-react";
 
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useWorkEnvironmentId } from "../../state/workEnvironment";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -15,7 +15,7 @@ import { toastManager } from "../ui/toast";
 /** The primary environment's scheduled tasks, which VZN shows as routines, and what can be done to one. */
 export function useRoutines() {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = useWorkEnvironmentId();
   const query = useEnvironmentQuery(
     environmentId === null
       ? null

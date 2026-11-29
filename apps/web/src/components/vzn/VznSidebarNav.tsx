@@ -43,6 +43,7 @@ import {
   type SidebarLayout,
   type SidebarSection,
 } from "./sidebarLayout";
+import { RemoteModePill } from "./RemoteModePill";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
 
@@ -255,6 +256,7 @@ export function VznSidebarNav({
 
   return (
     <div className="border-b py-1.5" data-tour="sidebar-sections">
+      <RemoteModePill />
       <SidebarGroup>
         <SidebarMenu onDrop={onDropHere} onDragEnd={endDrag}>
           {layout.sections.map((section) => {
