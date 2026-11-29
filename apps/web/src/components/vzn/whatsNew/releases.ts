@@ -2,6 +2,7 @@ import {
   BlocksIcon,
   BrainIcon,
   HistoryIcon,
+  LinkIcon,
   LayersIcon,
   LayoutDashboardIcon,
   MicIcon,
@@ -12,6 +13,7 @@ import {
   RocketIcon,
   SmartphoneIcon,
   SmileIcon,
+  WifiIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -47,6 +49,37 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.9",
+    steps: [
+      {
+        id: "phone-panels",
+        icon: SmartphoneIcon,
+        title: msg("Side panels made for your phone"),
+        body: msg(
+          "On your phone, swipe in from the left edge to open the sidebar, and swipe a side panel back toward its edge to close it. Rows are bigger to tap, and keyboard shortcut hints stay out of the way.",
+        ),
+      },
+      {
+        id: "pairing-links-on-host",
+        icon: LinkIcon,
+        title: msg("Pairing links point at your computer"),
+        body: msg(
+          "Pairing and share links now open straight on the computer that made them, so a new phone or laptop connects to your own VZN and nothing else.",
+        ),
+        target: "#phone-notifications",
+        settingsPage: "/settings/general",
+      },
+      {
+        id: "tailscale-mac-app",
+        icon: WifiIcon,
+        title: msg("Works with the Tailscale Mac app"),
+        body: msg(
+          "VZN now finds Tailscale when it's installed from the Mac App Store, so Tailscale HTTPS and phone alerts can be turned on without installing anything else.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.4.8",
     steps: [

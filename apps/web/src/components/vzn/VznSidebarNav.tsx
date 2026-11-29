@@ -113,7 +113,9 @@ export function VznSidebarNav({
     active: false,
     onClick: (event) => onNewChat(event),
     badge: newChatShortcutLabel ? (
-      <span className="text-muted-foreground text-xs">{newChatShortcutLabel}</span>
+      <span className="text-muted-foreground text-xs" data-shortcut-hint>
+        {newChatShortcutLabel}
+      </span>
     ) : null,
   });
   for (const page of PAGES) {
