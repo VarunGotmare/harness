@@ -227,12 +227,11 @@ async function check(cli: ClaudeCli) {
     shell,
     timeoutMs: 20_000,
   });
-  state.installed = version.code === 0;
-  state.version = state.installed ? version.stdout.trim().split(/\s+/)[0] : undefined;
-  state.needsGit = !(await hasGitForWindows(resolved.env));
-  state.signedIn = false;
-  state.email = undefined;
-  if (state.installed) {
+  const installed = version.code === 0;
+  const needsGit = !(await hasGitForWindows(resolved.env));
+  let signedIn = false;
+  let email: string | undefined;
+  if (installed) {
     const status = await spawnTracked(resolved.command, ["auth", "status"], resolved.env, {
       shell,
       timeoutMs: 20_000,
@@ -241,13 +240,19 @@ async function check(cli: ClaudeCli) {
       const parsed: unknown = JSON.parse(status.stdout.slice(status.stdout.indexOf("{")));
       if (parsed !== null && typeof parsed === "object") {
         const record = parsed as Record<string, unknown>;
-        state.signedIn = record.loggedIn === true;
-        if (typeof record.email === "string") state.email = record.email;
+        signedIn = record.loggedIn === true;
+        if (typeof record.email === "string") email = record.email;
       }
     } catch {
-      state.signedIn = false;
+      signedIn = false;
     }
   }
+  // Assigned together, so a status read during a check never sees half of it.
+  state.installed = installed;
+  state.version = installed ? version.stdout.trim().split(/\s+/)[0] : undefined;
+  state.needsGit = needsGit;
+  state.signedIn = signedIn;
+  state.email = email;
   state.checkedOnce = true;
   return resolved;
 }
@@ -369,6 +374,25 @@ async function setUp(cli: ClaudeCli) {
   if (!state.signedIn) await signIn(cli);
 }
 
+let quietChecking: Promise<void> | null = null;
+
+/**
+ * Re-reads the host without entering a busy phase, and answers once it knows, so a card that
+ * re-checks while idle never flickers to "checking" and back.
+ */
+function quietCheck(cli: ClaudeCli) {
+  quietChecking ??= check(cli)
+    .then(() => {
+      if (job !== null || state.phase === "failed") return;
+      state.phase = state.installed && state.signedIn ? "done" : "idle";
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      quietChecking = null;
+    });
+  return quietChecking;
+}
+
 export const runClaudeSetup = Effect.fn("ClaudeSetup.run")(function* (
   cli: ClaudeCli,
   action: VznClaudeSetupAction,
@@ -376,18 +400,10 @@ export const runClaudeSetup = Effect.fn("ClaudeSetup.run")(function* (
   hostPlatform = cli.platform;
   switch (action.type) {
     case "status":
-      if (!state.checkedOnce && job === null) {
-        runJob(async () => {
-          state.phase = "checking";
-          await check(cli);
-        });
-      }
+      if (!state.checkedOnce && job === null) yield* Effect.promise(() => quietCheck(cli));
       break;
     case "check":
-      runJob(async () => {
-        state.phase = "checking";
-        await check(cli);
-      });
+      if (job === null) yield* Effect.promise(() => quietCheck(cli));
       break;
     case "setUp":
       runJob(() => setUp(cli));
