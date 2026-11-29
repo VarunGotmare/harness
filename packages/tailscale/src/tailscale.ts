@@ -29,11 +29,39 @@ const TAILSCALE_KILL_GRACE = Duration.millis(500);
 const TAILSCALE_SERVE_TIMEOUT = Duration.seconds(10);
 const TAILSCALE_PROBE_TIMEOUT = Duration.millis(2_500);
 
+// The Mac App Store and standalone apps ship the CLI inside the bundle and only add
+// `tailscale` to PATH after "Install CLI…" in Tailscale's settings.
+const MACOS_APP_TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+type TailscaleExecutable = "tailscale" | "tailscale.exe" | typeof MACOS_APP_TAILSCALE;
+
 const tailscaleCommandForPlatform = (platform: NodeJS.Platform): "tailscale" | "tailscale.exe" =>
   platform === "win32" ? "tailscale.exe" : "tailscale";
 
+/** Runs `run` with the PATH CLI, then on macOS with the app's bundled CLI if PATH has none. */
+const isSpawnError = (error: { readonly _tag: string }) =>
+  error._tag === "TailscaleCommandSpawnError";
+
+const withTailscaleExecutable = Effect.fn("tailscale.withTailscaleExecutable")(function* <
+  A,
+  E extends { readonly _tag: string },
+  R,
+>(run: (executable: TailscaleExecutable) => Effect.Effect<A, E, R>) {
+  const hostPlatform = yield* HostProcess.Platform;
+  const primary = run(tailscaleCommandForPlatform(hostPlatform));
+  if (hostPlatform !== "darwin") return yield* primary;
+  return yield* primary.pipe(
+    Effect.catchIf(isSpawnError, (error) =>
+      run(MACOS_APP_TAILSCALE).pipe(
+        // With neither CLI present, report the PATH lookup the user can fix.
+        Effect.mapError((retry) => (isSpawnError(retry) ? error : retry)),
+      ),
+    ),
+  );
+});
+
 const TailscaleCommandContext = {
-  executable: Schema.Literals(["tailscale", "tailscale.exe"]),
+  executable: Schema.Literals(["tailscale", "tailscale.exe", MACOS_APP_TAILSCALE]),
   subcommand: Schema.Literals(["status", "serve", "debug"]),
   argumentCount: Schema.Number,
 };
@@ -259,13 +287,15 @@ export const parseTailscaleStatus = (
     }),
   );
 
-const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function* (
+const readTailscaleOutput = (subcommand: "status" | "serve" | "debug", args: readonly string[]) =>
+  withTailscaleExecutable((executable) => readTailscaleOutputWith(executable, subcommand, args));
+
+const readTailscaleOutputWith = Effect.fn("tailscale.readTailscaleOutput")(function* (
+  executable: TailscaleExecutable,
   subcommand: "status" | "serve" | "debug",
   args: readonly string[],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const hostPlatform = yield* HostProcess.Platform;
-  const executable = tailscaleCommandForPlatform(hostPlatform);
   const commandContext = {
     executable,
     subcommand,
@@ -413,13 +443,15 @@ export function buildTailscaleHttpsBaseUrl(input: {
   return url.toString();
 }
 
-const runTailscaleCommand = Effect.fn("tailscale.runTailscaleCommand")(function* (
+const runTailscaleCommand = (args: readonly string[], timeoutInput: Duration.Input) =>
+  withTailscaleExecutable((executable) => runTailscaleCommandWith(executable, args, timeoutInput));
+
+const runTailscaleCommandWith = Effect.fn("tailscale.runTailscaleCommand")(function* (
+  executable: TailscaleExecutable,
   args: readonly string[],
   timeoutInput: Duration.Input,
 ): Effect.fn.Return<void, TailscaleCommandError, ChildProcessSpawner.ChildProcessSpawner> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const hostPlatform = yield* HostProcess.Platform;
-  const executable = tailscaleCommandForPlatform(hostPlatform);
   const commandContext = {
     executable,
     subcommand: "serve" as const,
