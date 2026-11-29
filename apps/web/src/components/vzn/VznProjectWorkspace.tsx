@@ -5,9 +5,9 @@ import { T, useGT, Var } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  ArrowUpIcon,
   BookOpenIcon,
   ChevronDownIcon,
+  CornerDownLeftIcon,
   GitBranchIcon,
   HistoryIcon,
   ListChecksIcon,
@@ -23,7 +23,10 @@ import {
 import { useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
+import { readLocalApi } from "../../localApi";
 import { claudeProjectNotes } from "../../state/claudeAgents";
+import { projectEnvironment } from "../../state/projects";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
@@ -32,7 +35,8 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { AgentFace } from "./AgentFace";
-import { COORDINATOR_TAG, isCoordinatorThread } from "./agents";
+import { agentModel, COORDINATOR_TAG, isCoordinatorThread, modelLabel } from "./agents";
+import { SpacePlusMenu, SpaceUsageRing } from "./SpaceComposerParts";
 import { ProjectContext } from "./ProjectPanels";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { useSpaceActions, useSpaceEntries } from "./SpaceParts";
@@ -91,6 +95,9 @@ export function VznProjectWorkspace({
   const [sending, setSending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tab, setTab] = useState<"threads" | "context">("threads");
+  const updateProject = useOrchestrationCommand(projectEnvironment.update, {
+    reportFailure: false,
+  });
   const notes = useEnvironmentQuery(claudeProjectNotes({ environmentId, input: { projectId } }));
   const space = entries.find(
     (entry) => entry.project.environmentId === environmentId && entry.project.id === projectId,
@@ -144,6 +151,24 @@ export function VznProjectWorkspace({
     } else toastManager.add({ type: "error", title: gt("The message could not be sent") });
   };
 
+  const addFolder = async () => {
+    const path = await readLocalApi()
+      ?.dialogs.pickFolder()
+      .catch(() => null);
+    if (!path) return;
+    const name =
+      path
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .at(-1) || path;
+    const result = await updateProject({
+      environmentId,
+      input: { projectId, trackFolders: [{ path, name }] },
+    });
+    if (result._tag !== "Success")
+      toastManager.add({ type: "error", title: gt("Could not add the folder") });
+    else setTab("context");
+  };
   const prefill = (text: string) => {
     setMessage(text);
     document.querySelector<HTMLTextAreaElement>("[data-space-composer] textarea")?.focus();
@@ -274,12 +299,12 @@ export function VznProjectWorkspace({
             </div>
           </div>
           <div className="mx-auto w-full max-w-2xl px-6 pb-5">
-            <div data-space-composer className="rounded-2xl border bg-card p-3">
+            <div data-space-composer>
               <VoiceTextarea
                 ownerKey={`project-message:${project.id}`}
-                rows={2}
+                rows={1}
                 unstyled
-                className="resize-none"
+                className="[&_textarea]:resize-none"
                 value={message}
                 disabled={!lead}
                 placeholder={
@@ -288,27 +313,34 @@ export function VznProjectWorkspace({
                 onValueChange={setMessage}
                 submitKey="enter"
                 onSend={(text) => void send(text)}
-                footerStart={
-                  lead ? (
-                    <>
-                      <AgentFace agent={lead} size={18} />
-                      <span className="truncate text-muted-foreground text-xs">
-                        <T>
-                          <Var>{lead.label}</Var> plans the work and opens a thread for each part.
-                        </T>
-                      </span>
-                    </>
-                  ) : null
-                }
-                footerEnd={
+                inlineEnd={
                   <Button
                     size="icon-sm"
+                    variant="ghost"
                     aria-label={gt("Send")}
                     disabled={!lead || sending || message.trim() === ""}
                     onClick={() => void send()}
                   >
-                    <ArrowUpIcon />
+                    <CornerDownLeftIcon />
                   </Button>
+                }
+                footerStart={
+                  <SpacePlusMenu
+                    onAddFolder={() => void addFolder()}
+                    onAddRepo={() => setTab("context")}
+                    onInstructions={() => setTab("context")}
+                  />
+                }
+                footerEnd={
+                  <>
+                    {lead ? (
+                      <span className="flex items-center gap-1.5 px-1 text-muted-foreground text-sm">
+                        <AgentFace agent={lead} size={16} />
+                        {modelLabel(notes.data?.coordinatorModel || agentModel(lead))}
+                      </span>
+                    ) : null}
+                    <SpaceUsageRing environmentId={environmentId} />
+                  </>
                 }
               />
             </div>

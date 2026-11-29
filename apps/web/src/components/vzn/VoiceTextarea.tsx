@@ -13,10 +13,12 @@ type VoiceTextareaProps = Omit<TextareaProps, "value" | "onChange" | "ref" | "on
   /** Called with the final text, after any dictation in progress lands. */
   readonly onSend?: (text: string) => void;
   readonly submitKey?: "mod-enter" | "enter";
-  /** Shown in the dictation row, before the mic, so a composer keeps its controls on one line. */
+  /** Shown in the dictation row before the mic, so a composer keeps its controls on one line. */
   readonly footerStart?: ReactNode;
-  /** Shown in the dictation row, after the mic, such as a send button. */
+  /** Shown at the far end of the dictation row. */
   readonly footerEnd?: ReactNode;
+  /** Sits inside the field at its end, such as a send button; pair it with `unstyled`. */
+  readonly inlineEnd?: ReactNode;
 };
 
 /** A textarea with a dictation button, for every place the user describes something. */
@@ -31,9 +33,10 @@ export function VoiceTextarea(props: VoiceTextareaProps) {
       submitKey,
       footerStart,
       footerEnd,
+      inlineEnd,
       ...rest
     } = props;
-    const field = (
+    const textarea = (
       <Textarea
         {...rest}
         value={value}
@@ -46,12 +49,14 @@ export function VoiceTextarea(props: VoiceTextareaProps) {
         }}
       />
     );
+    const field = withInlineEnd(textarea, inlineEnd);
     if (footerStart === undefined && footerEnd === undefined) return field;
     return (
       <div className="grid gap-1.5">
         {field}
-        <div className="flex items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">{footerStart}</div>
+        <div className="flex items-center gap-1">
+          {footerStart}
+          <span className="flex-1" />
           {footerEnd}
         </div>
       </div>
@@ -75,6 +80,7 @@ function SpeechTextarea({
   disabled,
   footerStart,
   footerEnd,
+  inlineEnd,
   ...rest
 }: VoiceTextareaProps & { readonly environmentId: EnvironmentId }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -89,26 +95,44 @@ function SpeechTextarea({
   });
   return (
     <div className="grid gap-1.5">
-      <Textarea
-        {...rest}
-        ref={textareaRef}
-        disabled={disabled}
-        readOnly={speech.freezesEditor}
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (!onSend || !isSubmitKey(event, submitKey)) return;
-          event.preventDefault();
-          if (!event.repeat) speech.submitAfterDictation(onSend);
-        }}
-      />
-      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
-        {footerStart === undefined ? null : (
-          <div className="flex min-w-0 flex-1 items-center gap-2">{footerStart}</div>
-        )}
-        <TextFieldSpeechControls speech={speech} disabled={disabled ?? false} />
-        {footerEnd}
-      </div>
+      {withInlineEnd(
+        <Textarea
+          {...rest}
+          ref={textareaRef}
+          disabled={disabled}
+          readOnly={speech.freezesEditor}
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (!onSend || !isSubmitKey(event, submitKey)) return;
+            event.preventDefault();
+            if (!event.repeat) speech.submitAfterDictation(onSend);
+          }}
+        />,
+        inlineEnd,
+      )}
+      {footerStart === undefined && footerEnd === undefined ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+          <TextFieldSpeechControls speech={speech} disabled={disabled ?? false} />
+        </div>
+      ) : (
+        <div className="flex items-center gap-1">
+          {footerStart}
+          <TextFieldSpeechControls speech={speech} disabled={disabled ?? false} />
+          <span className="flex-1" />
+          {footerEnd}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function withInlineEnd(field: ReactNode, inlineEnd: ReactNode) {
+  if (inlineEnd === undefined) return field;
+  return (
+    <div className="flex items-end gap-1 rounded-xl border bg-card py-2 ps-3 pe-2 focus-within:border-ring">
+      <div className="min-w-0 flex-1">{field}</div>
+      {inlineEnd}
     </div>
   );
 }

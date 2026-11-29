@@ -12728,6 +12728,14 @@
   "fcfe5b1e29e481ac": "Checkouts, worktrees, actions, default model and the rest.",
   "c9ce75d01687e486": "Open project settings",
   "ade88c2841e5a424": "Project settings",
+  "fe6d7b928db4e58b": "Add to this space",
+  "25a8aac5eaeadd88": "Plan usage: {used}% used",
+  "895524ec20150093": "Resets {when}",
+  "0495e07b80980943": "Work in a local folder",
+  "49d4a42cf0f99633": "Add a repo",
+  "e39b7d832371c0eb": "Instructions and memory",
+  "e40deb8a5bc5631b": "Plan usage limits",
+  "272cd9735483f823": "See all",
   "d25661576338fcf0": "Braucht dich",
   "bb1e06f3b02886cf": "Waiting for your approval",
   "8fc8b4a8a3e688c7": "Asked you a question",
@@ -13038,6 +13046,7 @@
   "aba29e77e52bca46": "Löschen",
   "7b4c6014fb1af244": "Coordinator",
   "e85724fa5c50dd75": "The message could not be sent",
+  "f1d5d0857dbe338a": "Could not add the folder",
   "370c2301018c51f3": "Pick up recent work",
   "108d469f32af4673": "Add a repo",
   "61bdd3b03074e559": "Make a plan",
@@ -13103,14 +13112,6 @@
       "v": "v"
     },
     ". Here are a few ways to begin."
-  ],
-  "699a1041886d782d": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " plans the work and opens a thread for each part."
   ],
   "6101b92f2748311a": "No threads yet. Ask for some work and it will show up here.",
   "205f38af58ca5d1a": [
