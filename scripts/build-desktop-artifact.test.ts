@@ -38,6 +38,7 @@ import {
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
   renderMacPasskeyEntitlements,
+  requiresMacUpdateSigning,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -1583,6 +1584,22 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       ),
     ),
   );
+
+  it("refuses ad-hoc Mac builds, since installed apps can only accept same-certificate updates", () => {
+    const mac = {
+      platform: "mac",
+      signed: true,
+      mockUpdates: false,
+      selfSignIdentity: "VZN Local Signing",
+      allowUnsigned: false,
+    } as const;
+    assert.isFalse(requiresMacUpdateSigning(mac));
+    assert.isTrue(requiresMacUpdateSigning({ ...mac, signed: false }));
+    assert.isTrue(requiresMacUpdateSigning({ ...mac, selfSignIdentity: undefined }));
+    assert.isFalse(requiresMacUpdateSigning({ ...mac, signed: false, allowUnsigned: true }));
+    assert.isFalse(requiresMacUpdateSigning({ ...mac, signed: false, mockUpdates: true }));
+    assert.isFalse(requiresMacUpdateSigning({ ...mac, platform: "win", signed: false }));
+  });
 
   it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
