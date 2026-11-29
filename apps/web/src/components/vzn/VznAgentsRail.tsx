@@ -31,7 +31,9 @@ import {
 } from "./agents";
 import { spaceOfThread, useRouteThread, useSpaceProjectKeys } from "./SpaceParts";
 import { listSpaces } from "./spaces";
+import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { HandoffPreview } from "./VznHandoffBoard";
 import { VznAgentToasts } from "./VznApprovals";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
 import { useLiveVerbLabel, useTaskLive, type TaskLive } from "./useTaskLive";
@@ -398,6 +400,7 @@ function AgentDialogHost() {
 export function VznAgentsRail() {
   const gt = useGT();
   const { agents, allThreads, byAgent, threads } = useAgentWorkspace();
+  const handoffs = listHandoffs(threads, allThreads, agents);
   const route = useRouteThread();
   const [openPreference, setOpenPreference] = useLocalStorage(
     "vzn:agents-rail-open",
@@ -472,6 +475,11 @@ export function VznAgentsRail() {
           <PanelRightCloseIcon />
         </Button>
       </div>
+      {handoffs.length > 0 ? (
+        <div className="shrink-0 border-b px-1.5 py-3">
+          <HandoffPreview handoffs={handoffs} />
+        </div>
+      ) : null}
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-1.5 py-3">
         {[
           { key: "active", title: <T>Active</T>, list: active },
