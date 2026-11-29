@@ -1,5 +1,9 @@
 import {
+  DEFAULT_CLAUDE_TEXT_GENERATION_MODEL,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
+  type EnvironmentHeroLinesRequest,
+  type EnvironmentHeroLinesResult,
+  ProviderInstanceId,
   type EnvironmentSpeechPostProcessingRequest,
   type EnvironmentVoiceVisualizerRequest,
   type EnvironmentVoiceVisualizerResult,
@@ -18,6 +22,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/TranscriptionPostProcessing.ts";
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
+import { buildHeroLinesPrompt, parseHeroLinesReply } from "./heroLines.ts";
 import { buildVoiceVisualizerPrompt, parseVoiceVisualizerReply } from "./visualizer.ts";
 import { buildVoiceRoutePrompt, parseVoiceRouteReply } from "./voiceRoute.ts";
 
@@ -30,6 +35,9 @@ export class SpeechPostProcessing extends Context.Service<
     readonly generateVisualizer: (
       input: EnvironmentVoiceVisualizerRequest,
     ) => Effect.Effect<EnvironmentVoiceVisualizerResult, SpeechOperationError>;
+    readonly generateHeroLines: (
+      input: EnvironmentHeroLinesRequest,
+    ) => Effect.Effect<EnvironmentHeroLinesResult, SpeechOperationError>;
     readonly routeCommand: (
       input: EnvironmentVoiceRouteRequest,
     ) => Effect.Effect<EnvironmentVoiceRouteResult, SpeechOperationError>;
@@ -86,6 +94,24 @@ const make = Effect.gen(function* () {
           modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
         });
         return parseVoiceVisualizerReply(generated.transcription);
+      },
+      Effect.scoped,
+      Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
+    ),
+    generateHeroLines: Effect.fn("SpeechPostProcessing.generateHeroLines")(
+      function* (input) {
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-hero-lines-" });
+        // Haiku through the Claude CLI: cheap and fast. Text generation falls back to another
+        // ready provider when Claude isn't signed in.
+        const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+          cwd,
+          prompt: buildHeroLinesPrompt(input),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: DEFAULT_CLAUDE_TEXT_GENERATION_MODEL,
+          },
+        });
+        return { lines: parseHeroLinesReply(generated.transcription, input.avoid) };
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),

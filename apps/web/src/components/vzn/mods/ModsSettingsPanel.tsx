@@ -130,6 +130,19 @@ export function ModsSettingsPanel() {
           }
         />
         <SettingsRow
+          title={gt("Fresh headlines")}
+          description={gt(
+            "Claude Haiku writes new lines for the new chat headline from your name, crew and recent chats. Off keeps the built-in lines.",
+          )}
+          control={
+            <Switch
+              aria-label={gt("Fresh headlines")}
+              checked={prefs.freshHeadlines}
+              onCheckedChange={(checked) => setVznPrefs({ freshHeadlines: checked })}
+            />
+          }
+        />
+        <SettingsRow
           title={gt("New chat stats")}
           description={gt(
             "Your tokens, plan limits, streak, models and busiest agents under the composer of a new chat.",

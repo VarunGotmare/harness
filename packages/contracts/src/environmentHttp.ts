@@ -70,6 +70,8 @@ import {
   EnvironmentSpeechPostProcessingResult,
   EnvironmentVoiceVisualizerRequest,
   EnvironmentVoiceVisualizerResult,
+  EnvironmentHeroLinesRequest,
+  EnvironmentHeroLinesResult,
   EnvironmentVoiceRouteRequest,
   EnvironmentVoiceRouteResult,
   EnvironmentSpeechStatus,
@@ -1001,6 +1003,14 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
       headers: OptionalBearerHeaders,
       payload: EnvironmentVoiceVisualizerRequest,
       success: EnvironmentVoiceVisualizerResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("generateHeroLines", "/api/vzn/hero-lines", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentHeroLinesRequest,
+      success: EnvironmentHeroLinesResult,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

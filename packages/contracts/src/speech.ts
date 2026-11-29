@@ -341,6 +341,23 @@ export const EnvironmentVoiceVisualizerResult = Schema.Struct({
 });
 export type EnvironmentVoiceVisualizerResult = typeof EnvironmentVoiceVisualizerResult.Type;
 
+/** What the new chat headline knows about the person, for fresh lines from a small model. */
+export const EnvironmentHeroLinesRequest = Schema.Struct({
+  you: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  lead: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  crew: Schema.Array(Schema.String.check(Schema.isMaxLength(80))).check(Schema.isMaxLength(12)),
+  project: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  /** Titles of the person's latest chats, newest first. */
+  recent: Schema.Array(Schema.String.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(6)),
+  /** Local time, like "Sunday evening". */
+  when: Schema.String.check(Schema.isMaxLength(60)),
+  /** Lines already shown, so the next batch doesn't repeat them. */
+  avoid: Schema.Array(Schema.String.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(30)),
+});
+export type EnvironmentHeroLinesRequest = typeof EnvironmentHeroLinesRequest.Type;
+export const EnvironmentHeroLinesResult = Schema.Struct({ lines: Schema.Array(Schema.String) });
+export type EnvironmentHeroLinesResult = typeof EnvironmentHeroLinesResult.Type;
+
 /** A spoken command from the voice popup, and every place and agent it could mean. */
 export const EnvironmentVoiceRouteRequest = Schema.Struct({
   text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)),

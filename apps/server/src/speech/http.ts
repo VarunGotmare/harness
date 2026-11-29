@@ -275,6 +275,23 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "generateHeroLines",
+        Effect.fn("environment.vzn.generateHeroLines")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* postProcessing
+            .generateHeroLines(args.payload)
+            .pipe(
+              Effect.catch((error) =>
+                failEnvironmentInternal(
+                  "internal_error",
+                  error,
+                  isTextGenerationError(error.cause) ? error.cause.detail : undefined,
+                ),
+              ),
+            );
+        }),
+      )
+      .handle(
         "routeCommand",
         Effect.fn("environment.voice.routeCommand")(function* (args) {
           yield* guard(args.endpoint.name);

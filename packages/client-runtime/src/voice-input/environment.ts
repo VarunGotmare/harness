@@ -6,6 +6,7 @@ import { CloudSpeechError, SPEECH_STREAM_PATH } from "@t3tools/contracts";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
+  EnvironmentHeroLinesRequest,
   EnvironmentSpeechModelDownload,
   EnvironmentVoiceRouteRequest,
   SettingsSecretValue,
@@ -305,6 +306,20 @@ export const generateEnvironmentVoiceVisualizer = (
         headers,
         payload: { description, ...(previous ? { previous } : {}) },
       }),
+  });
+
+/** Asks a small model on `prepared` for fresh new chat headline lines. */
+export const generateEnvironmentHeroLines = (
+  prepared: PreparedConnection,
+  payload: EnvironmentHeroLinesRequest,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.generateHeroLines(),
+    timeoutMs: 60_000,
+    run: ({ client, headers }) => client.generateHeroLines({ headers, payload }),
   });
 
 /** Asks a provider on `prepared` where a spoken popup command goes and what to post there. */
