@@ -12091,6 +12091,8 @@
   "f1122dcb3209f91b": "tråd tidsgräns aktivitet sidofält",
   "c62e6427de46783e": "avisering ljud varning slutförd indata godkännande skrivbord",
   "39267ba6064b8fac": "avisering toast popup slutförd indata godkännande fel",
+  "21de84cd1bd293cb": "Telefonaviseringar",
+  "bded391b8bf54818": "telefon mobil iphone android push hemskärm följeslagare pwa phone mobile",
   "c32fde5fa4e76709": "språk lokal översättning svenska swedish english engelska deutsch tyska español spanska français franska português portugisiska brasil brasiliansk kinesiska 中文 japanska 日本語 koreanska 한국어 ryska русский sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "tidsstämpel klocka språk system webbläsare os 12 timmar 24 timmar",
   "23f7dd84f1f777f0": "utdata token stycke buffrad vänta omgång äldre",
@@ -13792,6 +13794,90 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "Uppe sent",
+  "1325788bd8285c94": "God morgon",
+  "50780e3107827bf1": "God eftermiddag",
+  "e11028a2f8da48ae": "God kväll",
+  "9e1e806eda6f1f32": "Senaste",
+  "bdb9ba59baf0723b": "Crew",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " väntar på dig · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " arbetar"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " väntar på dig"
+  ],
+  "39c2495fdfdfecff": [
+    "Inget behöver dig. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " arbetar."
+  ],
+  "118798e346fa7763": "Lugnt just nu. Starta något nytt nedan.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " behöver dig"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " arbetar"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " trådar"
+  ],
+  "da9ea5b042584463": "Ny chatt",
+  "03d07a7c27ce6782": "Få en signal när din crew behöver dig",
+  "1a8b2b78e41045e8": "Slå på telefonaviseringar",
+  "b5e1a518babe2868": "Har en fråga till dig",
+  "9c0a8129eb2c5961": "Behöver ditt godkännande",
+  "74a70575448e22cd": "Svara",
+  "30522fb3ff0f5cff": "Aviseringar på den här enheten när en tråd behöver ditt godkännande, ställer en fråga eller blir klar, även när VZN är stängt.",
+  "73255f0267bdf728": "På iPhone trycker du på Dela och sedan Lägg till på hemskärmen. Öppna VZN från hemskärmen och slå på det där.",
+  "12592b05051d9b8c": "Telefonaviseringar kräver HTTPS. Slå på Tailscale HTTPS under Delning och åtkomst och öppna VZN från den adressen.",
+  "1b4f9b5f6cf8e868": "Få aviseringar i telefonen när en tråd behöver dig eller blir klar. Öppna en parkopplingslänk i telefonen, lägg till VZN på hemskärmen och slå på det där.",
+  "9d6e1815b5dc254e": "Sluta skicka aviseringar till {label}",
+  "55c4644734dd5eda": "Parkoppla en telefon",
+  "cda43dcf92b37322": "(den här enheten)",
+  "f88d7e6966a84608": "Skicka test",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " enheter får aviseringar från den här datorn."
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13884,6 +13970,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "e9f09347eff086fe": "Din crew, från telefonen",
+  "91e6985cff8583f0": "Öppna en parkopplingslänk i telefonen och lägg till VZN på hemskärmen. Du får en telefonstartsida med det som behöver dig, knappar för Godkänn och Neka, dina Spaces och senaste chattar. Slå på telefonaviseringar där för att få en signal när en tråd behöver dig eller blir klar.",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",

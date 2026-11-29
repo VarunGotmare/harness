@@ -6,6 +6,7 @@ import { T, useGT, Var } from "gt-react";
 import { CalendarDaysIcon, KanbanIcon, ListIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { isElectron } from "~/env";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { cn } from "../../lib/utils";
@@ -62,17 +63,27 @@ export function VznPage({
   /** Boards and calendars use the whole width instead of a reading column. */
   readonly fullWidth?: boolean;
 }) {
+  // A phone has no room beside the title, so the actions get their own scrolling row.
+  const phone = useMediaQuery("max-sm");
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <WorkspacePageHeader electron={isElectron} className="border-b">
-        <WorkspaceBreadcrumb ariaLabel={title} className="flex-1">
+      <WorkspacePageHeader
+        electron={isElectron}
+        className={phone && actions ? undefined : "border-b"}
+      >
+        <WorkspaceBreadcrumb ariaLabel={title} className="min-w-0 flex-1">
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">{title}</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
-        {actions}
+        {phone ? null : actions}
       </WorkspacePageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {phone && actions ? (
+        <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 pb-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+          {actions}
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-safe">
         <WorkspacePageContainer width="wide" className={fullWidth ? "max-w-none" : undefined}>
           {subtitle ? <p className="text-muted-foreground text-sm">{subtitle}</p> : null}
           {children}

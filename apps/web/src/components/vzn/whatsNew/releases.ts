@@ -8,6 +8,7 @@ import {
   PlugIcon,
   SmileIcon,
   RocketIcon,
+  SmartphoneIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -25,6 +26,7 @@ export interface WhatsNewStep {
   readonly target?: string;
   /** A Settings page to open for this step. Steps without one close Settings to show the sidebar. */
   readonly settingsPage?:
+    | "/settings/general"
     | "/settings/mods"
     | "/settings/plugins"
     | "/settings/voice"
@@ -42,6 +44,21 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.4.8",
+    steps: [
+      {
+        id: "phone-companion",
+        icon: SmartphoneIcon,
+        title: msg("Your crew, from your phone"),
+        body: msg(
+          "Open a pairing link on your phone and add VZN to its home screen. You get a phone home with who needs you, Approve and Deny buttons, your Spaces and recent chats. Turn on Phone notifications there to get a buzz when a thread needs you or finishes.",
+        ),
+        target: "#phone-notifications",
+        settingsPage: "/settings/general",
+      },
+    ],
+  },
   {
     version: "0.4.5",
     steps: [

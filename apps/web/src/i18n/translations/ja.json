@@ -12043,6 +12043,8 @@
   "f1122dcb3209f91b": "スレッド タイムアウト アクティビティ サイドバー timeout",
   "c62e6427de46783e": "通知 サウンド アラート 完了 入力 承認 デスクトップ notification sound",
   "39267ba6064b8fac": "通知 トースト ポップアップ 完了 入力 承認 失敗 notification toast",
+  "21de84cd1bd293cb": "スマホ通知",
+  "bded391b8bf54818": "スマホ 携帯 iphone android プッシュ ホーム画面 コンパニオン pwa phone mobile",
   "c32fde5fa4e76709": "言語 ロケール 翻訳 english 英語 deutsch ドイツ語 español スペイン語 français フランス語 português ポルトガル語 brasil chinese 中文 中国語 japanese 日本語 korean 한국어 韓国語 russian русский スウェーデン語 swedish svenska ロシア語 sprache idioma langue 语言 言語 언어 язык language",
   "6ebe7130c2aedf31": "タイムスタンプ 時計 ロケール システム ブラウザー OS 12 時間制 24 時間制 timestamp clock",
   "23f7dd84f1f777f0": "出力 トークン 段落 バッファー 待機 ターン レガシー streaming",
@@ -13731,6 +13733,90 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "夜更かし中",
+  "1325788bd8285c94": "おはようございます",
+  "50780e3107827bf1": "こんにちは",
+  "e11028a2f8da48ae": "こんばんは",
+  "9e1e806eda6f1f32": "最近",
+  "bdb9ba59baf0723b": "クルー",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件があなた待ち · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 件が作業中"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件があなた待ち"
+  ],
+  "39c2495fdfdfecff": [
+    "対応待ちはありません。",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件が作業中。"
+  ],
+  "118798e346fa7763": "静かです。下から新しく始めましょう。",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件が対応待ち"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 件が作業中"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " スレッド"
+  ],
+  "da9ea5b042584463": "新しいチャット",
+  "03d07a7c27ce6782": "クルーが呼んだら通知を受け取る",
+  "1a8b2b78e41045e8": "スマホ通知をオンにする",
+  "b5e1a518babe2868": "質問があります",
+  "9c0a8129eb2c5961": "承認が必要です",
+  "74a70575448e22cd": "回答",
+  "30522fb3ff0f5cff": "スレッドが承認を求めたとき、質問したとき、完了したときにこのデバイスに通知します。VZN を閉じていても届きます。",
+  "73255f0267bdf728": "iPhone では共有をタップし、ホーム画面に追加を選びます。ホーム画面から VZN を開き、そこでオンにしてください。",
+  "12592b05051d9b8c": "スマホ通知には HTTPS が必要です。共有とアクセスで Tailscale HTTPS をオンにし、そのアドレスから VZN を開いてください。",
+  "1b4f9b5f6cf8e868": "スレッドが呼んだときや完了したときにスマホで通知を受け取れます。スマホでペアリングリンクを開き、VZN をホーム画面に追加してから、そこでオンにしてください。",
+  "9d6e1815b5dc254e": "{label} への通知を停止",
+  "55c4644734dd5eda": "スマホをペアリング",
+  "cda43dcf92b37322": "(このデバイス)",
+  "f88d7e6966a84608": "テスト送信",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 台のデバイスがこのコンピューターから通知を受け取ります。"
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13823,6 +13909,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "e9f09347eff086fe": "スマホからクルーを",
+  "91e6985cff8583f0": "スマホでペアリングリンクを開き、VZN をホーム画面に追加しましょう。対応待ちの一覧、承認と拒否のボタン、Spaces、最近のチャットが並ぶスマホ用ホームが使えます。そこでスマホ通知をオンにすると、スレッドが呼んだときや完了したときに通知が届きます。",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",

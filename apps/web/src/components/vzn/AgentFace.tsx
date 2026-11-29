@@ -417,7 +417,8 @@ const X_EYES: Pixels = [
 ];
 
 function featuresFor(face: FaceId, state: AgentState): Pixels {
-  const base = FACES[face];
+  // Starter crew definitions name a character, not a face, so an unknown id falls back.
+  const base = FACES[face] ?? FACES.smile;
   if (state === "blocked") return [...X_EYES, ...FROWN];
   if (state === "needs-you") {
     // Keep the eyes, swap the mouth for a worried one.

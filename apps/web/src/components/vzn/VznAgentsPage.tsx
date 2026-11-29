@@ -8,6 +8,7 @@ import { T, useGT, Var } from "gt-react";
 import { ArrowUpIcon, MessageSquareIcon, PencilIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
@@ -20,6 +21,7 @@ import {
   taskTitle,
   type VznAgent,
   taskRouteParams,
+  toVznAgent,
 } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentSettingsDialog } from "./VznAgentSettings";
@@ -99,7 +101,7 @@ export function VznAgentsPage() {
             {STARTER_CREW.map((agent) => (
               <AgentFace
                 key={agent.name}
-                agent={{ hex: "#5a5a60", faceId: (agent.face ?? "smile") as VznAgent["faceId"] }}
+                agent={toVznAgent({ ...agent, filePath: "" })}
                 size={28}
               />
             ))}
@@ -305,6 +307,11 @@ function LeadComposer({
     gt("Summarize this week's customer feedback"),
   ];
 
+  // A phone is narrower than the desktop orbit, so the crew circles closer and taller.
+  const phone = useMediaQuery("max-sm");
+  const orbitX = phone ? 128 : ORBIT_X;
+  const orbitY = phone ? 100 : ORBIT_Y;
+
   const send = async () => {
     if (!canSend) return;
     setStarting(true);
@@ -316,8 +323,8 @@ function LeadComposer({
   };
 
   return (
-    <section className="grid gap-3">
-      <div className="relative mx-auto h-56 w-full max-w-xl">
+    <section className="grid grid-cols-1 gap-3">
+      <div className="relative mx-auto h-64 w-full max-w-xl sm:h-56">
         <button
           type="button"
           aria-label={gt("Edit {name}", { name: lead.label })}
@@ -340,8 +347,8 @@ function LeadComposer({
               onClick={() => onEdit(agent)}
               className="absolute grid -translate-x-1/2 -translate-y-1/2 cursor-pointer justify-items-center gap-0.5 text-2xs text-muted-foreground transition-colors hover:text-foreground"
               style={{
-                left: `calc(50% + ${Math.cos(angle) * ORBIT_X}px)`,
-                top: `calc(50% + ${Math.sin(angle) * ORBIT_Y}px)`,
+                left: `calc(50% + ${Math.cos(angle) * orbitX}px)`,
+                top: `calc(50% + ${Math.sin(angle) * orbitY}px)`,
               }}
             >
               <AgentFace agent={agent} state={stateOf(agent)} size={28} animated />
@@ -393,7 +400,13 @@ function LeadComposer({
       </form>
       <div className="mx-auto flex max-w-2xl flex-wrap justify-center gap-2">
         {suggestions.map((suggestion) => (
-          <Button key={suggestion} variant="outline" size="xs" onClick={() => setTask(suggestion)}>
+          <Button
+            key={suggestion}
+            variant="outline"
+            size={phone ? "sm-multiline" : "xs"}
+            className="max-w-full"
+            onClick={() => setTask(suggestion)}
+          >
             {suggestion}
           </Button>
         ))}

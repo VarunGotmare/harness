@@ -12091,6 +12091,8 @@
   "f1122dcb3209f91b": "thread timeout activity sidebar",
   "c62e6427de46783e": "notification sound alert completion input approval desktop",
   "39267ba6064b8fac": "notification toast popup completion input approval failure",
+  "21de84cd1bd293cb": "Phone notifications",
+  "bded391b8bf54818": "phone mobile iphone android push home screen companion pwa",
   "c32fde5fa4e76709": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "timestamp clock locale system browser os 12 hour 24 hour",
   "23f7dd84f1f777f0": "output token paragraph buffered wait turn legacy",
@@ -13792,6 +13794,90 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "Up late",
+  "1325788bd8285c94": "Good morning",
+  "50780e3107827bf1": "Good afternoon",
+  "e11028a2f8da48ae": "Good evening",
+  "9e1e806eda6f1f32": "Recent",
+  "bdb9ba59baf0723b": "Crew",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " waiting on you · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " working"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " waiting on you"
+  ],
+  "39c2495fdfdfecff": [
+    "Nothing needs you. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " working."
+  ],
+  "118798e346fa7763": "All quiet. Start something new below.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " need you"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " working"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " threads"
+  ],
+  "da9ea5b042584463": "New chat",
+  "03d07a7c27ce6782": "Get a buzz when your crew needs you",
+  "1a8b2b78e41045e8": "Turn on phone notifications",
+  "b5e1a518babe2868": "Has a question for you",
+  "9c0a8129eb2c5961": "Needs your approval",
+  "74a70575448e22cd": "Answer",
+  "30522fb3ff0f5cff": "Alerts on this device when a thread needs your approval, asks a question, or finishes, even when VZN is closed.",
+  "73255f0267bdf728": "On iPhone, tap Share, then Add to Home Screen. Open VZN from your home screen and turn this on there.",
+  "12592b05051d9b8c": "Phone alerts need HTTPS. Turn on Tailscale HTTPS in Sharing & access and open VZN from that address.",
+  "1b4f9b5f6cf8e868": "Get alerts on your phone when a thread needs you or finishes. Open a pairing link on your phone, add VZN to its home screen, then turn this on there.",
+  "9d6e1815b5dc254e": "Stop alerts to {label}",
+  "55c4644734dd5eda": "Pair a phone",
+  "cda43dcf92b37322": "(this device)",
+  "f88d7e6966a84608": "Send test",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " devices get alerts from this computer."
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13884,6 +13970,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "e9f09347eff086fe": "Your crew, from your phone",
+  "91e6985cff8583f0": "Open a pairing link on your phone and add VZN to its home screen. You get a phone home with who needs you, Approve and Deny buttons, your Spaces and recent chats. Turn on Phone notifications there to get a buzz when a thread needs you or finishes.",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",

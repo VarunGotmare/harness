@@ -1,0 +1,314 @@
+import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
+import {
+  type EnvironmentId,
+  isListedThreadLineage,
+  type ThreadId,
+  type VznPushMessage,
+  type VznPushStatus,
+  type VznPushSubscribeInput,
+  type VznPushSubscription,
+  VznPushError,
+} from "@t3tools/contracts";
+import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { shouldPublishAgentAwarenessEvent } from "../relay/AgentAwarenessRelay.ts";
+import { forkParked } from "../serverActivation.ts";
+import {
+  encryptPushPayload,
+  generateVapidKeys,
+  type VapidKeys,
+  vapidAuthorization,
+} from "./webPushCrypto.ts";
+
+const VAPID_SECRET = "vzn-push-vapid";
+const SUBSCRIPTIONS_SECRET = "vzn-push-subscriptions";
+// Push services want a contact; Apple rejects mailto addresses on localhost.
+const VAPID_SUBJECT = "https://github.com/YuvrajxGarg/vzn";
+const MAX_DEVICES = 20;
+
+interface StoredDevice extends VznPushSubscription {
+  readonly label: string;
+  readonly createdAt: string;
+}
+
+type AlertPhase = "waiting_for_approval" | "waiting_for_input" | "completed" | "failed";
+
+const ALERT_COPY: Record<AlertPhase, string> = {
+  waiting_for_approval: "Needs your approval",
+  waiting_for_input: "Has a question for you",
+  completed: "Finished",
+  failed: "Failed",
+};
+
+/** Whether moving between two phases is worth buzzing a phone for. */
+export function pushAlertFor(previous: string | undefined, next: string | null): AlertPhase | null {
+  if (next === null || next === previous) return null;
+  switch (next) {
+    case "waiting_for_approval":
+    case "waiting_for_input":
+      return next;
+    case "completed":
+    case "failed":
+      // Only a run seen live may alert, so a restart or a rename never replays an old result.
+      return previous === "running" ||
+        previous === "starting" ||
+        previous === "waiting_for_approval" ||
+        previous === "waiting_for_input"
+        ? next
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function threadPushMessage(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly threadTitle: string;
+  readonly projectTitle: string;
+  readonly phase: AlertPhase;
+}): VznPushMessage {
+  return {
+    title: input.threadTitle,
+    body: `${ALERT_COPY[input.phase]} · ${input.projectTitle}`,
+    url: `/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.threadId)}`,
+    tag: `thread:${input.threadId}`,
+  };
+}
+
+export class VznPush extends Context.Service<
+  VznPush,
+  {
+    readonly status: Effect.Effect<VznPushStatus, VznPushError>;
+    readonly subscribe: (
+      input: VznPushSubscribeInput,
+    ) => Effect.Effect<VznPushStatus, VznPushError>;
+    readonly unsubscribe: (endpoint: string) => Effect.Effect<VznPushStatus, VznPushError>;
+    readonly test: (endpoint: string) => Effect.Effect<void, VznPushError>;
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("vzn/push/VznPush") {}
+
+const make = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const projects = yield* ProjectService.ProjectService;
+  const lock = yield* Semaphore.make(1);
+  const phaseByThread = new Map<ThreadId, string>();
+
+  const fail = (message: string) => (cause: unknown) =>
+    new VznPushError({
+      message: cause instanceof Error ? `${message}: ${cause.message}` : message,
+    });
+
+  const readJson = <A>(name: string) =>
+    secrets.get(name).pipe(
+      Effect.map((bytes) =>
+        Option.isSome(bytes) ? (JSON.parse(new TextDecoder().decode(bytes.value)) as A) : null,
+      ),
+      Effect.mapError(fail("Could not read push settings")),
+    );
+  const writeJson = (name: string, value: unknown) =>
+    secrets
+      .set(name, new TextEncoder().encode(JSON.stringify(value)))
+      .pipe(Effect.mapError(fail("Could not save push settings")));
+
+  const vapidKeys = lock.withPermits(1)(
+    Effect.gen(function* () {
+      const existing = yield* readJson<VapidKeys>(VAPID_SECRET);
+      if (existing) return existing;
+      const created = generateVapidKeys();
+      yield* writeJson(VAPID_SECRET, created);
+      return created;
+    }),
+  );
+  const readDevices = readJson<ReadonlyArray<StoredDevice>>(SUBSCRIPTIONS_SECRET).pipe(
+    Effect.map((devices) => devices ?? []),
+  );
+  const updateDevices = (
+    change: (devices: ReadonlyArray<StoredDevice>) => ReadonlyArray<StoredDevice>,
+  ) =>
+    lock.withPermits(1)(
+      readDevices.pipe(
+        Effect.map(change),
+        Effect.tap((devices) => writeJson(SUBSCRIPTIONS_SECRET, devices)),
+      ),
+    );
+
+  const status = Effect.gen(function* () {
+    const keys = yield* vapidKeys;
+    const devices = yield* readDevices;
+    return {
+      publicKey: keys.publicKey,
+      devices: devices.map(({ endpoint, label, createdAt }) => ({ endpoint, label, createdAt })),
+    } satisfies VznPushStatus;
+  });
+
+  const deliver = Effect.fn("VznPush.deliver")(function* (
+    device: StoredDevice,
+    message: VznPushMessage,
+  ) {
+    const keys = yield* vapidKeys;
+    const nowSeconds = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(device.endpoint, {
+          method: "POST",
+          headers: {
+            TTL: "86400",
+            Urgency: "high",
+            "Content-Encoding": "aes128gcm",
+            "Content-Type": "application/octet-stream",
+            Authorization: vapidAuthorization({
+              endpoint: device.endpoint,
+              keys,
+              subject: VAPID_SUBJECT,
+              nowSeconds,
+            }),
+          },
+          body: new Uint8Array(
+            encryptPushPayload(new TextEncoder().encode(JSON.stringify(message)), device.keys),
+          ),
+          signal: AbortSignal.timeout(15_000),
+        }),
+      catch: fail("Could not reach the phone's push service"),
+    });
+    if (response.status === 404 || response.status === 410) {
+      // The browser dropped this subscription; forget it.
+      yield* updateDevices((devices) => devices.filter((d) => d.endpoint !== device.endpoint));
+      return yield* new VznPushError({ message: "This phone is no longer subscribed." });
+    }
+    if (!response.ok) {
+      return yield* new VznPushError({
+        message: `The push service refused the notification (${response.status}).`,
+      });
+    }
+  });
+
+  const broadcast = Effect.fn("VznPush.broadcast")(function* (message: VznPushMessage) {
+    const devices = yield* readDevices.pipe(Effect.orElseSucceed(() => []));
+    yield* Effect.forEach(
+      devices,
+      (device) =>
+        deliver(device, message).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("phone notification not delivered", { reason: error.message }),
+          ),
+        ),
+      { concurrency: 4, discard: true },
+    );
+  });
+
+  const readThread = (threadId: ThreadId) =>
+    threads
+      .getAgentAwarenessSnapshot(threadId)
+      .pipe(Effect.map((snapshot): AgentAwarenessThread | null => snapshot.threads[0] ?? null));
+
+  const topLevelThread = Effect.fnUntraced(function* (thread: AgentAwarenessThread) {
+    const seen = new Set<ThreadId>([thread.id]);
+    let current: AgentAwarenessThread | null = thread;
+    while (current !== null && !isListedThreadLineage(current.lineage)) {
+      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      if (parentId === null || seen.has(parentId)) return null;
+      seen.add(parentId);
+      current = yield* readThread(parentId);
+    }
+    return current;
+  });
+
+  const observeThread = Effect.fn("VznPush.observeThread")(function* (threadId: ThreadId) {
+    const shell = yield* readThread(threadId);
+    if (shell === null || shell.archivedAt !== null) {
+      phaseByThread.delete(threadId);
+      return;
+    }
+    const thread = yield* topLevelThread(shell);
+    if (thread === null) return;
+    // A subagent asking for approval surfaces on the thread the user started.
+    const childWaits =
+      thread.id !== shell.id && shell.pendingRuntimeRequest != null
+        ? shell.pendingRuntimeRequest.kind === "user_input"
+          ? "waiting_for_input"
+          : "waiting_for_approval"
+        : null;
+    const project = yield* projects.getById(thread.projectId);
+    if (Option.isNone(project)) return;
+    const environmentId = yield* serverEnvironment.getEnvironmentId;
+    const state = projectThreadAwarenessV2({ environmentId, project: project.value, thread });
+    const phase = childWaits ?? state?.phase ?? null;
+    const previous = phaseByThread.get(thread.id);
+    if (phase === null) phaseByThread.delete(thread.id);
+    else phaseByThread.set(thread.id, phase);
+    const alert = pushAlertFor(previous, phase);
+    if (alert === null) return;
+    if (alert === "completed" && isSnoozed(thread, (yield* DateTime.now).epochMilliseconds)) return;
+    yield* broadcast(
+      threadPushMessage({
+        environmentId,
+        threadId: thread.id,
+        threadTitle: thread.title,
+        projectTitle: project.value.title,
+        phase: alert,
+      }),
+    );
+  });
+
+  return VznPush.of({
+    status,
+    subscribe: (input) =>
+      updateDevices((devices) =>
+        [
+          {
+            ...input.subscription,
+            label: input.label.trim() || "Phone",
+            createdAt: new Date().toISOString(),
+          },
+          ...devices.filter((device) => device.endpoint !== input.subscription.endpoint),
+        ].slice(0, MAX_DEVICES),
+      ).pipe(Effect.andThen(status)),
+    unsubscribe: (endpoint) =>
+      updateDevices((devices) => devices.filter((device) => device.endpoint !== endpoint)).pipe(
+        Effect.andThen(status),
+      ),
+    test: Effect.fn("VznPush.test")(function* (endpoint: string) {
+      const device = (yield* readDevices).find((d) => d.endpoint === endpoint);
+      if (!device) {
+        return yield* new VznPushError({ message: "Turn on notifications on this phone first." });
+      }
+      yield* deliver(device, {
+        title: "VZN",
+        body: "Notifications are on. You'll hear from your crew here.",
+        url: "/",
+        tag: "vzn:test",
+      });
+    }),
+    start: () =>
+      forkParked(
+        Stream.runForEach(threads.streamDomainEvents, (event) =>
+          shouldPublishAgentAwarenessEvent(event)
+            ? observeThread(event.threadId).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logDebug("phone notification check failed", { cause }),
+                ),
+              )
+            : Effect.void,
+        ),
+      ).pipe(Effect.asVoid),
+  });
+});
+
+export const layer = Layer.effect(VznPush, make);

@@ -12078,6 +12078,8 @@
   "f1122dcb3209f91b": "hilo tiempo de espera actividad barra lateral",
   "c62e6427de46783e": "notificación sonido alerta finalización respuesta aprobación escritorio",
   "39267ba6064b8fac": "notificación aviso emergente finalización respuesta aprobación error",
+  "21de84cd1bd293cb": "Notificaciones del teléfono",
+  "bded391b8bf54818": "teléfono móvil iphone android push pantalla de inicio compañero pwa phone mobile",
   "c32fde5fa4e76709": "locale traducción english inglés deutsch alemán español spanish français francés português portugués brasil brasileño chino 中文 japonés 日本語 coreano 한국어 ruso русский sueco swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "marca de tiempo reloj configuración regional sistema navegador so 12 horas 24 horas",
   "23f7dd84f1f777f0": "salida token párrafo en búfer esperar turno heredado",
@@ -13780,6 +13782,90 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "Despierto tarde",
+  "1325788bd8285c94": "Buenos días",
+  "50780e3107827bf1": "Buenas tardes",
+  "e11028a2f8da48ae": "Buenas noches",
+  "9e1e806eda6f1f32": "Recientes",
+  "bdb9ba59baf0723b": "Equipo",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te esperan · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " trabajando"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te esperan"
+  ],
+  "39c2495fdfdfecff": [
+    "Nada te necesita. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " trabajando."
+  ],
+  "118798e346fa7763": "Todo tranquilo. Empieza algo nuevo abajo.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " te necesitan"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " trabajando"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hilos"
+  ],
+  "da9ea5b042584463": "Nuevo chat",
+  "03d07a7c27ce6782": "Recibe un aviso cuando tu equipo te necesite",
+  "1a8b2b78e41045e8": "Activar notificaciones del teléfono",
+  "b5e1a518babe2868": "Tiene una pregunta para ti",
+  "9c0a8129eb2c5961": "Necesita tu aprobación",
+  "74a70575448e22cd": "Responder",
+  "30522fb3ff0f5cff": "Avisos en este dispositivo cuando un hilo necesita tu aprobación, hace una pregunta o termina, incluso con VZN cerrado.",
+  "73255f0267bdf728": "En el iPhone, toca Compartir y luego Agregar a pantalla de inicio. Abre VZN desde la pantalla de inicio y actívalo allí.",
+  "12592b05051d9b8c": "Los avisos del teléfono necesitan HTTPS. Activa Tailscale HTTPS en Compartir y acceso y abre VZN desde esa dirección.",
+  "1b4f9b5f6cf8e868": "Recibe avisos en tu teléfono cuando un hilo te necesite o termine. Abre un enlace de vinculación en el teléfono, agrega VZN a la pantalla de inicio y actívalo allí.",
+  "9d6e1815b5dc254e": "Dejar de avisar a {label}",
+  "55c4644734dd5eda": "Vincular un teléfono",
+  "cda43dcf92b37322": "(este dispositivo)",
+  "f88d7e6966a84608": "Enviar prueba",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " dispositivos reciben avisos de este equipo."
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13872,6 +13958,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "e9f09347eff086fe": "Tu equipo, desde tu teléfono",
+  "91e6985cff8583f0": "Abre un enlace de vinculación en tu teléfono y agrega VZN a la pantalla de inicio. Tendrás una pantalla principal con lo que te necesita, botones para aprobar y rechazar, tus Spaces y chats recientes. Activa allí las notificaciones del teléfono para recibir un aviso cuando un hilo te necesite o termine.",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",
