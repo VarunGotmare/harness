@@ -155,3 +155,13 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+/** The voice popup's own window sends what the person did (typed, pressed Enter, Tab, Esc). */
+export const VOICE_POPUP_ACTION_CHANNEL = "desktop:voice-popup-action";
+/** What the voice popup's window draws, relayed from the main renderer. */
+export const VOICE_POPUP_STATE_CHANNEL = "desktop:voice-popup-state";
+export const VOICE_POPUP_LEVELS_CHANNEL = "desktop:voice-popup-levels";
+/** Main renderer to main process: the popup's state, and whether it should be on screen. */
+export const VOICE_POPUP_UPDATE_CHANNEL = "desktop:voice-popup-update";
+export const VOICE_POPUP_LEVELS_UPDATE_CHANNEL = "desktop:voice-popup-levels-update";
+/** Main process to main renderer: the shortcut fired, or the person acted in the popup. */
+export const VOICE_POPUP_EVENT_CHANNEL = "desktop:voice-popup-event";

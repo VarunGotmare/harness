@@ -1109,6 +1109,49 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/** What the voice popup draws. The main renderer owns it; the popup window only shows it. */
+export interface DesktopVoicePopupState {
+  readonly visible: boolean;
+  readonly phase:
+    | "preparing"
+    | "listening"
+    | "transcribing"
+    | "ready"
+    | "sending"
+    | "sent"
+    | "error";
+  readonly committed: string;
+  readonly tentative: string;
+  /** Epoch ms the recording started, for the timer. */
+  readonly startedAt: number | null;
+  readonly destination: {
+    readonly kind: "new-chat" | "space" | "project" | "chat";
+    readonly label: string;
+  };
+  readonly agent: { readonly label: string; readonly color: string } | null;
+  readonly menu: {
+    readonly open: boolean;
+    readonly index: number;
+    readonly items: ReadonlyArray<{
+      readonly kind: "new-chat" | "space" | "project" | "chat" | "agent";
+      readonly label: string;
+      readonly detail: string;
+    }>;
+  };
+  readonly message: string | null;
+  readonly glowColors: ReadonlyArray<string>;
+}
+
+export type DesktopVoicePopupEvent =
+  | { readonly type: "open" }
+  | { readonly type: "shortcut" }
+  | { readonly type: "submit" }
+  | { readonly type: "cancel" }
+  | { readonly type: "input"; readonly text: string }
+  | { readonly type: "menu"; readonly move: -1 | 0 | 1 }
+  | { readonly type: "pick"; readonly index: number }
+  | { readonly type: "open-result" };
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1216,6 +1259,13 @@ export interface DesktopBridge {
   pasteAsText: () => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
+  /** Absent on desktop builds without the voice popup. */
+  voicePopup?: {
+    readonly update: (state: DesktopVoicePopupState) => void;
+    /** Column heights 0..1 for the popup's dot-matrix glow. */
+    readonly levels: (levels: ReadonlyArray<number>) => void;
+    readonly onEvent: (listener: (event: DesktopVoicePopupEvent) => void) => () => void;
+  };
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
   getWindowFullscreenState: () => boolean;
   onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;

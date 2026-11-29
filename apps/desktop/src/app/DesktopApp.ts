@@ -6,6 +6,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { DEFAULT_VOICE_POPUP_SETTINGS } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -40,6 +41,8 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { voicePopup } from "../voicePopup/VoicePopup.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -322,6 +325,22 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
   }
 
   yield* snapShot.initialize;
+  // The system-wide voice shortcut is optional; a failure here must never block startup.
+  yield* Effect.gen(function* () {
+    const runWithServices = Effect.runPromiseWith(yield* Effect.context<never>());
+    voicePopup.install({
+      preloadPath: environment.path.join(environment.dirname, "voice-popup-preload.cjs"),
+      platform: environment.platform,
+      ensureMain: () => runWithServices(desktopWindow.ensureMain),
+    });
+    const clientSettings = yield* (yield* DesktopClientSettings.DesktopClientSettings).get;
+    voicePopup.configure(
+      Option.match(clientSettings, {
+        onNone: () => DEFAULT_VOICE_POPUP_SETTINGS,
+        onSome: (settings) => settings.voicePopup,
+      }),
+    );
+  }).pipe(Effect.ignoreCause);
   // Only the user's own login shell PATH shows every t3 a new terminal runs; a fresh install has
   // no cached one. Without it, the command is left to Settings.
   const installCli = (yield* DesktopCliCommand.DesktopCliCommand).installOnFirstLaunch;

@@ -453,6 +453,18 @@ export const VoiceGlowSettings = Schema.Struct({
 });
 export type VoiceGlowSettings = typeof VoiceGlowSettings.Type;
 
+/** The popup a system-wide shortcut opens to dictate a prompt from any app (desktop only). */
+export const VoicePopupSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** An Electron accelerator, e.g. `CommandOrControl+Shift+Space`. */
+  shortcut: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+});
+export type VoicePopupSettings = typeof VoicePopupSettings.Type;
+export const DEFAULT_VOICE_POPUP_SETTINGS: VoicePopupSettings = {
+  enabled: true,
+  shortcut: "CommandOrControl+Shift+Space",
+};
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -636,6 +648,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(
       Effect.succeed({ enabled: true, active: "aurora", style: null, saved: [] }),
     ),
+  ),
+  voicePopup: VoicePopupSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_POPUP_SETTINGS)),
   ),
   speechRemoveFillerWords: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechPostProcessingPrompt: SpeechPostProcessingPromptSettings.pipe(
@@ -2243,6 +2258,7 @@ export const ClientSettingsPatch = Schema.Struct({
   speechSilenceFiltering: Schema.optionalKey(Schema.Boolean),
   speechStreaming: Schema.optionalKey(Schema.Boolean),
   voiceGlow: Schema.optionalKey(VoiceGlowSettings),
+  voicePopup: Schema.optionalKey(VoicePopupSettings),
   speechRemoveFillerWords: Schema.optionalKey(Schema.Boolean),
   speechPostProcessingPrompt: Schema.optionalKey(SpeechPostProcessingPromptSettings),
   speechCorrectionWord: Schema.optionalKey(SpeechCorrectionCue),
