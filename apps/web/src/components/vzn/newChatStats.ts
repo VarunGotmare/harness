@@ -107,3 +107,125 @@ export function topCounts(
     .slice(0, limit)
     .map(([name, count]) => ({ name, count }));
 }
+
+/** The longest run of active days in the set. */
+export function bestStreak(activeDays: ReadonlySet<string>): number {
+  const sorted = [...activeDays].toSorted();
+  let best = 0;
+  let run = 0;
+  let previous: Date | null = null;
+  for (const key of sorted) {
+    const [year, month, day] = key.split("-").map(Number);
+    const date = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
+    const next = previous ? new Date(previous) : null;
+    next?.setDate(next.getDate() + 1);
+    run = next && dayKey(next) === key ? run + 1 : 1;
+    best = Math.max(best, run);
+    previous = date;
+  }
+  return best;
+}
+
+const LEVEL_TITLES = [
+  "Rookie",
+  "Button Masher",
+  "Prompt Smith",
+  "Byte Knight",
+  "Code Ninja",
+  "Token Titan",
+  "Mainframe Mage",
+  "Neural Overlord",
+  "Singularity",
+  "Final Boss",
+] as const;
+
+export type LevelTier = "bronze" | "silver" | "gold" | "diamond" | "mythic";
+
+/** Tokens needed to reach `level`: 0, 200K, 600K, 1.4M, 3M… doubling the step each time. */
+export function levelThreshold(level: number): number {
+  return 200_000 * (2 ** Math.max(0, level - 1) - 1);
+}
+
+export interface Level {
+  readonly level: number;
+  readonly title: string;
+  readonly nextTitle: string;
+  readonly tier: LevelTier;
+  /** 0 to 1, how far through this level. */
+  readonly progress: number;
+  readonly toNext: number;
+}
+
+export function levelFor(tokens: number): Level {
+  let level = 1;
+  while (level < 99 && tokens >= levelThreshold(level + 1)) level += 1;
+  const floor = levelThreshold(level);
+  const ceiling = levelThreshold(level + 1);
+  const titleFor = (n: number) =>
+    LEVEL_TITLES[Math.min(n, LEVEL_TITLES.length) - 1] ?? "Final Boss";
+  const tiers: ReadonlyArray<LevelTier> = ["bronze", "silver", "gold", "diamond", "mythic"];
+  return {
+    level,
+    title: titleFor(level),
+    nextTitle: titleFor(level + 1),
+    tier: tiers[Math.min(tiers.length - 1, Math.floor((level - 1) / 2))] ?? "mythic",
+    progress: Math.min(1, Math.max(0, (tokens - floor) / (ceiling - floor))),
+    toNext: Math.max(0, ceiling - tokens),
+  };
+}
+
+export type BadgeId =
+  | "first-chat"
+  | "streak-3"
+  | "streak-7"
+  | "streak-30"
+  | "million-day"
+  | "night-owl"
+  | "crew-boss"
+  | "century";
+
+export interface BadgeInput {
+  readonly chats: ReadonlyArray<Pick<VznChat, "createdAt" | "agent">>;
+  readonly bestStreak: number;
+  readonly peakDayTokens: number;
+}
+
+export interface Badge {
+  readonly id: BadgeId;
+  readonly earned: boolean;
+  /** How close you are, e.g. "4 / 7", when it isn't earned yet. */
+  readonly progress: string | null;
+}
+
+/** The badge shelf, in display order. Everything is derived from data VZN already has. */
+export function badges(input: BadgeInput): ReadonlyArray<Badge> {
+  const agents = new Set(input.chats.flatMap((chat) => (chat.agent ? [chat.agent] : [])));
+  const nightOwl = input.chats.some((chat) => {
+    const hour = new Date(chat.createdAt).getHours();
+    return hour >= 0 && hour < 5;
+  });
+  const count = (have: number, need: number): Badge["progress"] =>
+    have >= need ? null : `${Math.floor(have)} / ${need}`;
+  const make = (id: BadgeId, earned: boolean, progress: string | null = null): Badge => ({
+    id,
+    earned,
+    progress: earned ? null : progress,
+  });
+  return [
+    make("first-chat", input.chats.length > 0),
+    make("streak-3", input.bestStreak >= 3, count(input.bestStreak, 3)),
+    make("streak-7", input.bestStreak >= 7, count(input.bestStreak, 7)),
+    make("million-day", input.peakDayTokens >= 1_000_000),
+    make("night-owl", nightOwl),
+    make("crew-boss", agents.size >= 3, count(agents.size, 3)),
+    make("century", input.chats.length >= 100, count(input.chats.length, 100)),
+    make("streak-30", input.bestStreak >= 30, count(input.bestStreak, 30)),
+  ];
+}
+
+/** Dots lit (0 to `rows`) for each day, scaled to the busiest day. A day with any use lights one. */
+export function dotHeights(tokens: ReadonlyArray<number>, rows: number): ReadonlyArray<number> {
+  const peak = Math.max(0, ...tokens);
+  if (peak <= 0) return tokens.map(() => 0);
+  return tokens.map((value) => (value <= 0 ? 0 : Math.max(1, Math.round((value / peak) * rows))));
+}

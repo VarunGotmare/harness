@@ -3076,3 +3076,125 @@ code {
     animation: none;
   }
 }
+
+/* VZN new chat stats: a small game HUD. One-shot entrances; only the streak flame keeps
+   moving, and it steps between two frames so it repaints a couple of times a second. */
+.vzn-stat-label {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.vzn-dot-today {
+  background: color-mix(in srgb, var(--primary) 55%, white);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 70%, transparent);
+}
+.vzn-streak-on {
+  background: #ffb547;
+  box-shadow: 0 0 6px color-mix(in srgb, #ffb547 55%, transparent);
+}
+.vzn-streak-today {
+  background: transparent;
+  outline: 1px dashed color-mix(in srgb, #ffb547 70%, transparent);
+}
+.vzn-new-tag {
+  background: #ff6fb1;
+  color: #000;
+}
+.vzn-bubble::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -5px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transform: translateY(-50%) rotate(45deg);
+}
+.vzn-badge {
+  transition:
+    translate 160ms ease-out,
+    rotate 160ms ease-out,
+    border-color 160ms;
+}
+.vzn-badge:hover {
+  border-color: color-mix(in srgb, var(--badge-hue) 50%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vzn-pop {
+    animation: vzn-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  }
+  .vzn-rise {
+    animation: vzn-rise 280ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+  }
+  .vzn-word {
+    animation: vzn-word 260ms ease-out both;
+  }
+  .vzn-crown {
+    animation: vzn-drop 500ms cubic-bezier(0.3, 1.6, 0.5, 1) 900ms both;
+  }
+  .vzn-emblem {
+    animation: vzn-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  }
+  .vzn-flame {
+    transform-origin: center bottom;
+    animation: vzn-flicker 0.9s steps(1, end) infinite;
+  }
+  .vzn-badge:hover {
+    translate: 0 -2px;
+    rotate: -4deg;
+  }
+  .vzn-badge-new::before {
+    content: "";
+    position: absolute;
+    inset: -50%;
+    background: linear-gradient(
+      115deg,
+      transparent 40%,
+      rgb(255 255 255 / 0.3) 50%,
+      transparent 60%
+    );
+    animation: vzn-shine 1.8s ease-in-out 3;
+  }
+}
+@keyframes vzn-pop {
+  from {
+    scale: 0;
+  }
+}
+@keyframes vzn-rise {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes vzn-word {
+  from {
+    opacity: 0;
+    translate: 0 2px;
+  }
+}
+@keyframes vzn-drop {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@keyframes vzn-flicker {
+  50% {
+    scale: 1 1.06;
+    translate: 0 -1px;
+  }
+}
+@keyframes vzn-shine {
+  from {
+    translate: -60% 0;
+  }
+  to {
+    translate: 60% 0;
+  }
+}

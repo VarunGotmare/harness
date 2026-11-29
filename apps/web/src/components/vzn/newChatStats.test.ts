@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { dayKey, forecastLimit, headlineLimits, streakDays, topCounts } from "./newChatStats";
+import {
+  badges,
+  bestStreak,
+  dayKey,
+  dotHeights,
+  forecastLimit,
+  headlineLimits,
+  levelFor,
+  levelThreshold,
+  streakDays,
+  topCounts,
+} from "./newChatStats";
 
 describe("streakDays", () => {
   const now = new Date(2026, 10, 27, 15);
@@ -93,5 +104,65 @@ describe("headlineLimits and topCounts", () => {
       { name: "Scout", count: 2 },
       { name: "Builder", count: 1 },
     ]);
+  });
+});
+
+describe("bestStreak", () => {
+  it("finds the longest run, across a month boundary", () => {
+    expect(
+      bestStreak(new Set(["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-03", "2026-11-04"])),
+    ).toBe(3);
+  });
+
+  it("is zero with no days", () => {
+    expect(bestStreak(new Set())).toBe(0);
+  });
+});
+
+describe("levelFor", () => {
+  it("starts at level 1", () => {
+    expect(levelFor(0)).toMatchObject({
+      level: 1,
+      title: "Rookie",
+      tier: "bronze",
+      progress: 0,
+      toNext: 200_000,
+    });
+  });
+
+  it("doubles the step each level", () => {
+    expect(levelThreshold(2)).toBe(200_000);
+    expect(levelThreshold(3)).toBe(600_000);
+    expect(levelFor(21_900_000)).toMatchObject({
+      level: 7,
+      title: "Mainframe Mage",
+      nextTitle: "Neural Overlord",
+      tier: "diamond",
+    });
+    expect(levelFor(21_900_000).toNext).toBe(25_400_000 - 21_900_000);
+  });
+});
+
+describe("badges", () => {
+  it("earns from chats, streaks and peak days", () => {
+    const shelf = badges({
+      chats: [
+        { createdAt: new Date(2026, 10, 27, 2).toISOString(), agent: "Forge" },
+        { createdAt: new Date(2026, 10, 27, 14).toISOString(), agent: "Scout" },
+      ],
+      bestStreak: 5,
+      peakDayTokens: 1_440_000,
+    });
+    const earned = shelf.filter((badge) => badge.earned).map((badge) => badge.id);
+    expect(earned).toEqual(["first-chat", "streak-3", "million-day", "night-owl"]);
+    expect(shelf.find((badge) => badge.id === "streak-7")?.progress).toBe("5 / 7");
+    expect(shelf.find((badge) => badge.id === "crew-boss")?.progress).toBe("2 / 3");
+  });
+});
+
+describe("dotHeights", () => {
+  it("scales to the busiest day and lights one dot for any use", () => {
+    expect(dotHeights([0, 10, 100, 50], 6)).toEqual([0, 1, 6, 3]);
+    expect(dotHeights([0, 0], 6)).toEqual([0, 0]);
   });
 });
