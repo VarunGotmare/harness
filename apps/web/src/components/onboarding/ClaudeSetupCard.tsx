@@ -58,7 +58,8 @@ function useClaudeSetup(environmentId: EnvironmentId) {
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- the first status read is the external sync this effect exists for
     poll();
-    const timer = ready || failed ? undefined : window.setInterval(poll, busy ? 900 : 15_000);
+    const timer =
+      (ready || failed) && !busy ? undefined : window.setInterval(poll, busy ? 900 : 15_000);
     window.addEventListener("focus", poll);
     return () => {
       window.clearInterval(timer);
@@ -175,10 +176,10 @@ export function ClaudeSetupCard({
             ready && "border-success/40",
           )}
         >
-          {busy || status === null ? (
-            <Spinner size="lg" tone="muted" />
-          ) : ready ? (
+          {ready ? (
             <CheckIcon className="size-5 text-success-foreground" />
+          ) : busy || status === null ? (
+            <Spinner size="lg" tone="muted" />
           ) : (
             <ClaudeAI className="size-5" />
           )}
