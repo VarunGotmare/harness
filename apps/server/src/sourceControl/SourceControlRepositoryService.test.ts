@@ -11,12 +11,14 @@ import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
   GitCommandError,
   SourceControlProviderError,
+  SourceControlRepositoryError,
   type SourceControlCloneRepositoryInput,
 } from "@t3tools/contracts";
 
@@ -26,6 +28,8 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "./SourceControlRepositoryService.ts";
+
+const isRepositoryError = Schema.is(SourceControlRepositoryError);
 
 const CLONE_URLS = {
   nameWithOwner: "octocat/t3code",
@@ -989,3 +993,55 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
     ),
   );
 });
+
+it.effect.each([
+  ["the same repository", "https://github.com/OctoCat/t3code.git", true],
+  ["another repository", "https://github.com/octocat/other.git", false],
+] as const)("reuses an earlier clone in the destination when it holds %s", ([, origin, reused]) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-existing-clone-" });
+    const destinationPath = path.join(parent, "t3code");
+    yield* fs.makeDirectory(path.join(destinationPath, ".git"), { recursive: true });
+    const realDestination = yield* fs.realPath(destinationPath);
+    const commands: Array<string> = [];
+    const clone = Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      return yield* service.cloneRepository({ remoteUrl: CLONE_URLS.url, destinationPath });
+    }).pipe(
+      Effect.provide(
+        layer({
+          git: {
+            execute: (input) =>
+              Effect.sync(() => {
+                commands.push(input.args[0]!);
+                const stdout =
+                  input.args[0] === "rev-parse"
+                    ? `${realDestination}\n`
+                    : input.args[0] === "remote"
+                      ? `${origin}\n`
+                      : "";
+                return { ...processOutput(), stdout };
+              }),
+          },
+        }),
+      ),
+    );
+
+    if (reused) {
+      assert.deepStrictEqual(yield* clone, {
+        cwd: destinationPath,
+        remoteUrl: origin,
+        repository: null,
+      });
+    } else {
+      const error = yield* Effect.flip(clone);
+      assert.include(
+        isRepositoryError(error) ? error.detail : "",
+        "Destination path already exists and is not empty.",
+      );
+    }
+    assert.notInclude(commands, "clone");
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

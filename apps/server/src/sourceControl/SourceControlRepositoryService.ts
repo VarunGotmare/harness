@@ -39,6 +39,7 @@ import * as SourceControlProvider from "@t3tools/source-control-core/server/Sour
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
+import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
 const isSourceControlProviderError = Schema.is(SourceControlProviderError);
 const isGitCommandError = Schema.is(GitCommandError);
@@ -460,10 +461,58 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * The destination when it already holds a clone of the requested remote. Clones VZN makes land
+   * in one shared folder per repository, so adding a repository a second time (to another Space,
+   * or after the first project went away) finds the earlier clone there.
+   */
+  const findExistingClone = Effect.fn("SourceControlRepositoryService.findExistingClone")(
+    function* (input: SourceControlCloneRepositoryInput) {
+      const remoteUrl = input.remoteUrl?.trim();
+      if (!remoteUrl) return null;
+      const destinationPath = yield* normalizeDestinationPath(input.destinationPath);
+      if (!(yield* fileSystem.exists(destinationPath).pipe(Effect.orElseSucceed(() => false)))) {
+        return null;
+      }
+      const read = (args: ReadonlyArray<string>) =>
+        git
+          .execute({
+            operation: "SourceControlRepositoryService.findExistingClone",
+            cwd: destinationPath,
+            args,
+            allowNonZeroExit: true,
+            timeoutMs: 5_000,
+          })
+          .pipe(
+            Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : null)),
+            Effect.orElseSucceed(() => null),
+          );
+      const topLevel = yield* read(["rev-parse", "--show-toplevel"]);
+      const realDestination = yield* fileSystem
+        .realPath(destinationPath)
+        .pipe(Effect.orElseSucceed(() => destinationPath));
+      // A folder inside some other checkout reports that checkout's origin.
+      if (topLevel === null || path.resolve(topLevel) !== path.resolve(realDestination)) {
+        return null;
+      }
+      const origin = yield* read(["remote", "get-url", "origin"]);
+      if (origin === null || normalizeGitRemoteUrl(origin) !== normalizeGitRemoteUrl(remoteUrl)) {
+        return null;
+      }
+      return {
+        cwd: destinationPath,
+        remoteUrl: redactRemoteUrl(origin),
+        repository: null,
+      } satisfies SourceControlCloneRepositoryResult;
+    },
+  );
+
   const cloneRepository = Effect.fn("SourceControlRepositoryService.cloneRepository")(function* (
     input: SourceControlCloneRepositoryInput,
     options?: SourceControlCloneOptions,
   ) {
+    const existing = yield* findExistingClone(input);
+    if (existing !== null) return existing;
     const prepared = yield* prepareClone(input);
     const httpsUrl = httpsFallbackUrl(input, prepared);
     const remoteUrl = yield* runClone(
