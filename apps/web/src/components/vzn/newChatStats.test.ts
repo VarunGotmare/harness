@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  badgeLevel,
   badges,
   bestStreak,
   dayKey,
@@ -144,19 +145,38 @@ describe("levelFor", () => {
 });
 
 describe("badges", () => {
-  it("earns from chats, streaks and peak days", () => {
+  it("levels each badge from your own activity", () => {
     const shelf = badges({
       chats: [
-        { createdAt: new Date(2026, 10, 27, 2).toISOString(), agent: "Forge" },
-        { createdAt: new Date(2026, 10, 27, 14).toISOString(), agent: "Scout" },
+        // Saturday 2 AM: a night owl and weekend chat.
+        { createdAt: new Date(2026, 10, 28, 2).toISOString(), agent: "Forge", project: "server" },
+        // Friday 7 AM: an early bird.
+        { createdAt: new Date(2026, 10, 27, 7).toISOString(), agent: "Scout", project: "web" },
+        { createdAt: new Date(2026, 10, 27, 14).toISOString(), agent: null, project: "web" },
       ],
-      bestStreak: 5,
+      bestStreak: 8,
       peakDayTokens: 1_440_000,
     });
-    const earned = shelf.filter((badge) => badge.earned).map((badge) => badge.id);
-    expect(earned).toEqual(["first-chat", "streak-3", "million-day", "night-owl"]);
-    expect(shelf.find((badge) => badge.id === "streak-7")?.progress).toBe("5 / 7");
-    expect(shelf.find((badge) => badge.id === "crew-boss")?.progress).toBe("2 / 3");
+    const levels = Object.fromEntries(shelf.map((badge) => [badge.id, badge.level]));
+    expect(levels).toEqual({
+      chatter: 1,
+      streak: 2,
+      "big-day": 2,
+      "crew-boss": 1,
+      "night-owl": 1,
+      "early-bird": 1,
+      explorer: 1,
+      weekender: 1,
+    });
+    expect(shelf.find((badge) => badge.id === "streak")).toMatchObject({
+      tier: "silver",
+      next: 14,
+    });
+  });
+
+  it("is locked below the first goal and stops at mythic", () => {
+    expect(badgeLevel("streak", 2)).toMatchObject({ level: 0, tier: null, next: 3 });
+    expect(badgeLevel("streak", 150)).toMatchObject({ level: 5, tier: "mythic", next: null });
   });
 });
 

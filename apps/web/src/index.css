@@ -3148,6 +3148,9 @@ code {
     translate: 0 -2px;
     rotate: -4deg;
   }
+  .vzn-badge-mythic {
+    box-shadow: 0 0 10px color-mix(in srgb, #ff7fc0 35%, transparent);
+  }
   .vzn-badge-new::before {
     content: "";
     position: absolute;

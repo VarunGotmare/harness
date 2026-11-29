@@ -9,8 +9,10 @@ import { useVznData, type VznLimitWindow } from "./mods/useVznData";
 import {
   activeDaySet,
   type Badge,
+  BADGE_TIERS,
   type BadgeId,
   type LevelTier,
+  MAX_BADGE_LEVEL,
   badges,
   bestStreak,
   dayKey,
@@ -102,37 +104,37 @@ const COLD_FLAME = {
 };
 
 const BADGE_ART: Record<BadgeId, { readonly hue: string; readonly sprite: Sprite }> = {
-  "first-chat": {
+  chatter: {
     hue: "#5b8cff",
     sprite: [".aaaaa.", "aaaaaaa", "abababa", "aaaaaaa", ".aaaaa.", ".a.....", "a......"],
   },
-  "streak-3": {
+  streak: {
     hue: "#ffb547",
     sprite: ["...a...", "..aa.a.", "..aaaa.", ".aabaa.", "aabbbaa", "abbbbba", ".abbba."],
   },
-  "streak-7": {
-    hue: "#ff7a45",
-    sprite: ["aaaaaaa", "abbbbba", "a....a.", "....a..", "...a...", "..a....", "..a...."],
-  },
-  "million-day": {
+  "big-day": {
     hue: "#a98bff",
     sprite: ["aaaaaaa", "a.aaa.a", "a.aaa.a", ".aaaaa.", "..aaa..", "...a...", "..aaa.."],
-  },
-  "night-owl": {
-    hue: "#ff6fb1",
-    sprite: ["a.....a", "aaaaaaa", "abaaaba", "aaaaaaa", "aa.a.aa", ".aaaaa.", "..a.a.."],
   },
   "crew-boss": {
     hue: "#3fd68b",
     sprite: ["a..a..a", "aa.a.aa", "aaaaaaa", "abaaaba", "aaaaaaa", ".aaaaa.", "......."],
   },
-  century: {
-    hue: "#5bd6ff",
-    sprite: ["a.aa.aa", "aabbabb", "a.abaab", "a.abaab", "a.abaab", "aaaabba", "......."],
+  "night-owl": {
+    hue: "#ff6fb1",
+    sprite: ["a.....a", "aaaaaaa", "abaaaba", "aaaaaaa", "aa.a.aa", ".aaaaa.", "..a.a.."],
   },
-  "streak-30": {
+  "early-bird": {
     hue: "#ffd25b",
-    sprite: [".aaaaa.", "aabbbaa", "abbbbba", "abbbbba", ".abbba.", "..aaa..", ".aaaaa."],
+    sprite: ["a..a..a", ".a...a.", "..aaa..", "aaabaaa", "..aaa..", ".a...a.", "a..a..a"],
+  },
+  explorer: {
+    hue: "#5bd6ff",
+    sprite: ["..aaa..", ".aaaaa.", "aabbbaa", "aabbbaa", ".aaaaa.", "..aaa..", "...a..."],
+  },
+  weekender: {
+    hue: "#ff7a45",
+    sprite: ["a.....a", "aaaaaaa", "a.....a", "a.b.b.a", "a.....a", "a.b.b.a", "aaaaaaa"],
   },
 };
 
@@ -539,48 +541,79 @@ function DaysCard({
   );
 }
 
-const SEEN_KEY = "vzn:seen-badges";
+const SEEN_KEY = "vzn:badge-levels";
 
-function readSeen(): Set<string> | null {
+function readSeen(): Record<string, number> | null {
   try {
     const raw = localStorage.getItem(SEEN_KEY);
-    return raw ? new Set(JSON.parse(raw) as string[]) : null;
+    return raw ? (JSON.parse(raw) as Record<string, number>) : null;
   } catch {
     return null;
   }
 }
 
-function useBadgeCopy(): Record<BadgeId, { name: string; how: string }> {
+function useBadgeCopy() {
   const gt = useGT();
-  return {
-    "first-chat": { name: gt("Hello world"), how: gt("Start your first chat") },
-    "streak-3": { name: gt("On a roll"), how: gt("Chat 3 days in a row") },
-    "streak-7": { name: gt("Full week"), how: gt("Chat 7 days in a row") },
-    "million-day": { name: gt("Million-token day"), how: gt("Use 1M tokens in one day") },
-    "night-owl": { name: gt("Night owl"), how: gt("Start a chat between midnight and 5 AM") },
-    "crew-boss": { name: gt("Crew boss"), how: gt("Give work to 3 different agents") },
-    century: { name: gt("Century"), how: gt("Start 100 chats") },
-    "streak-30": { name: gt("Unstoppable"), how: gt("Chat 30 days in a row") },
+  const names: Record<BadgeId, string> = {
+    chatter: gt("Chatterbox"),
+    streak: gt("On fire"),
+    "big-day": gt("Big day"),
+    "crew-boss": gt("Crew boss"),
+    "night-owl": gt("Night owl"),
+    "early-bird": gt("Early bird"),
+    explorer: gt("Explorer"),
+    weekender: gt("Weekender"),
   };
+  const goal = (id: BadgeId, target: number) => {
+    switch (id) {
+      case "chatter":
+        return gt("Start {count} chats", { count: target });
+      case "streak":
+        return gt("Chat {count} days in a row", { count: target });
+      case "big-day":
+        return gt("Use {tokens} tokens in one day", { tokens: formatTokens(target) });
+      case "crew-boss":
+        return gt("Give {count} chats to an agent", { count: target });
+      case "night-owl":
+        return gt("Start {count} chats between midnight and 5 AM", { count: target });
+      case "early-bird":
+        return gt("Start {count} chats between 5 and 8 AM", { count: target });
+      case "explorer":
+        return gt("Chat in {count} different projects", { count: target });
+      case "weekender":
+        return gt("Start {count} chats on weekends", { count: target });
+    }
+  };
+  const tiers: Record<LevelTier, string> = {
+    bronze: gt("Bronze"),
+    silver: gt("Silver"),
+    gold: gt("Gold"),
+    diamond: gt("Diamond"),
+    mythic: gt("Mythic"),
+  };
+  return { names, goal, tiers };
 }
 
-/** Badges earned since the last visit; the first visit marks everything seen. */
-function useFreshBadges(earnedIds: ReadonlyArray<BadgeId>): ReadonlySet<BadgeId> {
+/** Badges that levelled up since the last visit; the first visit marks everything seen. */
+function useFreshBadges(shelf: ReadonlyArray<Badge>): ReadonlySet<BadgeId> {
   const [fresh] = useState(() => {
     const seen = readSeen();
-    return new Set(seen ? earnedIds.filter((id) => !seen.has(id)) : []);
+    if (!seen) return new Set<BadgeId>();
+    return new Set(
+      shelf.filter((badge) => badge.level > (seen[badge.id] ?? 0)).map((badge) => badge.id),
+    );
   });
-  const earnedKey = earnedIds.join(",");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers seen badges in localStorage, an external store
+  const levelsKey = JSON.stringify(
+    Object.fromEntries(shelf.map((badge) => [badge.id, badge.level])),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers seen badge levels in localStorage, an external store
   useEffect(() => {
     try {
-      const seen = readSeen() ?? new Set<string>();
-      for (const id of earnedKey.split(",")) if (id) seen.add(id);
-      localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
+      localStorage.setItem(SEEN_KEY, levelsKey);
     } catch {
-      // Storage can be unavailable; badges then just never shimmer.
+      // Storage can be unavailable; level-ups then just never shimmer.
     }
-  }, [earnedKey]);
+  }, [levelsKey]);
   return fresh;
 }
 
@@ -593,12 +626,19 @@ function BadgeShelf({
 }) {
   const gt = useGT();
   const copy = useBadgeCopy();
-  const earned = shelf.filter((badge) => badge.earned).length;
+  const levels = shelf.reduce((sum, badge) => sum + badge.level, 0);
   return (
-    <Card label={gt("Badges")} aside={gt("{earned} / {total}", { earned, total: shelf.length })}>
+    <Card
+      label={gt("Badges")}
+      aside={gt("{levels} / {total} levels", {
+        levels,
+        total: shelf.length * MAX_BADGE_LEVEL,
+      })}
+    >
       <div className="grid grid-cols-4 gap-1.5">
         {shelf.map((badge, index) => {
           const art = BADGE_ART[badge.id];
+          const tier = badge.tier ? TIERS[badge.tier] : null;
           const isNew = fresh.has(badge.id);
           return (
             <Tooltip key={badge.id}>
@@ -606,32 +646,58 @@ function BadgeShelf({
                 render={
                   <button
                     type="button"
-                    aria-label={copy[badge.id].name}
+                    aria-label={copy.names[badge.id]}
                     className={cn(
-                      "vzn-badge vzn-pop relative grid aspect-[4/3] place-items-center overflow-hidden rounded-lg border bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                      !badge.earned && "opacity-35 grayscale",
+                      "vzn-badge vzn-pop relative grid aspect-[4/3] place-items-center content-center gap-1 overflow-hidden rounded-lg border bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      !tier && "opacity-35 grayscale",
                       isNew && "vzn-badge-new",
+                      badge.tier === "mythic" && "vzn-badge-mythic",
                     )}
                     style={
                       {
                         animationDelay: `${200 + index * 50}ms`,
                         "--badge-hue": art.hue,
+                        borderColor: tier
+                          ? `color-mix(in srgb, ${tier.light} 55%, transparent)`
+                          : undefined,
                       } as CSSProperties
                     }
                   />
                 }
               >
-                <Pixels palette={{ a: art.hue, b: "#ffffff" }} size={20} sprite={art.sprite} />
+                <Pixels palette={{ a: art.hue, b: "#ffffff" }} size={18} sprite={art.sprite} />
+                <span className="flex gap-0.5" aria-hidden>
+                  {BADGE_TIERS.map((name, pip) => (
+                    <span
+                      className={cn("size-1 rounded-xs", pip >= badge.level && "bg-foreground/12")}
+                      key={name}
+                      style={pip < badge.level && tier ? { background: tier.light } : undefined}
+                    />
+                  ))}
+                </span>
                 {isNew ? (
                   <span className="absolute top-0.5 right-0.5 vzn-new-tag rounded-xs px-0.5 font-bold font-mono text-5xs leading-tight">
-                    <T>NEW</T>
+                    {badge.level === 1 ? <T>NEW</T> : <T>UP</T>}
                   </span>
                 ) : null}
               </TooltipTrigger>
               <TooltipPopup>
-                <div className="font-medium">{copy[badge.id].name}</div>
+                <div className="font-medium">
+                  {copy.names[badge.id]}
+                  {badge.tier ? (
+                    <span style={{ color: tier?.light }}>
+                      {" "}
+                      · {copy.tiers[badge.tier]}{" "}
+                      {gt("{level}/{max}", { level: badge.level, max: MAX_BADGE_LEVEL })}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="text-muted-foreground">
-                  {[copy[badge.id].how, badge.progress].filter(Boolean).join(" · ")}
+                  {badge.next === null
+                    ? gt("Maxed out. Legendary.")
+                    : `${gt("Next:")} ${copy.goal(badge.id, badge.next)} · ${
+                        badge.id === "big-day" ? formatTokens(badge.value) : badge.value
+                      } / ${badge.id === "big-day" ? formatTokens(badge.next) : badge.next}`}
                 </div>
               </TooltipPopup>
             </Tooltip>
@@ -672,7 +738,7 @@ export function VznNewChatStats() {
     bestStreak: Math.max(streak, bestStreak(active)),
     peakDayTokens: Math.max(0, ...(data.usage?.days ?? []).map((day) => day.tokens)),
   });
-  const fresh = useFreshBadges(shelf.filter((badge) => badge.earned).map((badge) => badge.id));
+  const fresh = useFreshBadges(shelf);
   if (!prefs.newChatStats) return null;
 
   const lead = leadAgent(data.agentList);
@@ -692,8 +758,14 @@ export function VznNewChatStats() {
       limit: limit.label,
     });
   } else if (firstFresh) {
-    state = "needs-you";
-    line = gt("New badge unlocked: {badge}!", { badge: copy[firstFresh.id].name });
+    state = "working";
+    line =
+      firstFresh.level === 1 || !firstFresh.tier
+        ? gt("New badge unlocked: {badge}!", { badge: copy.names[firstFresh.id] })
+        : gt("{badge} levelled up to {tier}!", {
+            badge: copy.names[firstFresh.id],
+            tier: copy.tiers[firstFresh.tier],
+          });
   } else if (todayActive && streak > 1) {
     state = "working";
     line =
