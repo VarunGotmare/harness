@@ -322,7 +322,8 @@ function LeadComposer({
           onClick={() => onEdit(lead)}
           className="absolute top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 cursor-pointer justify-items-center gap-1 text-xs"
         >
-          <span className="rounded-full" style={{ boxShadow: `0 0 60px 6px ${lead.hex}33` }}>
+          {/* A drop shadow follows the face's own outline, square emoticon or round buddy. */}
+          <span className="block" style={{ filter: `drop-shadow(0 0 22px ${lead.hex}55)` }}>
             <AgentFace agent={lead} state={stateOf(lead)} size={80} animated />
           </span>
           <span className="font-medium">{lead.label}</span>
