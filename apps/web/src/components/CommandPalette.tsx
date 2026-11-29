@@ -72,6 +72,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HistoryIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -94,6 +95,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { openThreadReplay } from "./chat/threadReplayStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -1475,6 +1477,20 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "chat.find",
       run: async () => {
         openThreadFind(activeThreadKey);
+      },
+    });
+  }
+
+  if (activeThreadKey !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "replay-current-thread",
+      title: gt("Replay thread"),
+      description: gt("Scrub through every step, diff and file this thread touched"),
+      searchTerms: ["replay", "history", "timeline", "rewind", "scrub", "session"],
+      icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openThreadReplay(activeThreadKey);
       },
     });
   }

@@ -86,6 +86,7 @@ import {
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
+  type RunId,
   type ScopedThreadRef,
   type ThreadId,
   ProviderInteractionMode,
@@ -172,9 +173,19 @@ import {
   derivePhase,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
+  deriveRevertTurnCountByUserMessageId,
   findRevertCheckpoint,
   isLatestRunSettled,
 } from "../session-logic";
+import { ThreadReplayDialog } from "./chat/ThreadReplayDialog";
+import {
+  closeThreadReplay,
+  openThreadReplay,
+  revealMessageInTimeline,
+  useThreadReplayStore,
+} from "./chat/threadReplayStore";
+
+const EMPTY_REVERT_TURN_COUNTS: ReadonlyMap<MessageId, number> = new Map();
 import { type LegendListRef } from "@legendapp/list/react";
 import { useWorkspaceRevision } from "../hooks/useWorkspaceRevision";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
@@ -193,6 +204,7 @@ import {
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "../rightPanelStore";
+import { useDiffPanelStore } from "../diffPanelStore";
 import { isPreviewSupportedInRuntime, useThreadPreviewState } from "../previewStateStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import {
@@ -3092,6 +3104,30 @@ export default function ChatView(props: ChatViewProps) {
       composerDraftTarget,
       setThreadError,
     });
+  const replayOpen = useThreadReplayStore(
+    (state) => isServerThread && !embedded && state.openThreadKey === displayedTimelineKey,
+  );
+  const openThreadReplayStable = useStableCallback((threadRef: ScopedThreadRef) => {
+    if (isServerThread && !embedded && scopedThreadKey(threadRef) === activeThreadKey) {
+      openThreadReplay(displayedTimelineKey);
+    }
+  });
+  const replayRevertTurnCounts =
+    replayOpen && supportsConversationRollback
+      ? deriveRevertTurnCountByUserMessageId({
+          timelineEntries,
+          checkpoints: turnDiffSummaries,
+          threadStartCheckpointAvailable,
+          availableRevertTurnCounts,
+          unsettledRunId: activeRunningTurnId,
+        })
+      : EMPTY_REVERT_TURN_COUNTS;
+  const openReplayTurnDiff = (runId: RunId, filePath?: string) => {
+    if (!activeThreadRef) return;
+    closeThreadReplay();
+    useDiffPanelStore.getState().selectTurn(activeThreadRef, runId, filePath);
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+  };
   const onCompactContext = () => {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt("Failed to compact context."));
@@ -3624,6 +3660,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              {...(isServerThread && !embedded ? { onReplayThread: openThreadReplayStable } : {})}
             />
           </header>
         )}
@@ -4344,6 +4381,40 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
+      {isServerThread && !embedded ? (
+        <ThreadReplayDialog
+          open={replayOpen}
+          onOpenChange={(open) => {
+            if (!open) closeThreadReplay();
+          }}
+          threadTitle={activeThread.title}
+          threadDetailRef={routeThreadDetailRef}
+          environmentId={activeThread.environmentId}
+          entriesInput={timelineEntriesInput}
+          workspaceRoot={activeWorkspaceRoot}
+          checkpoints={turnDiffSummaries}
+          revertTurnCountByUserMessageId={replayRevertTurnCounts}
+          timestampFormat={timestampFormat}
+          onShowInChat={(messageId) => revealMessageInTimeline(displayedTimelineKey, messageId)}
+          onOpenToolDiff={(target) => {
+            closeThreadReplay();
+            onOpenToolDiffStable(target);
+          }}
+          onOpenTurnDiff={openReplayTurnDiff}
+          onFork={async (input) => {
+            closeThreadReplay();
+            await onForkFromRunStable(input);
+          }}
+          {...(canOperateThread
+            ? {
+                onRewind: (turnCount: number, messageId: MessageId) => {
+                  closeThreadReplay();
+                  onRevertTimelineTurnStable(turnCount, messageId);
+                },
+              }
+            : {})}
+        />
+      ) : null}
       {embedded ? null : <LinkPullRequestDialogHost />}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost threadKey={routeThreadKey} />
