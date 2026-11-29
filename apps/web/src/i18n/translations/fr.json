@@ -1863,6 +1863,8 @@
   "e510d9a7b684fbfe": "Trier un ticket",
   "c8d24dcefb8047bb": "Un agent examine un problème de VZN et vous aide à ouvrir un ticket",
   "44e13c9deb30e03c": "Rechercher dans le fil actuel",
+  "9b53371b58583e14": "Replay thread",
+  "e5c8ef7ed13c34b2": "Scrub through every step, diff and file this thread touched",
   "2a5cc71a171eca12": "Rechercher dans la page du navigateur",
   "f496ce44f0581269": "Copier le lien du prompt",
   "8956e2bf9ebef228": "Copier le lien du prompt avec le dépôt et le modèle",
@@ -3278,10 +3280,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3293,10 +3292,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -4451,6 +4447,55 @@
   ],
   "3237699bd13dd4bb": "Arrêter le sous-agent",
   "075398ac562d74b0": "Déconnecter la session de l’agent",
+  "e494f828e1ac6015": "You asked",
+  "16c8fbda6a64d3be": "Reply",
+  "7410f67936acabf9": "Thinking",
+  "c4e0dcfa14d8e903": "Command",
+  "b00bb66bdfe9885d": "File edit",
+  "d76e7c511cf80b8e": "Plan",
+  "e97dc6042b2acf94": "Error",
+  "2f3e20bc9caf4044": "Event",
+  "a6035d31f0d51243": "Step {step} of {total}",
+  "c43a66406111d3e9": "Turn {turn} of {turns}",
+  "d18107d06a0eb562": "Tour précédent",
+  "4dd64d562cb56778": "Previous step",
+  "2ca561694eb0463f": "Pause",
+  "e74e78cfc009ea56": "Play",
+  "d74292c42d77e55e": "Next step",
+  "9bcc51263774b2ff": "Tour suivant",
+  "39f23d509259a0d5": "Playback speed {speed}x",
+  "e9d6e683a0fa3d26": "Start a new thread with everything up to the end of turn {turn}",
+  "8e97aafde38c6456": "Undo turn {turn} and everything after it, and put its prompt back",
+  "ba13de19c088369a": "Steps",
+  "2172da058bc118f6": "Go to the last edit of {path}",
+  "03e19d8c27a916b4": "Replay position",
+  "7d5ca60c86512489": "This turn has no saved snapshot.",
+  "076593910487cc31": "This turn changed no files.",
+  "d860d33f3e804319": "Nothing to replay yet",
+  "6a4c8283283e99d5": "Once this thread has run, you can scrub through every step here.",
+  "8dd9d6a52f3dd876": "Replay",
+  "2fdcf3123f8fbd15": "← → step · Shift jumps turns · Space plays",
+  "1d3ee41e71d808d3": "Show in chat",
+  "8aef3208c5e7c619": "Fork from here",
+  "9387f276b8c42304": "Rewind to this turn",
+  "1743a208613fe959": "Files touched so far",
+  "3a38b76373501b66": "No files edited yet.",
+  "7a4e5e17bc86fd03": "Start",
+  "62e9c1042298d66f": "prompts",
+  "ffdbe93c3431dc03": "edits",
+  "dceb9f6689b20e74": "errors",
+  "d19e0dda0828003c": "Now",
+  "1168d0b54232a485": "Failed",
+  "55b936e3014e16c8": "Ouvrir le diff",
+  "9013f8a4b6bba7b1": [
+    "Turn ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " changes"
+  ],
   "f169e59fe234e9f1": "Impossible d’ajouter {name}",
   "1de933b25248e5aa": "Dépôt {name}",
   "94662355bd93e456": "Pas un dépôt Git",
@@ -4502,8 +4547,6 @@
   "72f8e14b1246d224": "Répondre à cette réponse",
   "01d7728e893c281d": "Aller au message : {text}",
   "e5428a0daffa236c": "Message de l’utilisateur",
-  "d18107d06a0eb562": "Tour précédent",
-  "9bcc51263774b2ff": "Tour suivant",
   "570979af44ad1b2d": "Message de l’utilisateur",
   "f7e17fa98210e03d": "Déposez des fichiers pour les joindre",
   "05d9e1b5134052c8": "Faire défiler jusqu’à la fin",
@@ -4725,7 +4768,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Ouvrir le diff",
   "83c29850641c8935": "En file d’attente",
   "8402f099f88fd0e0": "En cours",
   "c5f5b73e92221a6a": "En attente",
@@ -12088,6 +12130,8 @@
   "f1122dcb3209f91b": "fil délai activité barre latérale",
   "c62e6427de46783e": "notification son alerte fin saisie approbation bureau",
   "39267ba6064b8fac": "notification toast popup fin saisie approbation échec",
+  "21de84cd1bd293cb": "Notifications du téléphone",
+  "bded391b8bf54818": "téléphone mobile iphone android push écran d'accueil compagnon pwa phone",
   "c32fde5fa4e76709": "langue traduction locale english anglais deutsch allemand español espagnol français french português portugais brasil brésilien chinois 中文 japonais 日本語 coréen 한국어 russe русский suédois swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "horodatage horloge locale système navigateur os 12 heures 24 heures",
   "23f7dd84f1f777f0": "sortie jeton paragraphe mis en tampon attendre tour ancien",
@@ -12537,6 +12581,7 @@
   "a35786495a908d4a": "Sortie",
   "a8bfe0a7539829e8": "Économies de cache",
   "0886cdaa4f5357cf": "Répartition de l’utilisation",
+  "bdb9ba59baf0723b": "Équipe",
   "d89ad31bf0aebe92": "Heure",
   "5e2236ccf9b5ffba": "Jour",
   "c400ae5f6f27b81d": "Répartition de l’utilisation dans le temps",
@@ -12623,6 +12668,13 @@
   "37069a5ef57ee9fa": "Coût par heure et par fournisseur",
   "aa73a1b4208bc912": "Tokens traités par jour et par fournisseur",
   "5c3c0e3a9f3e4717": "Coût par jour et par fournisseur",
+  "4f7ce43b9ea31ded": "No crew member",
+  "86b1b1bdb323ad89": "1 thread",
+  "aaabbc8266e99034": "{count} threads",
+  "59a63084e5aa31b9": "Deleted thread",
+  "1bced47f9b9d10dc": "Crew member",
+  "c15316c5c90d74df": "Update this computer's server to see usage by thread.",
+  "12a7ba040f739fc1": "No thread activity in this window.",
   "0bd41ff995d36a66": "Lecture du cache",
   "3f0dfe0cb15a3272": "Écriture du cache",
   "1c9d860be42b1c02": "Sortie",
@@ -12867,7 +12919,6 @@
   "c9c71a0844e93b7d": "Motion: Reduced",
   "66ea3381e51ec950": "Show agents panel",
   "9ff24d7dee142e33": "Hide agents panel",
-  "d19e0dda0828003c": "Now",
   "37e8aca9f358a91f": "Recent",
   "4e87e902dffe3485": "Run",
   "9dc30e0b241d564f": "Elapsed",
@@ -13233,6 +13284,8 @@
   "c6912e1276e966d6": "Start a space",
   "9b7d55da2f9712c9": "All spaces",
   "30747efa8ac3ed5e": "{count} more spaces",
+  "eaa290074c836da3": "Still working",
+  "25afdc5ad2d5c782": "Thread updates",
   "90585f4150afc7b3": "Archived",
   "9180c8bd9c6572e1": "Recent activity",
   "b5882cb421dfeda8": "Date created",
@@ -13841,6 +13894,89 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "Couche-tard",
+  "1325788bd8285c94": "Bonjour",
+  "50780e3107827bf1": "Bon après-midi",
+  "e11028a2f8da48ae": "Bonsoir",
+  "9e1e806eda6f1f32": "Récents",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " vous attendent · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " au travail"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " vous attendent"
+  ],
+  "39c2495fdfdfecff": [
+    "Rien ne vous attend. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " au travail."
+  ],
+  "118798e346fa7763": "Tout est calme. Lancez quelque chose ci-dessous.",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ont besoin de vous"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " au travail"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " fils"
+  ],
+  "da9ea5b042584463": "Nouveau chat",
+  "03d07a7c27ce6782": "Soyez prévenu quand votre équipe a besoin de vous",
+  "1a8b2b78e41045e8": "Activer les notifications du téléphone",
+  "b5e1a518babe2868": "A une question pour vous",
+  "9c0a8129eb2c5961": "Attend votre approbation",
+  "74a70575448e22cd": "Répondre",
+  "30522fb3ff0f5cff": "Alertes sur cet appareil quand un fil attend votre approbation, pose une question ou se termine, même quand VZN est fermé.",
+  "73255f0267bdf728": "Sur iPhone, touchez Partager, puis Sur l'écran d'accueil. Ouvrez VZN depuis l'écran d'accueil et activez-le là.",
+  "12592b05051d9b8c": "Les alertes du téléphone nécessitent HTTPS. Activez Tailscale HTTPS dans Partage et accès, puis ouvrez VZN depuis cette adresse.",
+  "1b4f9b5f6cf8e868": "Recevez des alertes sur votre téléphone quand un fil a besoin de vous ou se termine. Ouvrez un lien d'appairage sur le téléphone, ajoutez VZN à l'écran d'accueil, puis activez-le là.",
+  "9d6e1815b5dc254e": "Arrêter les alertes vers {label}",
+  "55c4644734dd5eda": "Appairer un téléphone",
+  "cda43dcf92b37322": "(cet appareil)",
+  "f88d7e6966a84608": "Envoyer un test",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " appareils reçoivent des alertes de cet ordinateur."
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13933,8 +14069,18 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "5211e923e920fe05": "Spaces keep you posted",
+  "f7ae4148ea326df3": "When a thread in a Space finishes, fails or needs you, the Space's main chat gets an update. Threads that land close together share one update, grouped into Needs you, Failed, Done and Still working. Click a thread to open it beside the chat. Routine progress stays in the thread.",
   "0d8bb5cc4f8006d6": "Smart project memory",
   "0308dd8257e2a992": "When a decision comes up in chat, the agent suggests saving it as a card: Save, Edit or Dismiss. Every later thread in the Space or project reads what you saved. See and edit it all under Context > Memory, or in project settings.",
+  "083dea8e367d5bdb": "Les transferts restent visibles",
+  "cf7c0294d838dc33": "L'aperçu des transferts est désormais en haut du panneau des agents : une longue équipe ne le pousse plus hors de vue.",
+  "ddf7e4c15d1f9136": "See what each thread costs",
+  "94ad627a4d9f6621": "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
+  "256b3c63dc6103e0": "Replay a thread",
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "e9f09347eff086fe": "Votre équipe, depuis votre téléphone",
+  "91e6985cff8583f0": "Ouvrez un lien d'appairage sur votre téléphone et ajoutez VZN à l'écran d'accueil. Vous obtenez un accueil mobile avec ce qui vous attend, des boutons Approuver et Refuser, vos Spaces et vos chats récents. Activez-y les notifications du téléphone pour être prévenu quand un fil a besoin de vous ou se termine.",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",
@@ -13958,154 +14104,5 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
-  "bdb9ba59baf0723b": "Crew",
-  "4f7ce43b9ea31ded": "No crew member",
-  "86b1b1bdb323ad89": "1 thread",
-  "aaabbc8266e99034": "{count} threads",
-  "59a63084e5aa31b9": "Deleted thread",
-  "1bced47f9b9d10dc": "Crew member",
-  "c15316c5c90d74df": "Update this computer's server to see usage by thread.",
-  "12a7ba040f739fc1": "No thread activity in this window.",
-  "5ae2e7d54102e6eb": "Notes agents write as they work here. Every thread reads them.",
-  "bb4eeb92d899a756": "{count, plural, one {memory.md · # line. Every thread reads it.} other {memory.md · # lines. Every thread reads it.}}",
-  "92c58b5c7f289b45": "Memory files",
-  "ddf7e4c15d1f9136": "See what each thread costs",
-  "94ad627a4d9f6621": "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
-  "9b53371b58583e14": "Replay thread",
-  "e5c8ef7ed13c34b2": "Scrub through every step, diff and file this thread touched",
-  "e494f828e1ac6015": "You asked",
-  "16c8fbda6a64d3be": "Reply",
-  "7410f67936acabf9": "Thinking",
-  "c4e0dcfa14d8e903": "Command",
-  "b00bb66bdfe9885d": "File edit",
-  "d76e7c511cf80b8e": "Plan",
-  "e97dc6042b2acf94": "Error",
-  "2f3e20bc9caf4044": "Event",
-  "a6035d31f0d51243": "Step {step} of {total}",
-  "c43a66406111d3e9": "Turn {turn} of {turns}",
-  "4dd64d562cb56778": "Previous step",
-  "2ca561694eb0463f": "Pause",
-  "e74e78cfc009ea56": "Play",
-  "d74292c42d77e55e": "Next step",
-  "39f23d509259a0d5": "Playback speed {speed}x",
-  "e9d6e683a0fa3d26": "Start a new thread with everything up to the end of turn {turn}",
-  "8e97aafde38c6456": "Undo turn {turn} and everything after it, and put its prompt back",
-  "ba13de19c088369a": "Steps",
-  "2172da058bc118f6": "Go to the last edit of {path}",
-  "03e19d8c27a916b4": "Replay position",
-  "7d5ca60c86512489": "This turn has no saved snapshot.",
-  "076593910487cc31": "This turn changed no files.",
-  "d860d33f3e804319": "Nothing to replay yet",
-  "6a4c8283283e99d5": "Once this thread has run, you can scrub through every step here.",
-  "8dd9d6a52f3dd876": "Replay",
-  "2fdcf3123f8fbd15": "← → step · Shift jumps turns · Space plays",
-  "1d3ee41e71d808d3": "Show in chat",
-  "8aef3208c5e7c619": "Fork from here",
-  "9387f276b8c42304": "Rewind to this turn",
-  "1743a208613fe959": "Files touched so far",
-  "3a38b76373501b66": "No files edited yet.",
-  "7a4e5e17bc86fd03": "Start",
-  "62e9c1042298d66f": "prompts",
-  "ffdbe93c3431dc03": "edits",
-  "dceb9f6689b20e74": "errors",
-  "1168d0b54232a485": "Failed",
-  "9013f8a4b6bba7b1": [
-    "Turn ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " changes"
-  ],
-  "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
-  "21de84cd1bd293cb": "Notifications du téléphone",
-  "bded391b8bf54818": "téléphone mobile iphone android push écran d'accueil compagnon pwa phone",
-  "a9f67b798b578dce": "Couche-tard",
-  "1325788bd8285c94": "Bonjour",
-  "50780e3107827bf1": "Bon après-midi",
-  "e11028a2f8da48ae": "Bonsoir",
-  "9e1e806eda6f1f32": "Récents",
-  "4a385b7a53656ad5": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " vous attendent · ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    " au travail"
-  ],
-  "ec10619e0b1fa78a": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " vous attendent"
-  ],
-  "39c2495fdfdfecff": [
-    "Rien ne vous attend. ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " au travail."
-  ],
-  "118798e346fa7763": "Tout est calme. Lancez quelque chose ci-dessous.",
-  "1eb7a9af8a8e44f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ont besoin de vous"
-  ],
-  "1c383546ae7350ec": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " au travail"
-  ],
-  "288b270be03c3721": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " fils"
-  ],
-  "da9ea5b042584463": "Nouveau chat",
-  "03d07a7c27ce6782": "Soyez prévenu quand votre équipe a besoin de vous",
-  "1a8b2b78e41045e8": "Activer les notifications du téléphone",
-  "b5e1a518babe2868": "A une question pour vous",
-  "9c0a8129eb2c5961": "Attend votre approbation",
-  "74a70575448e22cd": "Répondre",
-  "30522fb3ff0f5cff": "Alertes sur cet appareil quand un fil attend votre approbation, pose une question ou se termine, même quand VZN est fermé.",
-  "73255f0267bdf728": "Sur iPhone, touchez Partager, puis Sur l'écran d'accueil. Ouvrez VZN depuis l'écran d'accueil et activez-le là.",
-  "12592b05051d9b8c": "Les alertes du téléphone nécessitent HTTPS. Activez Tailscale HTTPS dans Partage et accès, puis ouvrez VZN depuis cette adresse.",
-  "1b4f9b5f6cf8e868": "Recevez des alertes sur votre téléphone quand un fil a besoin de vous ou se termine. Ouvrez un lien d'appairage sur le téléphone, ajoutez VZN à l'écran d'accueil, puis activez-le là.",
-  "9d6e1815b5dc254e": "Arrêter les alertes vers {label}",
-  "55c4644734dd5eda": "Appairer un téléphone",
-  "cda43dcf92b37322": "(cet appareil)",
-  "f88d7e6966a84608": "Envoyer un test",
-  "e85304f22932d9f2": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " appareils reçoivent des alertes de cet ordinateur."
-  ],
-  "e9f09347eff086fe": "Votre équipe, depuis votre téléphone",
-  "91e6985cff8583f0": "Ouvrez un lien d'appairage sur votre téléphone et ajoutez VZN à l'écran d'accueil. Vous obtenez un accueil mobile avec ce qui vous attend, des boutons Approuver et Refuser, vos Spaces et vos chats récents. Activez-y les notifications du téléphone pour être prévenu quand un fil a besoin de vous ou se termine."
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
 }

@@ -1863,6 +1863,8 @@
   "e510d9a7b684fbfe": "排查 issue",
   "c8d24dcefb8047bb": "由智能体排查 VZN 的问题并协助提交 issue",
   "44e13c9deb30e03c": "在当前会话中查找",
+  "9b53371b58583e14": "Replay thread",
+  "e5c8ef7ed13c34b2": "Scrub through every step, diff and file this thread touched",
   "2a5cc71a171eca12": "在浏览器页面中查找",
   "f496ce44f0581269": "复制提示词链接",
   "8956e2bf9ebef228": "复制包含仓库与模型的提示词链接",
@@ -3282,10 +3284,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "位于打开此页面的计算机上"
-      ]
+      "c": [" ", "位于打开此页面的计算机上"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3297,10 +3296,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 运行它的任何人都会获得此访问权限"
-      ]
+      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -4456,6 +4452,55 @@
   ],
   "3237699bd13dd4bb": "停止子智能体",
   "075398ac562d74b0": "断开智能体会话",
+  "e494f828e1ac6015": "You asked",
+  "16c8fbda6a64d3be": "Reply",
+  "7410f67936acabf9": "Thinking",
+  "c4e0dcfa14d8e903": "Command",
+  "b00bb66bdfe9885d": "File edit",
+  "d76e7c511cf80b8e": "Plan",
+  "e97dc6042b2acf94": "Error",
+  "2f3e20bc9caf4044": "Event",
+  "a6035d31f0d51243": "Step {step} of {total}",
+  "c43a66406111d3e9": "Turn {turn} of {turns}",
+  "d18107d06a0eb562": "上一轮",
+  "4dd64d562cb56778": "Previous step",
+  "2ca561694eb0463f": "Pause",
+  "e74e78cfc009ea56": "Play",
+  "d74292c42d77e55e": "Next step",
+  "9bcc51263774b2ff": "下一轮",
+  "39f23d509259a0d5": "Playback speed {speed}x",
+  "e9d6e683a0fa3d26": "Start a new thread with everything up to the end of turn {turn}",
+  "8e97aafde38c6456": "Undo turn {turn} and everything after it, and put its prompt back",
+  "ba13de19c088369a": "Steps",
+  "2172da058bc118f6": "Go to the last edit of {path}",
+  "03e19d8c27a916b4": "Replay position",
+  "7d5ca60c86512489": "This turn has no saved snapshot.",
+  "076593910487cc31": "This turn changed no files.",
+  "d860d33f3e804319": "Nothing to replay yet",
+  "6a4c8283283e99d5": "Once this thread has run, you can scrub through every step here.",
+  "8dd9d6a52f3dd876": "Replay",
+  "2fdcf3123f8fbd15": "← → step · Shift jumps turns · Space plays",
+  "1d3ee41e71d808d3": "Show in chat",
+  "8aef3208c5e7c619": "Fork from here",
+  "9387f276b8c42304": "Rewind to this turn",
+  "1743a208613fe959": "Files touched so far",
+  "3a38b76373501b66": "No files edited yet.",
+  "7a4e5e17bc86fd03": "Start",
+  "62e9c1042298d66f": "prompts",
+  "ffdbe93c3431dc03": "edits",
+  "dceb9f6689b20e74": "errors",
+  "d19e0dda0828003c": "Now",
+  "1168d0b54232a485": "Failed",
+  "55b936e3014e16c8": "打开差异",
+  "9013f8a4b6bba7b1": [
+    "Turn ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " changes"
+  ],
   "f169e59fe234e9f1": "无法添加 {name}",
   "1de933b25248e5aa": "仓库 {name}",
   "94662355bd93e456": "不是 Git 仓库",
@@ -4507,8 +4552,6 @@
   "72f8e14b1246d224": "回复这条回答",
   "01d7728e893c281d": "跳转到消息：{text}",
   "e5428a0daffa236c": "用户消息",
-  "d18107d06a0eb562": "上一轮",
-  "9bcc51263774b2ff": "下一轮",
   "570979af44ad1b2d": "用户消息",
   "f7e17fa98210e03d": "松开即可添加附件",
   "05d9e1b5134052c8": "滚动到底部",
@@ -4730,7 +4773,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "打开差异",
   "83c29850641c8935": "排队中",
   "8402f099f88fd0e0": "运行中",
   "c5f5b73e92221a6a": "等待中",
@@ -12113,6 +12155,8 @@
   "f1122dcb3209f91b": "会话 超时 活动 侧边栏",
   "c62e6427de46783e": "通知 声音 提醒 完成 输入 批准 桌面",
   "39267ba6064b8fac": "通知 提示 弹窗 完成 输入 批准 失败",
+  "21de84cd1bd293cb": "手机通知",
+  "bded391b8bf54818": "手机 移动 iphone android 推送 主屏幕 伴侣 pwa phone mobile",
   "c32fde5fa4e76709": "语言 区域 翻译 english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 简体中文 japanese 日本語 korean 한국어 russian русский 瑞典语 swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "6ebe7130c2aedf31": "时间格式 时钟 区域 系统 浏览器 操作系统 12 小时 24 小时",
   "23f7dd84f1f777f0": "输出 token 段落 缓冲 等待 轮次 旧版",
@@ -12563,6 +12607,7 @@
   "a35786495a908d4a": "输出",
   "a8bfe0a7539829e8": "缓存节省",
   "0886cdaa4f5357cf": "用量明细",
+  "bdb9ba59baf0723b": "团队",
   "d89ad31bf0aebe92": "小时",
   "5e2236ccf9b5ffba": "天",
   "c400ae5f6f27b81d": "按时间的用量明细",
@@ -12649,6 +12694,13 @@
   "37069a5ef57ee9fa": "按提供方统计的每小时费用",
   "aa73a1b4208bc912": "按提供方统计的每日处理 token",
   "5c3c0e3a9f3e4717": "按提供方统计的每日费用",
+  "4f7ce43b9ea31ded": "No crew member",
+  "86b1b1bdb323ad89": "1 thread",
+  "aaabbc8266e99034": "{count} threads",
+  "59a63084e5aa31b9": "Deleted thread",
+  "1bced47f9b9d10dc": "Crew member",
+  "c15316c5c90d74df": "Update this computer's server to see usage by thread.",
+  "12a7ba040f739fc1": "No thread activity in this window.",
   "0bd41ff995d36a66": "缓存读取",
   "3f0dfe0cb15a3272": "缓存写入",
   "1c9d860be42b1c02": "输出",
@@ -12893,7 +12945,6 @@
   "c9c71a0844e93b7d": "Motion: Reduced",
   "66ea3381e51ec950": "Show agents panel",
   "9ff24d7dee142e33": "Hide agents panel",
-  "d19e0dda0828003c": "Now",
   "37e8aca9f358a91f": "Recent",
   "4e87e902dffe3485": "Run",
   "9dc30e0b241d564f": "Elapsed",
@@ -13259,6 +13310,8 @@
   "c6912e1276e966d6": "Start a space",
   "9b7d55da2f9712c9": "All spaces",
   "30747efa8ac3ed5e": "{count} more spaces",
+  "eaa290074c836da3": "Still working",
+  "25afdc5ad2d5c782": "Thread updates",
   "90585f4150afc7b3": "Archived",
   "9180c8bd9c6572e1": "Recent activity",
   "b5882cb421dfeda8": "Date created",
@@ -13856,6 +13909,89 @@
   "7d8fa9e0b7dd46b3": "Ask Claude",
   "5456452f7c2284a6": "Build with Claude",
   "752a8295e91e73fd": "Describe it and Claude builds it in a new chat. Panels run in a sandbox with no internet and can only read your VZN stats, chats, projects and agents.",
+  "a9f67b798b578dce": "还没睡",
+  "1325788bd8285c94": "早上好",
+  "50780e3107827bf1": "下午好",
+  "e11028a2f8da48ae": "晚上好",
+  "9e1e806eda6f1f32": "最近",
+  "4a385b7a53656ad5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个等你处理 · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 个进行中"
+  ],
+  "ec10619e0b1fa78a": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个等你处理"
+  ],
+  "39c2495fdfdfecff": [
+    "没有需要你处理的。",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个进行中。"
+  ],
+  "118798e346fa7763": "一切安静。在下方开始新的工作。",
+  "1eb7a9af8a8e44f1": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个需要你"
+  ],
+  "1c383546ae7350ec": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个进行中"
+  ],
+  "288b270be03c3721": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个对话"
+  ],
+  "da9ea5b042584463": "新聊天",
+  "03d07a7c27ce6782": "团队需要你时收到提醒",
+  "1a8b2b78e41045e8": "开启手机通知",
+  "b5e1a518babe2868": "有问题要问你",
+  "9c0a8129eb2c5961": "需要你的批准",
+  "74a70575448e22cd": "回答",
+  "30522fb3ff0f5cff": "当对话需要你批准、提出问题或完成时，在此设备上提醒你，即使 VZN 已关闭。",
+  "73255f0267bdf728": "在 iPhone 上点击“分享”，然后选择“添加到主屏幕”。从主屏幕打开 VZN，并在那里开启。",
+  "12592b05051d9b8c": "手机提醒需要 HTTPS。在“共享与访问”中开启 Tailscale HTTPS，并通过该地址打开 VZN。",
+  "1b4f9b5f6cf8e868": "当对话需要你或完成时，在手机上收到提醒。在手机上打开配对链接，将 VZN 添加到主屏幕，然后在那里开启。",
+  "9d6e1815b5dc254e": "停止向 {label} 发送提醒",
+  "55c4644734dd5eda": "配对手机",
+  "cda43dcf92b37322": "(此设备)",
+  "f88d7e6966a84608": "发送测试",
+  "e85304f22932d9f2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 台设备会收到这台电脑的提醒。"
+  ],
   "38d52c3fbf4022eb": "Add an MCP server",
   "1732ba67adbb1b10": "Letters, digits, dots, dashes and underscores.",
   "38c4c17e4d6e8094": "How it connects",
@@ -13948,8 +14084,18 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "5211e923e920fe05": "Spaces keep you posted",
+  "f7ae4148ea326df3": "When a thread in a Space finishes, fails or needs you, the Space's main chat gets an update. Threads that land close together share one update, grouped into Needs you, Failed, Done and Still working. Click a thread to open it beside the chat. Routine progress stays in the thread.",
   "0d8bb5cc4f8006d6": "Smart project memory",
   "0308dd8257e2a992": "When a decision comes up in chat, the agent suggests saving it as a card: Save, Edit or Dismiss. Every later thread in the Space or project reads what you saved. See and edit it all under Context > Memory, or in project settings.",
+  "083dea8e367d5bdb": "交接始终可见",
+  "cf7c0294d838dc33": "交接预览现在固定在代理面板顶部，团队再长也不会把它挤出视野。",
+  "ddf7e4c15d1f9136": "See what each thread costs",
+  "94ad627a4d9f6621": "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
+  "256b3c63dc6103e0": "Replay a thread",
+  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+  "e9f09347eff086fe": "在手机上管理你的团队",
+  "91e6985cff8583f0": "在手机上打开配对链接，并将 VZN 添加到主屏幕。你会看到手机主页，包含需要你处理的事项、批准和拒绝按钮、你的 Spaces 和最近的聊天。在那里开启手机通知，当对话需要你或完成时就会收到提醒。",
   "f2d4c8a86a90400a": "Work on your other computer",
   "da5646233a4a0055": "Remote mode lets one computer drive another. Pair the host here under Environments, then set Remote mode to it: new chats, Spaces, agents, routines, mods and plugins use that computer, and its chats show up live. The sidebar shows which computer you are on.",
   "4e2ab6120aa2e9f7": "Spaces have a home of their own",
@@ -13973,154 +14119,5 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
-  "bdb9ba59baf0723b": "Crew",
-  "4f7ce43b9ea31ded": "No crew member",
-  "86b1b1bdb323ad89": "1 thread",
-  "aaabbc8266e99034": "{count} threads",
-  "59a63084e5aa31b9": "Deleted thread",
-  "1bced47f9b9d10dc": "Crew member",
-  "c15316c5c90d74df": "Update this computer's server to see usage by thread.",
-  "12a7ba040f739fc1": "No thread activity in this window.",
-  "5ae2e7d54102e6eb": "Notes agents write as they work here. Every thread reads them.",
-  "bb4eeb92d899a756": "{count, plural, one {memory.md · # line. Every thread reads it.} other {memory.md · # lines. Every thread reads it.}}",
-  "92c58b5c7f289b45": "Memory files",
-  "ddf7e4c15d1f9136": "See what each thread costs",
-  "94ad627a4d9f6621": "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
-  "9b53371b58583e14": "Replay thread",
-  "e5c8ef7ed13c34b2": "Scrub through every step, diff and file this thread touched",
-  "e494f828e1ac6015": "You asked",
-  "16c8fbda6a64d3be": "Reply",
-  "7410f67936acabf9": "Thinking",
-  "c4e0dcfa14d8e903": "Command",
-  "b00bb66bdfe9885d": "File edit",
-  "d76e7c511cf80b8e": "Plan",
-  "e97dc6042b2acf94": "Error",
-  "2f3e20bc9caf4044": "Event",
-  "a6035d31f0d51243": "Step {step} of {total}",
-  "c43a66406111d3e9": "Turn {turn} of {turns}",
-  "4dd64d562cb56778": "Previous step",
-  "2ca561694eb0463f": "Pause",
-  "e74e78cfc009ea56": "Play",
-  "d74292c42d77e55e": "Next step",
-  "39f23d509259a0d5": "Playback speed {speed}x",
-  "e9d6e683a0fa3d26": "Start a new thread with everything up to the end of turn {turn}",
-  "8e97aafde38c6456": "Undo turn {turn} and everything after it, and put its prompt back",
-  "ba13de19c088369a": "Steps",
-  "2172da058bc118f6": "Go to the last edit of {path}",
-  "03e19d8c27a916b4": "Replay position",
-  "7d5ca60c86512489": "This turn has no saved snapshot.",
-  "076593910487cc31": "This turn changed no files.",
-  "d860d33f3e804319": "Nothing to replay yet",
-  "6a4c8283283e99d5": "Once this thread has run, you can scrub through every step here.",
-  "8dd9d6a52f3dd876": "Replay",
-  "2fdcf3123f8fbd15": "← → step · Shift jumps turns · Space plays",
-  "1d3ee41e71d808d3": "Show in chat",
-  "8aef3208c5e7c619": "Fork from here",
-  "9387f276b8c42304": "Rewind to this turn",
-  "1743a208613fe959": "Files touched so far",
-  "3a38b76373501b66": "No files edited yet.",
-  "7a4e5e17bc86fd03": "Start",
-  "62e9c1042298d66f": "prompts",
-  "ffdbe93c3431dc03": "edits",
-  "dceb9f6689b20e74": "errors",
-  "1168d0b54232a485": "Failed",
-  "9013f8a4b6bba7b1": [
-    "Turn ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " changes"
-  ],
-  "256b3c63dc6103e0": "Replay a thread",
-  "7cee9d21bd548c70": "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
-  "21de84cd1bd293cb": "手机通知",
-  "bded391b8bf54818": "手机 移动 iphone android 推送 主屏幕 伴侣 pwa phone mobile",
-  "a9f67b798b578dce": "还没睡",
-  "1325788bd8285c94": "早上好",
-  "50780e3107827bf1": "下午好",
-  "e11028a2f8da48ae": "晚上好",
-  "9e1e806eda6f1f32": "最近",
-  "4a385b7a53656ad5": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个等你处理 · ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    " 个进行中"
-  ],
-  "ec10619e0b1fa78a": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个等你处理"
-  ],
-  "39c2495fdfdfecff": [
-    "没有需要你处理的。",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个进行中。"
-  ],
-  "118798e346fa7763": "一切安静。在下方开始新的工作。",
-  "1eb7a9af8a8e44f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个需要你"
-  ],
-  "1c383546ae7350ec": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个进行中"
-  ],
-  "288b270be03c3721": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 个对话"
-  ],
-  "da9ea5b042584463": "新聊天",
-  "03d07a7c27ce6782": "团队需要你时收到提醒",
-  "1a8b2b78e41045e8": "开启手机通知",
-  "b5e1a518babe2868": "有问题要问你",
-  "9c0a8129eb2c5961": "需要你的批准",
-  "74a70575448e22cd": "回答",
-  "30522fb3ff0f5cff": "当对话需要你批准、提出问题或完成时，在此设备上提醒你，即使 VZN 已关闭。",
-  "73255f0267bdf728": "在 iPhone 上点击“分享”，然后选择“添加到主屏幕”。从主屏幕打开 VZN，并在那里开启。",
-  "12592b05051d9b8c": "手机提醒需要 HTTPS。在“共享与访问”中开启 Tailscale HTTPS，并通过该地址打开 VZN。",
-  "1b4f9b5f6cf8e868": "当对话需要你或完成时，在手机上收到提醒。在手机上打开配对链接，将 VZN 添加到主屏幕，然后在那里开启。",
-  "9d6e1815b5dc254e": "停止向 {label} 发送提醒",
-  "55c4644734dd5eda": "配对手机",
-  "cda43dcf92b37322": "(此设备)",
-  "f88d7e6966a84608": "发送测试",
-  "e85304f22932d9f2": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 台设备会收到这台电脑的提醒。"
-  ],
-  "e9f09347eff086fe": "在手机上管理你的团队",
-  "91e6985cff8583f0": "在手机上打开配对链接，并将 VZN 添加到主屏幕。你会看到手机主页，包含需要你处理的事项、批准和拒绝按钮、你的 Spaces 和最近的聊天。在那里开启手机通知，当对话需要你或完成时就会收到提醒。"
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
 }

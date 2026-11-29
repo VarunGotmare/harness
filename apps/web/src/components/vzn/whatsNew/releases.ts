@@ -1,15 +1,17 @@
 import {
   BlocksIcon,
   BrainIcon,
+  HistoryIcon,
   LayersIcon,
   LayoutDashboardIcon,
-  MonitorIcon,
   MicIcon,
+  MonitorIcon,
   PanelLeftIcon,
   PlugIcon,
-  SmileIcon,
-  RocketIcon,
   ReceiptIcon,
+  RocketIcon,
+  SmartphoneIcon,
+  SmileIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -27,6 +29,7 @@ export interface WhatsNewStep {
   readonly target?: string;
   /** A Settings page to open for this step. Steps without one close Settings to show the sidebar. */
   readonly settingsPage?:
+    | "/settings/general"
     | "/settings/mods"
     | "/settings/plugins"
     | "/settings/voice"
@@ -65,12 +68,38 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         ),
       },
       {
+        id: "handoffs-pinned",
+        icon: PanelLeftIcon,
+        title: msg("Handoffs stay in view"),
+        body: msg(
+          "The Handoffs preview now sits at the top of the agents panel, so a long crew no longer pushes it out of sight.",
+        ),
+      },
+      {
         id: "cost-per-thread",
         icon: ReceiptIcon,
         title: msg("See what each thread costs"),
         body: msg(
           "The Usage page breaks cost and tokens down by thread and by crew member. Pick Thread or Crew under Breakdown, and 24 hours or 7 days at the top. Usage from your other computers is included and counted once.",
         ),
+      },
+      {
+        id: "thread-replay",
+        icon: HistoryIcon,
+        title: msg("Replay a thread"),
+        body: msg(
+          "Open any thread's title menu, or search Replay thread, to scrub through everything it did: each prompt, command, file edit and reply, with its diff and the files touched so far. Press play to watch it back, then show that moment in the chat, fork a new thread from it, or rewind to it.",
+        ),
+      },
+      {
+        id: "phone-companion",
+        icon: SmartphoneIcon,
+        title: msg("Your crew, from your phone"),
+        body: msg(
+          "Open a pairing link on your phone and add VZN to its home screen. You get a phone home with who needs you, Approve and Deny buttons, your Spaces and recent chats. Turn on Phone notifications there to get a buzz when a thread needs you or finishes.",
+        ),
+        target: "#phone-notifications",
+        settingsPage: "/settings/general",
       },
     ],
   },
