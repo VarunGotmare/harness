@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { pushAlertFor, threadPushMessage } from "./VznPush.ts";
+import { finishAlertAllowed, pushAlertFor, threadPushMessage } from "./VznPush.ts";
 
 describe("pushAlertFor", () => {
   it("alerts each time a thread starts waiting on the user", () => {
@@ -35,5 +35,21 @@ describe("threadPushMessage", () => {
       url: "/env-1/thread%3Aa%20b",
       tag: "thread:thread:a b",
     });
+  });
+});
+
+describe("finishAlertAllowed", () => {
+  it("says Finished once per run the user started", () => {
+    expect(finishAlertAllowed(undefined, { id: "run-1", backgroundWake: false })).toBe(true);
+    // A background task held the run open, then it completed again.
+    expect(finishAlertAllowed("run-1", { id: "run-1", backgroundWake: false })).toBe(false);
+    // Each finished background task wakes the thread with a new run.
+    expect(finishAlertAllowed("run-1", { id: "run-2", backgroundWake: true })).toBe(false);
+    // The user's next message is new work.
+    expect(finishAlertAllowed("run-1", { id: "run-3", backgroundWake: false })).toBe(true);
+  });
+
+  it("lets a background run finish alert when nothing was reported yet", () => {
+    expect(finishAlertAllowed(undefined, { id: "run-2", backgroundWake: true })).toBe(true);
   });
 });

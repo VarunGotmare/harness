@@ -40,6 +40,8 @@ const SUBSCRIPTIONS_SECRET = "vzn-push-subscriptions";
 // Push services want a contact; Apple rejects mailto addresses on localhost.
 const VAPID_SUBJECT = "https://github.com/YuvrajxGarg/vzn";
 const MAX_DEVICES = 20;
+/** A thread that flickers between states inside this window buzzes once, not once per flicker. */
+const REPEAT_ALERT_MS = 60_000;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 interface StoredDevice extends VznPushSubscription {
@@ -75,6 +77,18 @@ export function pushAlertFor(previous: string | undefined, next: string | null):
     default:
       return null;
   }
+}
+
+/**
+ * One "Finished" per piece of work: a run that a background task holds open flips between running
+ * and completed, and each background task that finishes wakes the thread with another run.
+ */
+export function finishAlertAllowed(
+  lastFinishedRunId: string | undefined,
+  run: { readonly id: string | null; readonly backgroundWake: boolean },
+): boolean {
+  if (run.id !== null && run.id === lastFinishedRunId) return false;
+  return !(run.backgroundWake && lastFinishedRunId !== undefined);
 }
 
 export function threadPushMessage(input: {
@@ -113,6 +127,14 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const lock = yield* Semaphore.make(1);
   const phaseByThread = new Map<ThreadId, string>();
+  // Child threads waiting on the user, kept apart so the parent's own events don't flip the
+  // phase back and re-send the same approval alert each time.
+  const waitingChildren = new Map<
+    ThreadId,
+    { readonly parentId: ThreadId; readonly phase: string }
+  >();
+  const finishedRunByThread = new Map<ThreadId, string>();
+  const lastAlertByThread = new Map<ThreadId, { readonly body: string; readonly atMs: number }>();
 
   const fail = (message: string) => (cause: unknown) =>
     new VznPushError({
@@ -237,17 +259,27 @@ const make = Effect.gen(function* () {
     const shell = yield* readThread(threadId);
     if (shell === null || shell.archivedAt !== null) {
       phaseByThread.delete(threadId);
+      waitingChildren.delete(threadId);
       return;
     }
     const thread = yield* topLevelThread(shell);
     if (thread === null) return;
     // A subagent asking for approval surfaces on the thread the user started.
+    if (thread.id !== shell.id) {
+      if (shell.pendingRuntimeRequest != null) {
+        waitingChildren.set(shell.id, {
+          parentId: thread.id,
+          phase:
+            shell.pendingRuntimeRequest.kind === "user_input"
+              ? "waiting_for_input"
+              : "waiting_for_approval",
+        });
+      } else {
+        waitingChildren.delete(shell.id);
+      }
+    }
     const childWaits =
-      thread.id !== shell.id && shell.pendingRuntimeRequest != null
-        ? shell.pendingRuntimeRequest.kind === "user_input"
-          ? "waiting_for_input"
-          : "waiting_for_approval"
-        : null;
+      [...waitingChildren.values()].find((child) => child.parentId === thread.id)?.phase ?? null;
     const project = yield* projects.getById(thread.projectId);
     if (Option.isNone(project)) return;
     const environmentId = yield* serverEnvironment.getEnvironmentId;
@@ -256,18 +288,30 @@ const make = Effect.gen(function* () {
     const previous = phaseByThread.get(thread.id);
     if (phase === null) phaseByThread.delete(thread.id);
     else phaseByThread.set(thread.id, phase);
+    const run = { id: thread.latestRunId, backgroundWake: thread.latestRunBackgroundWake === true };
+    // A run the user started opens a new piece of work, so its finish may alert again.
+    if (!run.backgroundWake && run.id !== null && finishedRunByThread.get(thread.id) !== run.id) {
+      if (phase === "starting" || phase === "running") finishedRunByThread.delete(thread.id);
+    }
     const alert = pushAlertFor(previous, phase);
     if (alert === null) return;
-    if (alert === "completed" && isSnoozed(thread, (yield* DateTime.now).epochMilliseconds)) return;
-    yield* broadcast(
-      threadPushMessage({
-        environmentId,
-        threadId: thread.id,
-        threadTitle: thread.title,
-        projectTitle: project.value.title,
-        phase: alert,
-      }),
-    );
+    if (alert === "completed" || alert === "failed") {
+      if (!finishAlertAllowed(finishedRunByThread.get(thread.id), run)) return;
+      if (run.id !== null) finishedRunByThread.set(thread.id, run.id);
+    }
+    const nowMs = (yield* DateTime.now).epochMilliseconds;
+    if (alert === "completed" && isSnoozed(thread, nowMs)) return;
+    const message = threadPushMessage({
+      environmentId,
+      threadId: thread.id,
+      threadTitle: thread.title,
+      projectTitle: project.value.title,
+      phase: alert,
+    });
+    const last = lastAlertByThread.get(thread.id);
+    if (last && last.body === message.body && nowMs - last.atMs < REPEAT_ALERT_MS) return;
+    lastAlertByThread.set(thread.id, { body: message.body, atMs: nowMs });
+    yield* broadcast(message);
   });
 
   return VznPush.of({
