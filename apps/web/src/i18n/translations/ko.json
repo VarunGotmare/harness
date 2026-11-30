@@ -3282,7 +3282,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3294,7 +3297,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -14121,6 +14127,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "b4780ffbb364d33b": "Repositories stay in sync with GitHub",
+  "79f3156bb3ac0ac9": "Repositories in a Space now fetch and fast-forward on their own, so agents always read the latest code. A Space's Context panel shows the branch each one follows and when it last synced, with a Sync button. Local changes are never overwritten.",
   "3af99be97d49cb49": "Artifacts beside the chat",
   "9fb2bb73778bb765": "Agents can now make artifacts, like pages, documents and diagrams, that open in a panel next to the chat. A Space's Context panel lists everything its threads have made.",
   "c07c256517158ffd": "Every handoff becomes a thread",

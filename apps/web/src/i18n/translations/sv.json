@@ -3283,7 +3283,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3295,7 +3298,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -14186,6 +14192,8 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "b4780ffbb364d33b": "Repositories stay in sync with GitHub",
+  "79f3156bb3ac0ac9": "Repositories in a Space now fetch and fast-forward on their own, so agents always read the latest code. A Space's Context panel shows the branch each one follows and when it last synced, with a Sync button. Local changes are never overwritten.",
   "3af99be97d49cb49": "Artifacts beside the chat",
   "9fb2bb73778bb765": "Agents can now make artifacts, like pages, documents and diagrams, that open in a panel next to the chat. A Space's Context panel lists everything its threads have made.",
   "c07c256517158ffd": "Every handoff becomes a thread",

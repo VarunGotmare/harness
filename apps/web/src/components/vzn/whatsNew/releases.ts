@@ -2,6 +2,7 @@ import {
   BellIcon,
   BlocksIcon,
   BrainIcon,
+  GitBranchIcon,
   HistoryIcon,
   LinkIcon,
   LayersIcon,
@@ -53,6 +54,19 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.5.1",
+    steps: [
+      {
+        id: "repo-sync",
+        icon: GitBranchIcon,
+        title: msg("Repositories stay in sync with GitHub"),
+        body: msg(
+          "Repositories in a Space now fetch and fast-forward on their own, so agents always read the latest code. A Space's Context panel shows the branch each one follows and when it last synced, with a Sync button. Local changes are never overwritten.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.5.0",
     steps: [
