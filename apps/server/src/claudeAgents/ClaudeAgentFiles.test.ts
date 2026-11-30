@@ -109,4 +109,19 @@ describe("Claude agent files", () => {
     expect(plain).toContain("delegate_task");
     expect(claudeAgentInstructions([], { title: "Fix the build" })).toBeUndefined();
   });
+
+  it("opens lead and crew-aware chats with the hard handoff rule and a receipt line", () => {
+    const agents = [
+      { name: "atlas", description: "Leads.", prompt: "Plan first.", lead: true, filePath: "a" },
+      { name: "thanos", description: "Security.", prompt: "Audit.", filePath: "t" },
+    ];
+    const plain = claudeAgentInstructions(agents, { title: "VZN" })!;
+    expect(plain.startsWith("Hard rule: any work for a crew agent (Atlas, Thanos)")).toBe(true);
+    expect(plain).toContain("Never run a crew agent as an inline or hidden sub-agent");
+    expect(plain).toContain('"Handed to Atlas: <task title>"');
+    const lead = claudeAgentInstructions(agents, { title: "Fix it", tags: ["agent:atlas"] })!;
+    expect(lead.startsWith("Hard rule: any work for a crew agent (Thanos)")).toBe(true);
+    const member = claudeAgentInstructions(agents, { title: "[Thanos] Audit" })!;
+    expect(member).not.toContain("Hard rule");
+  });
 });

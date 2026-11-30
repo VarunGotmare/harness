@@ -171,7 +171,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import { claudeAgentInstructionsForThread } from "../../claudeAgents/ClaudeAgentFiles.ts";
+import {
+  claudeAgentInstructionsForThread,
+  listClaudeAgents,
+} from "../../claudeAgents/ClaudeAgentFiles.ts";
+import { crewHandoffGuardHooks, type CrewMember } from "../../claudeAgents/CrewHandoffGuard.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   claudeProgramReader,
@@ -2611,10 +2615,15 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  /** The user's crew agents: a native `Agent` run of one is denied in favour of delegate_task. */
+  readonly crewAgents?: ReadonlyArray<CrewMember>;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
+  const crewGuard = crewHandoffGuardHooks(input.crewAgents ?? [], {
+    delegateAvailable: input.mcpServers !== undefined,
+  });
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
     "add-dir": _launchArgAddDir,
@@ -2782,7 +2791,10 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || input.onStop !== undefined || computerUse !== undefined
+    ...(deviceInstructions ||
+    input.onStop !== undefined ||
+    computerUse !== undefined ||
+    crewGuard.length > 0
       ? {
           hooks: {
             ...(deviceInstructions
@@ -2790,6 +2802,9 @@ export function makeClaudeQueryOptions(input: {
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
             ...computerUse?.hooks,
+            ...(crewGuard.length === 0
+              ? {}
+              : { PreToolUse: [...crewGuard, ...(computerUse?.hooks.PreToolUse ?? [])] }),
           },
         }
       : {}),
@@ -14214,7 +14229,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
-          const [appendSystemPromptFileText, toolSearchOverride, agentInstructions] =
+          const [appendSystemPromptFileText, toolSearchOverride, agentInstructions, crew] =
             yield* Effect.all(
               [
                 readClaudeAppendSystemPromptFile({
@@ -14225,6 +14240,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }),
                 resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
                 claudeAgentInstructionsForThread(turnInput.appThread).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                ),
+                listClaudeAgents().pipe(
+                  Effect.map(({ agents }) => agents.map(({ name }) => ({ name }))),
                   Effect.provideService(FileSystem.FileSystem, fileSystem),
                   Effect.provideService(Path.Path, path),
                 ),
@@ -14304,6 +14324,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : {}),
             supportedDialogKinds: ["resume_return"],
             ...(agentAppendText === "" ? {} : { appendSystemPromptFileText: agentAppendText }),
+            ...(crew.length === 0 ? {} : { crewAgents: crew }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
           const resolvedTurnCwd = yield* fileSystem

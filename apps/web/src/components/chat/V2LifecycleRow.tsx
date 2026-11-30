@@ -15,6 +15,9 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
+import { AgentFace } from "../vzn/AgentFace";
+import { crewHandoffFor } from "../vzn/agents";
+import { useVznAgents } from "../vzn/useAgentWorkspace";
 import {
   resolveHandoffEndpoints,
   type HandoffEndpoints,
@@ -465,6 +468,9 @@ function SubagentTimelineLink(props: {
   );
   const remote = props.remote ?? agent?.remoteChild;
   const gt = useGT();
+  const { agents: crew } = useVznAgents();
+  // A delegated "[Name] task" is a crew handoff; its row is the receipt.
+  const handoff = props.origin === "app_owned" ? crewHandoffFor(props.title, crew) : null;
   const m = useMessages();
   const threadId = props.threadId;
   // A task in a linked environment opens there, or read-only through this one.
@@ -494,18 +500,46 @@ function SubagentTimelineLink(props: {
   };
   const content = (
     <>
-      <EnvironmentSubagentAvatar
-        environmentId={props.parentRef.environmentId}
-        providerInstanceId={props.providerInstanceId}
-        driver={props.driver}
-        remote={remote}
-        status={status ?? undefined}
-      />
+      {handoff === null ? (
+        <EnvironmentSubagentAvatar
+          environmentId={props.parentRef.environmentId}
+          providerInstanceId={props.providerInstanceId}
+          driver={props.driver}
+          remote={remote}
+          status={status ?? undefined}
+        />
+      ) : (
+        <span aria-hidden className="relative inline-flex size-6 shrink-0">
+          <AgentFace agent={handoff.agent} size={24} />
+          {status ? (
+            <span
+              className={cn(
+                "absolute -right-px -bottom-px size-2 rounded-full ring-2 ring-background",
+                subagentStatusVisual(status).dotClass,
+              )}
+            />
+          ) : null}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className="min-w-0 truncate text-xs font-medium text-foreground">
-            {props.title}
-          </span>
+          {handoff === null ? (
+            <span className="min-w-0 truncate text-xs font-medium text-foreground">
+              {props.title}
+            </span>
+          ) : (
+            <span
+              data-crew-handoff={handoff.agent.name}
+              className="min-w-0 truncate text-xs text-muted-foreground"
+            >
+              <T>
+                <span className="font-medium text-foreground">
+                  Handed to <Var>{handoff.agent.label}</Var>
+                </span>{" "}
+                · <Var>{handoff.task}</Var>
+              </T>
+            </span>
+          )}
           {remote !== undefined ? (
             <span className="shrink-0 text-xs text-muted-foreground">
               {gt("on {environment}", { environment: remote.label })}
