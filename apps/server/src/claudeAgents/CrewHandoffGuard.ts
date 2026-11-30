@@ -49,7 +49,7 @@ export function crewMemberForSubagent(
   });
 }
 
-export function crewHandoffDenial(
+function crewHandoffDenial(
   member: CrewMember,
   options: { readonly delegateAvailable: boolean },
 ): string {
