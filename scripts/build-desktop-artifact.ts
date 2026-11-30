@@ -359,9 +359,12 @@ export function requiresMacUpdateSigning(input: {
 
 export class DesktopTestBuildConflictError extends Schema.TaggedError<DesktopTestBuildConflictError>()(
   "DesktopTestBuildConflictError",
-  { flag: Schema.Literals(["--signed", "--mock-updates"]) },
+  { flag: Schema.Literals(["--signed", "--mock-updates", "--skip-build"]) },
 ) {
   override get message(): string {
+    if (this.flag === "--skip-build") {
+      return "--test-build cannot be combined with --skip-build: the test identity is baked into the main bundle at build time, so existing dist artifacts may be a release build.";
+    }
     return `--test-build cannot be combined with ${this.flag}: a test build is unsigned and has no update feed, so it can never be mistaken for a release.`;
   }
 }
@@ -1845,6 +1848,9 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   if (testBuild && mockUpdates) {
     return yield* new DesktopTestBuildConflictError({ flag: "--mock-updates" });
   }
+  if (testBuild && skipBuild) {
+    return yield* new DesktopTestBuildConflictError({ flag: "--skip-build" });
+  }
   const configuredMockUpdateServerPort = Option.getOrUndefined(env.mockUpdateServerPort);
   const mockUpdateServerPort =
     Option.getOrUndefined(input.mockUpdateServerPort) ??
@@ -1949,6 +1955,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
   repoRoot: string,
   appVersion: string,
   verbose: boolean,
+  testBuild = false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1974,7 +1981,12 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: repoRoot,
             shell: spawnCommand.shell,
-            env: { APP_VERSION: appVersion },
+            // Baked into the main bundle as __VZN_DESKTOP_TEST_BUILD__ (app/DesktopBuildIdentity.ts).
+            // Always set, so an inherited value can never flip the identity.
+            env: {
+              APP_VERSION: appVersion,
+              VZN_DESKTOP_BUILD_IDENTITY: testBuild ? "test" : "release",
+            },
             extendEnv: true,
           }),
           { label: "vp run build:desktop", verbose },
@@ -2007,8 +2019,11 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
 });
 
 export const buildDesktopBundles = Effect.fn("buildDesktopBundles")(
-  (repoRoot: string, appVersion: string, verbose: boolean) =>
-    withDesktopBuildLock(repoRoot, buildDesktopBundlesUnlocked(repoRoot, appVersion, verbose)),
+  (repoRoot: string, appVersion: string, verbose: boolean, testBuild = false) =>
+    withDesktopBuildLock(
+      repoRoot,
+      buildDesktopBundlesUnlocked(repoRoot, appVersion, verbose, testBuild),
+    ),
 );
 
 const desktopBuildProbeSucceeds = Effect.fn("desktopBuildProbeSucceeds")(function* (
@@ -3903,7 +3918,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   if (!options.skipBuild) {
     yield* Effect.log("[desktop-artifact] Building desktop/server/web artifacts...");
-    yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose);
+    yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose, options.testBuild);
   }
 
   const requiredBuildInputs = [

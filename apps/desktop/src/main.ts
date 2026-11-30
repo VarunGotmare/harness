@@ -37,6 +37,7 @@ import * as DesktopApp from "./app/DesktopApp.ts";
 import * as DesktopAppActivation from "./app/DesktopAppActivation.ts";
 import * as DesktopWebLinks from "./app/DesktopWebLinks.ts";
 import * as DesktopAppIdentity from "./app/DesktopAppIdentity.ts";
+import * as DesktopBuildIdentity from "./app/DesktopBuildIdentity.ts";
 import * as DesktopConnectionCatalogStore from "./app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClerk from "./app/DesktopClerk.ts";
 import * as DesktopCliCommand from "./app/DesktopCliCommand.ts";
@@ -48,7 +49,6 @@ import * as DesktopBackendPool from "./backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "./backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts";
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
-import * as DesktopStatePaths from "./app/DesktopStatePaths.ts";
 import * as DesktopManagedPolicy from "./app/DesktopManagedPolicy.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
@@ -92,6 +92,32 @@ if (process.argv.includes("--version")) {
   Electron.app.exit(0);
 }
 
+function readFileOrUndefined(filePath: string): string | undefined {
+  try {
+    return NodeFS.readFileSync(filePath, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+// Checked synchronously before anything resolves a path or registers a scheme: a test build must
+// never open the real app's data or claim t3code://, so a packaged app whose baked identity,
+// package.json marker and bundle id disagree quits instead of assuming it is a release.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Runs before the Effect runtime exists.
+const hostPlatform = NodeOS.platform();
+const packagedBuildIdentity = DesktopBuildIdentity.verifyPackagedBuildIdentity({
+  isPackaged: Electron.app.isPackaged,
+  bakedTestBuild: DesktopBuildIdentity.BAKED_DESKTOP_TEST_BUILD,
+  packageJson: Electron.app.isPackaged
+    ? readFileOrUndefined(`${Electron.app.getAppPath()}/package.json`)
+    : undefined,
+  macInfoPlist:
+    Electron.app.isPackaged && hostPlatform === "darwin"
+      ? readFileOrUndefined(`${process.resourcesPath}/../Info.plist`)
+      : undefined,
+  platform: hostPlatform,
+});
+
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {
     const metadata = yield* Effect.service(ElectronApp.ElectronApp).pipe(
@@ -99,22 +125,13 @@ const layerDesktopEnvironment = Layer.unwrap(
     );
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
-    // Read before anything resolves a path: a test build must never open the real app's data.
-    const isTestBuild =
-      metadata.isPackaged &&
-      (yield* (yield* FileSystem.FileSystem)
-        .readFileString(`${metadata.appPath}/package.json`)
-        .pipe(
-          Effect.map(DesktopStatePaths.isDesktopTestBuildPackageJson),
-          Effect.orElseSucceed(() => false),
-        ));
     return DesktopEnvironment.layer({
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),
       platform,
       processArch,
       ...metadata,
-      isTestBuild,
+      isTestBuild: packagedBuildIdentity._tag === "Verified" && packagedBuildIdentity.isTestBuild,
     });
   }),
 );
@@ -267,4 +284,14 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
 
-DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+if (packagedBuildIdentity._tag === "Verified") {
+  DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+} else {
+  const detail = `This copy of VZN cannot tell whether it is a release or a local test build, so it will not start.\n\n${packagedBuildIdentity.reason}\n\nReinstall it from a published release, or rebuild the test app.`;
+  try {
+    NodeFS.writeSync(process.stderr.fd, `${detail}\n`);
+  } catch {}
+  // showErrorBox is safe before ready and blocks until dismissed.
+  Electron.dialog.showErrorBox("VZN cannot start", detail);
+  Electron.app.exit(1);
+}

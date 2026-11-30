@@ -1723,6 +1723,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
       assert.instanceOf(mock, DesktopTestBuildConflictError);
       assert.equal(mock.flag, "--mock-updates");
+      const skip = yield* Effect.flip(
+        resolveBuildOptions({ ...testBuildInput, skipBuild: Option.some(true) }),
+      );
+      assert.instanceOf(skip, DesktopTestBuildConflictError);
+      assert.equal(skip.flag, "--skip-build");
     }),
   );
 

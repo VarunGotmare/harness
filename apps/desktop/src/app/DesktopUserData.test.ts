@@ -5,7 +5,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
-import { isDesktopTestBuildPackageJson } from "./DesktopStatePaths.ts";
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
 it.effect.each(["t3code", "T3 Code (Alpha)"])(
@@ -62,13 +61,6 @@ it.effect.each(["darwin", "win32", "linux"] as const)(
       assert.isFalse(yield* fs.exists(path.join(directory, "vzn-test", "Local State")));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
-
-it("recognises only an explicit test build marker", () => {
-  assert.isTrue(isDesktopTestBuildPackageJson('{"name":"vzn-test","vznTestBuild":true}'));
-  assert.isFalse(isDesktopTestBuildPackageJson('{"name":"vzn"}'));
-  assert.isFalse(isDesktopTestBuildPackageJson('{"vznTestBuild":"true"}'));
-  assert.isFalse(isDesktopTestBuildPackageJson("not json"));
-});
 
 const gpuCacheDirectories = [
   "GPUCache",
