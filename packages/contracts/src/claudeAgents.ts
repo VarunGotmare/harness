@@ -62,6 +62,8 @@ export type ClaudeFaceStyle = typeof ClaudeFaceStyle.Type;
 
 export const ClaudeAgentsListResult = Schema.Struct({
   directory: Schema.String,
+  /** A dev or test build whose agents folder is the installed app's too. */
+  sharedWithInstalledApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agents: Schema.Array(ClaudeAgentFile),
   faces: Schema.Array(ClaudeCustomFace).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   facesDirectory: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),

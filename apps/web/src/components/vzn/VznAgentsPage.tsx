@@ -265,6 +265,7 @@ export function VznAgentsPage() {
           }}
           agent={editing}
           directory={directory}
+          sharedWithInstalledApp={workspace.sharedWithInstalledApp}
           customFaces={workspace.customFaces}
           onApplyStyleToCrew={workspace.applyFaceStyle}
           onSave={workspace.saveAgent}

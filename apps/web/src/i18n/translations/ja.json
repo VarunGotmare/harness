@@ -12953,8 +12953,9 @@
   "da94de8c2969cf2e": "{count} tasks",
   "a59e93f2794873b8": "Lead agent",
   "a709011f8edc5ec2": "Crew agent",
-  "6c5b29ed594d4661": "{count} agents working",
+  "10866e81386a753f": "{count, plural, one {{count} agent working} other {{count} agents working}}",
   "f4f39db1ef27ef60": "All agents ready",
+  "193bebb3e3a4594d": "{count, plural, one {{count} task} other {{count} tasks}}",
   "4d5bf65f7b3a7e59": "{count} need you",
   "5f4dd9977c24bea7": "Motion: Full",
   "c9c71a0844e93b7d": "Motion: Reduced",
@@ -13151,6 +13152,7 @@
     ". Claude Code and VZN both use it."
   ],
   "8ee0d0aba87b8975": "Saved as a Claude Code subagent. Claude Code and VZN both use it.",
+  "eda758d628319089": "This is a dev or test copy of VZN, but it shares this folder with your installed VZN. Saving or removing an agent here changes your real crew too.",
   "882899ce03a4baa3": "Role",
   "49c6344a106fd9cf": "Face",
   "4e3097059c78ff40": "Shape",

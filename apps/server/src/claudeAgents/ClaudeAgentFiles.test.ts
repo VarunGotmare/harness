@@ -1,11 +1,17 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { VznHomeDirectory } from "../vznHome.ts";
 import {
   claudeAgentInstructions,
   parseClaudeAgentFile,
   parseCustomFace,
   parseFaceStyle,
   renderClaudeAgentFile,
+  sharesAgentsWithInstalledApp,
 } from "./ClaudeAgentFiles.ts";
 
 describe("Claude agent files", () => {
@@ -124,4 +130,21 @@ describe("Claude agent files", () => {
     const member = claudeAgentInstructions(agents, { title: "[Thanos] Audit" })!;
     expect(member).not.toContain("Hard rule");
   });
+});
+
+describe("sharesAgentsWithInstalledApp", () => {
+  const shares = (vznHome: string, agentsDirectory: string) =>
+    sharesAgentsWithInstalledApp(agentsDirectory).pipe(
+      Effect.provideService(VznHomeDirectory, vznHome),
+      Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+      Effect.provide(NodeServices.layer),
+    );
+
+  effectIt.effect("flags a dev home writing to the user's own agents folder", () =>
+    Effect.gen(function* () {
+      expect(yield* shares("/home/ada/.vzn-dev", "/home/ada/.claude/agents")).toBe(true);
+      expect(yield* shares("/home/ada/.vzn", "/home/ada/.claude/agents")).toBe(false);
+      expect(yield* shares("/home/ada/.vzn-dev", "/home/ada/.claude-dev/agents")).toBe(false);
+    }),
+  );
 });

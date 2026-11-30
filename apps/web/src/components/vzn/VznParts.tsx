@@ -365,6 +365,7 @@ export function AgentEditorDialog({
   onOpenChange,
   agent,
   directory,
+  sharedWithInstalledApp,
   customFaces,
   onApplyStyleToCrew,
   onSave,
@@ -374,6 +375,7 @@ export function AgentEditorDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly agent: VznAgent | null;
   readonly directory: string | null;
+  readonly sharedWithInstalledApp: boolean;
   readonly customFaces: CustomFaces;
   readonly onApplyStyleToCrew: (styleId: string) => Promise<void>;
   readonly onSave: (agent: ClaudeAgentDefinition, previousName?: string) => Promise<boolean>;
@@ -444,6 +446,14 @@ export function AgentEditorDialog({
             ) : (
               <T>Saved as a Claude Code subagent. Claude Code and VZN both use it.</T>
             )}
+            {sharedWithInstalledApp ? (
+              <span className="mt-1 block text-warning-foreground">
+                <T>
+                  This is a dev or test copy of VZN, but it shares this folder with your installed
+                  VZN. Saving or removing an agent here changes your real crew too.
+                </T>
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

@@ -399,6 +399,7 @@ function AgentDialogHost() {
         onOpenChange={close}
         agent={dialog.agent}
         directory={directory}
+        sharedWithInstalledApp={workspace.sharedWithInstalledApp}
         customFaces={workspace.customFaces}
         onApplyStyleToCrew={workspace.applyFaceStyle}
         onSave={workspace.saveAgent}
