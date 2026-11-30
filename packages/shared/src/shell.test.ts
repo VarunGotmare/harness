@@ -121,7 +121,9 @@ describe("readEnvironmentFromLoginShell", () => {
     },
   );
 
-  it.runIf(NodeFS.existsSync("/bin/bash"))(
+  // Simulates a non-FHS Linux host (NixOS) with the real bash and printenv, so it runs only on Linux.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- picks which tests register, before any Effect runs.
+  it.runIf(NodeOS.platform() === "linux" && NodeFS.existsSync("/bin/bash"))(
     "captures values when the profile replaces PATH and a DEBUG trap echoes commands",
     () => {
       const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-bash-env-"));
