@@ -816,6 +816,132 @@
       "name": "iobuffer",
       "license": "MIT",
       "sourceUrl": "https://github.com/image-js/iobuffer"
+    },
+    {
+      "name": "@nut-tree-fork/default-clipboard-provider",
+      "sourceUrl": "https://github.com/nut-tree/nut.js",
+      "generatedNotice": {
+        "licenseId": "Apache-2.0",
+        "copyrights": ["Copyright (c) dry Software UG (haftungsbeschränkt)"]
+      }
+    },
+    {
+      "name": "@nut-tree-fork/libnut",
+      "sourceUrl": "https://github.com/nut-tree/nut.js",
+      "generatedNotice": {
+        "licenseId": "Apache-2.0",
+        "copyrights": ["Copyright (c) dry Software UG (haftungsbeschränkt)"]
+      }
+    },
+    {
+      "name": "@nut-tree-fork/provider-interfaces",
+      "sourceUrl": "https://github.com/nut-tree/nut.js",
+      "generatedNotice": {
+        "licenseId": "Apache-2.0",
+        "copyrights": ["Copyright (c) dry Software UG (haftungsbeschränkt)"]
+      }
+    },
+    {
+      "name": "@nut-tree-fork/shared",
+      "sourceUrl": "https://github.com/nut-tree/nut.js",
+      "generatedNotice": {
+        "licenseId": "Apache-2.0",
+        "copyrights": ["Copyright (c) dry Software UG (haftungsbeschränkt)"]
+      }
+    },
+    {
+      "name": "exif-parser",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/bwindels/exif-parser"
+    },
+    {
+      "name": "readable-web-to-node-stream",
+      "sourceUrl": "https://github.com/Borewit/readable-web-to-node-stream",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Borewit"]
+      }
+    },
+    {
+      "name": "tr46",
+      "version": "0.0.3",
+      "sourceUrl": "https://github.com/Sebmaster/tr46.js",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Sebastian Mayr"]
+      }
+    },
+    {
+      "name": "buffer-equal",
+      "sourceUrl": "https://github.com/substack/node-buffer-equal",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) James Halliday"]
+      }
+    },
+    {
+      "name": "parse-bmfont-ascii",
+      "sourceUrl": "https://github.com/mattdesl/parse-bmfont-ascii",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Matt DesLauriers"]
+      }
+    },
+    {
+      "name": "omggif",
+      "sourceUrl": "https://github.com/deanm/omggif",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2013 Dean McNamee"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-arm64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-darwin-x64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-linux-x64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-linux-arm64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-win32-x64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
+    },
+    {
+      "name": "@img/sharp-libvips-win32-arm64",
+      "sourceUrl": "https://github.com/lovell/sharp-libvips",
+      "generatedNotice": {
+        "licenseId": "LGPL-3.0-or-later",
+        "copyrights": ["Copyright (c) Lovell Fuller and contributors"]
+      }
     }
   ]
 }
