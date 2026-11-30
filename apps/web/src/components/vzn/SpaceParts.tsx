@@ -86,16 +86,6 @@ export function SpaceStateDot({
   );
 }
 
-export function useSpaceStateLabels(): Record<SpaceThreadState, string> {
-  const gt = useGT();
-  return {
-    "needs-you": gt("Needs you"),
-    working: gt("Working"),
-    idle: gt("Idle"),
-    done: gt("Done"),
-  };
-}
-
 /** One line on what a thread is doing, under its title. */
 export function useSpaceThreadStatus() {
   const gt = useGT();

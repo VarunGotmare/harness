@@ -40,6 +40,7 @@ import { toastManager } from "../ui/toast";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { closeThreadFindIn } from "./threadFindStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SpaceThreadPaneHeader } from "../vzn/ProjectPanels";
 
 /**
  * A side chat or a subagent as a tab: the thread's own chat, which decides its bottom, the
@@ -196,7 +197,16 @@ export default function SideThreadPane(props: {
             <XIcon />
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <SpaceThreadPaneHeader
+          parentRef={parentRef}
+          thread={shell}
+          onBack={() => {
+            useRightPanelStore.getState().open(parentRef, "project-threads");
+            props.onClose();
+          }}
+        />
+      )}
       {renderState === "missing" ? (
         <p className="p-3 text-xs text-muted-foreground">
           {isSideChat ? (

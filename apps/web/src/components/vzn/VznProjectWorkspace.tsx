@@ -14,7 +14,6 @@ import {
   ListTodoIcon,
   PinIcon,
   PinOffIcon,
-  SearchIcon,
   SettingsIcon,
   Trash2Icon,
   WrenchIcon,
@@ -370,14 +369,6 @@ export function VznProjectWorkspace({
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "threads" ? (
               <div className="flex h-full flex-col gap-3 p-3">
-                <label className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
-                  <SearchIcon className="size-4 text-muted-foreground" />
-                  <input
-                    disabled
-                    className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-                    placeholder={gt("Search threads")}
-                  />
-                </label>
                 {spaceThreads.length > 0 ? (
                   <SpaceThreadBoard
                     threads={spaceThreads}
