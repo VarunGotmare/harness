@@ -113,6 +113,7 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
+  WorkspaceFoldersError,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -230,6 +231,7 @@ import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import * as RepositorySync from "./workspace/RepositorySync.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
@@ -1621,6 +1623,8 @@ export const layerWsRpc = (
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+      // Optional so test hosts that never sync repositories need not provide it.
+      const repositorySync = yield* Effect.serviceOption(RepositorySync.RepositorySync);
       const taskFolders = yield* TaskFolders.TaskFolders;
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
@@ -3239,6 +3243,24 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
         [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
+        [WS_METHODS.workspaceSyncFolder]: (input) =>
+          // Only a folder the project tracks, so the call cannot reach elsewhere on the host.
+          workspaceFolders.list({ projectId: input.projectId }).pipe(
+            Effect.flatMap(({ folders }) => {
+              const folder = folders.find(
+                (entry) => entry.path === input.path && entry.state === "git",
+              );
+              if (folder === undefined || Option.isNone(repositorySync)) {
+                return Effect.fail(
+                  new WorkspaceFoldersError({
+                    operation: "sync",
+                    detail: `"${input.path}" is not a repository this project tracks.`,
+                  }),
+                );
+              }
+              return repositorySync.value.sync({ path: folder.path, branch: folder.branch });
+            }),
+          ),
         [WS_METHODS.workspaceTaskFolder]: (input) =>
           taskFolders.find(input.worktreePath).pipe(Effect.map((taskFolder) => ({ taskFolder }))),
         [WS_METHODS.workspaceAddTaskFolderRepository]: (input) => taskFolders.addRepository(input),

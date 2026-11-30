@@ -110,6 +110,8 @@ import {
   WorkspaceLayoutCommandsResult,
   WorkspaceListFoldersInput,
   WorkspaceListFoldersResult,
+  WorkspaceSyncFolderInput,
+  WorkspaceSyncFolderResult,
   WorkspaceScanFoldersInput,
   WorkspaceScanFoldersResult,
   WorkspaceTaskFolderInput,
@@ -569,6 +571,7 @@ export const WS_METHODS = {
 
   filesystemBrowse: "filesystem.browse",
   workspaceListFolders: "workspace.listFolders",
+  workspaceSyncFolder: "workspace.syncFolder",
   workspaceScanFolders: "workspace.scanFolders",
   workspaceTaskFolder: "workspace.taskFolder",
   workspaceAddTaskFolderRepository: "workspace.addTaskFolderRepository",
@@ -1822,6 +1825,12 @@ const WsWorkspaceListFoldersRpc = Rpc.make(WS_METHODS.workspaceListFolders, {
   error: Schema.Union([WorkspaceFoldersError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceSyncFolderRpc = Rpc.make(WS_METHODS.workspaceSyncFolder, {
+  payload: WorkspaceSyncFolderInput,
+  success: WorkspaceSyncFolderResult,
+  error: Schema.Union([WorkspaceFoldersError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkspaceScanFoldersRpc = Rpc.make(WS_METHODS.workspaceScanFolders, {
   payload: WorkspaceScanFoldersInput,
   success: WorkspaceScanFoldersResult,
@@ -2910,6 +2919,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
   WsWorkspaceListFoldersRpc,
+  WsWorkspaceSyncFolderRpc,
   WsWorkspaceScanFoldersRpc,
   WsWorkspaceTaskFolderRpc,
   WsWorkspaceAddTaskFolderRepositoryRpc,

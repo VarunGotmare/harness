@@ -3283,10 +3283,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3298,10 +3295,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -12729,6 +12723,7 @@
   "3a7d33559214ee74": "Remember something…",
   "f8b848d0a0665fbd": "New memory",
   "9220c842085ca1a2": "Add to memory",
+  "2173307ffb40522a": "Failed to change the branch",
   "8c9b45678d18d186": "Remove {name} from the space",
   "1712e4fd2614c7ba": "Search context",
   "a1ea56eada9c51c3": "Close search",
@@ -12823,6 +12818,26 @@
   "b6d4444ddabc6fe9": "Working on {name}",
   "b77eae94a68aae47": "Connecting to {name}…",
   "f02df96d60505a25": "Can't reach {name}",
+  "2aa834385bc6bb43": "Could not sync {name}",
+  "d35724bcd543863a": "Fetched {name}, but left it as it was",
+  "ec52504b665f9d53": "{name} is now up to date with {branch}",
+  "431d4bbe02a83a71": "{name} was already up to date",
+  "d0b52cc9bc4f467f": "Branch {name} follows",
+  "f783ede9b639ad4f": "Sync {name} with GitHub",
+  "1bedf4d40015aada": "Sync with GitHub",
+  "b7af3a4af652bde1": [
+    "synced ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "d6b82a9ad857a5ea": "not synced yet",
+  "5a6788ee027842b7": "Keep in sync with",
+  "03db202b3f6d968f": "The checked-out branch",
+  "25047faeabbcb075": "Loading branches…",
+  "a216b3d82b1abb10": "No branches on GitHub yet",
   "fe6d7b928db4e58b": "Add to this space",
   "25a8aac5eaeadd88": "Plan usage: {used}% used",
   "895524ec20150093": "Resets {when}",

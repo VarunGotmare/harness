@@ -12,8 +12,40 @@ export const WorkspaceFolder = Schema.Struct({
   state: WorkspaceFolderState,
   /** Found inside the project folder by the server, not added by someone. */
   discovered: Schema.optional(Schema.Boolean),
+  /** The remote branch the folder follows, when someone picked one. */
+  branch: Schema.optional(TrimmedNonEmptyString),
+  /** The branch checked out now. Absent for a detached checkout or a folder that is not a repository. */
+  currentBranch: Schema.optional(TrimmedNonEmptyString),
+  /** When the repository last fetched from its remote. Absent when it never has. */
+  syncedAt: Schema.optional(Schema.String),
+  /** VZN keeps this one up to date on its own: it cloned it, or someone picked a branch for it. */
+  autoSync: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceFolder = typeof WorkspaceFolder.Type;
+
+export const WorkspaceSyncFolderInput = Schema.Struct({
+  projectId: ProjectId,
+  /** A tracked repository of the project. */
+  path: TrimmedNonEmptyString,
+});
+export type WorkspaceSyncFolderInput = typeof WorkspaceSyncFolderInput.Type;
+
+/**
+ * `updated` moved the checkout forward, `up-to-date` had nothing to move, `kept` fetched but left
+ * the checkout as it was because moving it would lose local work, `failed` could not fetch.
+ */
+export const WorkspaceSyncStatus = Schema.Literals(["updated", "up-to-date", "kept", "failed"]);
+export type WorkspaceSyncStatus = typeof WorkspaceSyncStatus.Type;
+
+export const WorkspaceSyncFolderResult = Schema.Struct({
+  path: TrimmedNonEmptyString,
+  status: WorkspaceSyncStatus,
+  /** Why the checkout was kept or the sync failed, in words for the user. */
+  detail: Schema.optional(Schema.String),
+  currentBranch: Schema.optional(TrimmedNonEmptyString),
+  syncedAt: Schema.optional(Schema.String),
+});
+export type WorkspaceSyncFolderResult = typeof WorkspaceSyncFolderResult.Type;
 
 export const WorkspaceListFoldersInput = Schema.Struct({
   projectId: ProjectId,
@@ -150,7 +182,7 @@ export class TaskFolderError extends Schema.TaggedError<TaskFolderError>()("Task
 export class WorkspaceFoldersError extends Schema.TaggedError<WorkspaceFoldersError>()(
   "WorkspaceFoldersError",
   {
-    operation: Schema.Literals(["list", "scan"]),
+    operation: Schema.Literals(["list", "scan", "sync"]),
     detail: Schema.String,
   },
 ) {

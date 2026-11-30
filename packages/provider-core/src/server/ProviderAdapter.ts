@@ -55,6 +55,8 @@ export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({
       name: Schema.String,
       path: Schema.String,
       isGitRepository: Schema.Boolean,
+      /** The remote branch VZN keeps this repository in step with. */
+      follows: Schema.optional(Schema.String),
     }),
   ),
   /** Folder paths outside `cwd`. Adapters grant them as writable roots where the provider can. */

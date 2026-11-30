@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import * as RepositorySync from "../workspace/RepositorySync.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -140,6 +141,8 @@ export const layerFromProjectStore: Layer.Layer<
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+    // Optional so hosts and tests that never clone repositories need not provide it.
+    const repositorySync = yield* Effect.serviceOption(RepositorySync.RepositorySync);
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
@@ -177,6 +180,10 @@ export const layerFromProjectStore: Layer.Layer<
               }),
             ),
           ));
+        // A thread in a shared checkout reads it as it is, so it is brought up to the remote first.
+        if (input.thread.worktreePath === null && Option.isSome(repositorySync)) {
+          yield* repositorySync.value.syncProject({ projectId: input.thread.projectId });
+        }
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
