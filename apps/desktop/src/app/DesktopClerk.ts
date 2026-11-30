@@ -85,13 +85,17 @@ export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHos
     : __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__,
 );
 
-function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
+function createDesktopClerkBridge(
+  tokenDirectory: string,
+  flavor: { readonly isDevelopment: boolean; readonly isTestBuild: boolean },
+) {
   return createClerkBridge({
     storage: storage({ path: tokenDirectory }),
     manageSingleInstanceLock: false,
     passkeys: true,
     renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
+      // Clerk calls app.setAsDefaultProtocolClient(scheme) on every start; a test build's is vzn-test.
+      scheme: ElectronProtocol.getDesktopScheme(flavor),
       host: ElectronProtocol.DESKTOP_HOST,
     },
   });
@@ -138,11 +142,7 @@ export const make = Effect.gen(function* () {
 
   yield* Effect.acquireRelease(
     Effect.try({
-      try: () =>
-        createDesktopClerkBridge(
-          path.resolve(environment.stateDir, "clerk"),
-          environment.isDevelopment,
-        ),
+      try: () => createDesktopClerkBridge(path.resolve(environment.stateDir, "clerk"), environment),
       catch: (cause) =>
         new DesktopClerkBridgeInitializationError({
           stateDir: environment.stateDir,
@@ -172,7 +172,7 @@ export const make = Effect.gen(function* () {
 
       const startProviderAuthHandoff = (value: string | undefined) => {
         if (!value) return false;
-        const request = readCodexAuthHandoff(value, environment.isDevelopment);
+        const request = readCodexAuthHandoff(value, ElectronProtocol.getDesktopScheme(environment));
         if (!request) return false;
         void runPromise(
           Effect.gen(function* () {
@@ -199,7 +199,7 @@ export const make = Effect.gen(function* () {
       };
       const resumeProviderAuth = (value: string | undefined) => {
         const destination = providerAuthReturnUrl(value);
-        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
+        const expectedOrigin = ElectronProtocol.getDesktopOrigin(environment);
         if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
         void runPromise(
           Effect.gen(function* () {

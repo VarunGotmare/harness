@@ -10,11 +10,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
-import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
+import {
+  findUnsafeDesktopHome,
+  resolveDesktopBaseDir,
+  resolveDesktopStateDir,
+} from "./DesktopStatePaths.ts";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
 
@@ -28,6 +33,19 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  /** A local test build (package.json `vznTestBuild`): its own home, profile and name, no updates. */
+  readonly isTestBuild?: boolean;
+  /** Real path of an existing file, else undefined; used to refuse a live home behind a symlink. */
+  readonly realPath?: (path: string) => string | undefined;
+}
+
+export class DesktopUnsafeHomeError extends Schema.TaggedError<DesktopUnsafeHomeError>()(
+  "DesktopUnsafeHomeError",
+  { baseDir: Schema.String, liveHome: Schema.String },
+) {
+  override get message(): string {
+    return `Refusing to start: T3CODE_HOME ${this.baseDir} is or is inside ${this.liveHome}, the installed VZN's data. Unset it or point it at a separate folder.`;
+  }
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -39,6 +57,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly processArch: string;
     readonly isPackaged: boolean;
     readonly isDevelopment: boolean;
+    readonly isTestBuild: boolean;
     readonly appVersion: string;
     readonly appPath: string;
     readonly resourcesPath: string;
@@ -90,10 +109,14 @@ const APP_BASE_NAME = "VZN";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
+  readonly isTestBuild?: boolean;
   readonly appVersion: string;
 }): DesktopAppStageLabel {
   if (input.isDevelopment) {
     return "Dev";
+  }
+  if (input.isTestBuild === true) {
+    return "Test";
   }
 
   return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : "Beta";
@@ -101,6 +124,7 @@ function resolveDesktopAppStageLabel(input: {
 
 export function resolveDesktopAppBranding(input: {
   readonly isDevelopment: boolean;
+  readonly isTestBuild?: boolean;
   readonly appVersion: string;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
@@ -143,12 +167,17 @@ function resolveDesktopRuntimeInfo(input: {
 
 const make = Effect.fn("desktop.environment.make")(function* (
   input: MakeDesktopEnvironmentInput,
-): Effect.fn.Return<DesktopEnvironment["Service"], Config.ConfigError, Path.Path> {
+): Effect.fn.Return<
+  DesktopEnvironment["Service"],
+  Config.ConfigError | DesktopUnsafeHomeError,
+  Path.Path
+> {
   const path = yield* Path.Path;
   const config = yield* DesktopConfig.DesktopConfig;
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
+  const isTestBuild = !isDevelopment && input.isTestBuild === true;
   const appDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
@@ -161,7 +190,21 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    isDevelopment,
+    isTestBuild,
   });
+  const liveHome = findUnsafeDesktopHome({
+    baseDir,
+    homeDirectory,
+    platform: input.platform,
+    path,
+    realPath: input.realPath ?? (() => undefined),
+    isDevelopment,
+    isTestBuild,
+  });
+  if (liveHome !== undefined) {
+    return yield* new DesktopUnsafeHomeError({ baseDir, liveHome });
+  }
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
   const serverRoot =
@@ -170,6 +213,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : appRoot;
   const branding = resolveDesktopAppBranding({
     isDevelopment,
+    isTestBuild,
     appVersion: input.appVersion,
   });
   const displayName = branding.displayName;
@@ -192,6 +236,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     processArch: input.processArch,
     isPackaged: input.isPackaged,
     isDevelopment,
+    isTestBuild,
     appVersion: input.appVersion,
     appPath: input.appPath,
     resourcesPath,
@@ -230,7 +275,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     branding,
     displayName,
     appUserModelId: Option.getOrElse(config.appUserModelIdOverride, () =>
-      isDevelopment ? "com.pxlvzn.vzn.dev" : "com.pxlvzn.vzn",
+      isDevelopment ? "com.pxlvzn.vzn.dev" : isTestBuild ? "com.pxlvzn.vzn.test" : "com.pxlvzn.vzn",
     ),
     linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment),
     linuxApplicationsDir,

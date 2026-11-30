@@ -1,5 +1,6 @@
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { DESKTOP_RELEASE_SCHEME, type DesktopAppScheme } from "./desktopAppScheme.ts";
 import { oauthCallbackUrl } from "./oauthCallback.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
 
@@ -64,18 +65,23 @@ export function codexCallbackUrl(value: string, redirectUri: string, state: stri
   return callback;
 }
 
-export function codexAuthHandoffUrl(input: CodexAuthHandoff, development = false) {
-  const url = new URL(`${development ? "t3code-dev" : "t3code"}://auth/codex`);
+/** `scheme` is the desktop app that should take the sign-in (see desktopAppScheme.ts). */
+export function codexAuthHandoffUrl(
+  input: CodexAuthHandoff,
+  scheme: DesktopAppScheme = DESKTOP_RELEASE_SCHEME,
+) {
+  const url = new URL(`${scheme}://auth/codex`);
   url.searchParams.set("request", encodeHandoff(input));
   return url.toString();
 }
 
-export function readCodexAuthHandoff(value: string, development: boolean) {
+/** Accepts only a handoff addressed to this app's own scheme. */
+export function readCodexAuthHandoff(value: string, scheme: DesktopAppScheme) {
   try {
     const url = new URL(value);
     if (
       value.length > 32_768 ||
-      url.protocol !== (development ? "t3code-dev:" : "t3code:") ||
+      url.protocol !== `${scheme}:` ||
       url.host !== "auth" ||
       url.pathname !== "/codex" ||
       url.username ||

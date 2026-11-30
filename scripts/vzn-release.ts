@@ -180,10 +180,26 @@ if (!existing) {
     console.error(`${tag} is already public; not replacing its files. Bump the version instead.`);
     process.exit(1);
   }
-  gh(["release", "upload", tag, ...paths, "--repo", repo, "--clobber"]);
+  // No --clobber: the draft could be published between the check above and the upload, and a
+  // clobbering upload would then swap a live release's files. A file already on the draft must
+  // be removed from it by hand (gh release delete-asset) before uploading again.
+  const present = toUpload.filter((name) => existing.assets.has(name));
+  if (present.length > 0) {
+    console.error(
+      `Draft ${tag} already has ${present.join(", ")}. Delete them from the draft first, then upload again.`,
+    );
+    process.exit(1);
+  }
+  gh(["release", "upload", tag, ...paths, "--repo", repo]);
 }
 
 const after = readRelease();
+if (!after?.isDraft) {
+  console.error(
+    `::error:: ${tag} was published while uploading. Check its files on ${repo} by hand now.`,
+  );
+  process.exit(1);
+}
 const waiting = Object.entries(required)
   .filter(([, names]) => !names.every((name) => after?.assets.has(name)))
   .map(([platform]) => platform);

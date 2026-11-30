@@ -16,6 +16,12 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { codexAuthHandoffUrl } from "@t3tools/shared/codexAuthHandoff";
+import {
+  DESKTOP_DEVELOPMENT_SCHEME,
+  DESKTOP_RELEASE_SCHEME,
+  DESKTOP_TEST_SCHEME,
+  type DesktopAppScheme,
+} from "@t3tools/shared/desktopAppScheme";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { CheckIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
@@ -59,6 +65,14 @@ import {
 } from "./CodexSetupSection.logic";
 
 const noop = () => undefined;
+
+/** A local test build ("VZN Test") hands sign-in to itself, never to the installed VZN. */
+const desktopHandoffScheme = (): DesktopAppScheme =>
+  window.location.protocol === `${DESKTOP_TEST_SCHEME}:`
+    ? DESKTOP_TEST_SCHEME
+    : import.meta.env.DEV
+      ? DESKTOP_DEVELOPMENT_SCHEME
+      : DESKTOP_RELEASE_SCHEME;
 
 const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
 
@@ -694,7 +708,7 @@ function ManagedCodexSetup({
             instanceId,
             flowId: auth.flowId,
           },
-          import.meta.env.DEV,
+          desktopHandoffScheme(),
         )
       : null;
   const waitingControl = (

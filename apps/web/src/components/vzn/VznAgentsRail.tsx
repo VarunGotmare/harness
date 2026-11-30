@@ -14,6 +14,7 @@ import {
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useNowSecond } from "../../hooks/useNowSecond";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -23,6 +24,7 @@ import {
   AGENT_STATE_TONE,
   agentModel,
   agentState,
+  formatElapsed,
   modelLabel,
   taskState,
   taskTitle,
@@ -43,12 +45,6 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function formatTokens(tokens: number) {
   return tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens);
-}
-
-function formatElapsed(from: string | null | undefined) {
-  if (!from) return "0:00";
-  const ms = Math.max(0, Date.now() - Date.parse(from));
-  return `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 }
 
 function useStatusLine() {
@@ -286,17 +282,25 @@ function AgentPresence({
 }
 
 function RunFooter({ thread }: { readonly thread: EnvironmentThreadShell | undefined }) {
-  const running = thread !== undefined && taskState(thread) === "running";
-  const live = useTaskLive(thread, running);
+  if (thread === undefined || taskState(thread) !== "running") return null;
+  // Keyed so a new running task starts with fresh live state.
+  return <RunStats key={`${thread.environmentId}:${thread.id}`} thread={thread} />;
+}
+
+/** Mounted only while a task runs, so the one-second clock ticks only then. */
+function RunStats({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const live = useTaskLive(thread, true);
+  // Elapsed is derived from the clock, so it needs a ticking "now"; the shell does not change
+  // every second on its own.
+  const nowMs = useNowSecond();
   const stats = [
     { label: <T>Run</T>, value: live?.runOrdinal ? `#${live.runOrdinal}` : "–" },
     {
       label: <T>Elapsed</T>,
-      value: formatElapsed(thread?.latestRun?.startedAt ?? thread?.createdAt),
+      value: formatElapsed(thread.latestRun?.startedAt ?? thread.createdAt, nowMs),
     },
     { label: <T>Tokens</T>, value: live ? formatTokens(live.tokens) : "–" },
   ];
-  if (!running) return null;
   return (
     <div className="grid grid-cols-3 gap-2 border-t px-3 py-2.5">
       {stats.map((stat, index) => (
@@ -313,10 +317,13 @@ function RunFooter({ thread }: { readonly thread: EnvironmentThreadShell | undef
 /** The reference's bottom bar: who is working, the branch of the running task, and motion. */
 function StatusStrip({
   working,
+  workingTasks,
   needsYou,
   branch,
 }: {
   readonly working: ReadonlyArray<VznAgent>;
+  /** Running or queued tasks; one agent can run several, so this can exceed `working.length`. */
+  readonly workingTasks: number;
   readonly needsYou: number;
   readonly branch: string | null;
 }) {
@@ -333,8 +340,13 @@ function StatusStrip({
       ) : null}
       <span className="min-w-0 flex-1 truncate">
         {working.length > 0
-          ? gt("{count} agents working", { count: working.length })
+          ? gt("{count, plural, one {{count} agent working} other {{count} agents working}}", {
+              count: working.length,
+            })
           : gt("All agents ready")}
+        {workingTasks > working.length
+          ? ` · ${gt("{count, plural, one {{count} task} other {{count} tasks}}", { count: workingTasks })}`
+          : ""}
         {needsYou > 0 ? ` · ${gt("{count} need you", { count: needsYou })}` : ""}
         {branch ? ` · ${branch}` : ""}
       </span>
@@ -503,6 +515,12 @@ export function VznAgentsRail() {
       <RunFooter thread={runningTask} />
       <StatusStrip
         working={agents.filter((agent) => stateOf(agent) === "working")}
+        workingTasks={
+          threads.filter((thread) => {
+            const state = taskState(thread);
+            return thread.archivedAt === null && (state === "running" || state === "queued");
+          }).length
+        }
         needsYou={threads.filter((thread) => taskState(thread) === "needs-you").length}
         branch={runningTask?.branch ?? null}
       />

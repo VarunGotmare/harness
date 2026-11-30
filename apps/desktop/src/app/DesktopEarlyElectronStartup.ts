@@ -9,6 +9,7 @@ import {
   type LinuxPasswordStoreSwitch,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
+import { BAKED_DESKTOP_TEST_BUILD } from "./DesktopBuildIdentity.ts";
 import {
   resolveDesktopBaseDir,
   resolveDesktopStateDir,
@@ -58,6 +59,8 @@ function resolveEarlyDesktopSettingsPath(input: {
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
+    isDevelopment: isDevelopmentEnvironment(input.env),
+    isTestBuild: BAKED_DESKTOP_TEST_BUILD,
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,

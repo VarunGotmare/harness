@@ -348,6 +348,7 @@ function shouldBroadcastDownloadProgress(
 function getAutoUpdateDisabledReason(args: {
   policy: DesktopUpdatePolicy.UpdatePolicy;
   isDevelopment: boolean;
+  isTestBuild?: boolean;
   isPackaged: boolean;
   platform: NodeJS.Platform;
   appImage?: string | undefined;
@@ -355,6 +356,10 @@ function getAutoUpdateDisabledReason(args: {
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
+  // A local test build has no feed of its own and must never install a real release over itself.
+  if (args.isTestBuild === true) {
+    return "Automatic updates are off in test builds.";
+  }
   if (args.policy.mode === "off") {
     return args.policy.message ?? "Updates are turned off on this machine.";
   }
@@ -490,6 +495,7 @@ export const make = Effect.gen(function* () {
       getAutoUpdateDisabledReason({
         policy,
         isDevelopment: environment.isDevelopment,
+        isTestBuild: environment.isTestBuild,
         isPackaged: environment.isPackaged,
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),

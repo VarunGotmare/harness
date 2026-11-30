@@ -21,10 +21,13 @@ const devElectronCommand =
   NodeOS.platform() === "win32"
     ? "node scripts/dev-electron.mjs"
     : "exec node scripts/dev-electron.mjs";
+// scripts/build-desktop-artifact.ts sets this for `--test-build`; see app/DesktopBuildIdentity.ts.
+const isDesktopTestBuild = process.env.VZN_DESKTOP_BUILD_IDENTITY === "test";
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
     repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
   ),
+  __VZN_DESKTOP_TEST_BUILD__: JSON.stringify(isDesktopTestBuild),
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;

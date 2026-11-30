@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
-import * as NodeOS from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off - The live-home check walks ancestors with a synchronous realpath.
+import * as NodeFS from "node:fs";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
+import { isInsideLiveHome } from "@t3tools/shared/liveHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
@@ -68,9 +70,28 @@ function sharedBackendTargetHost(host: string | undefined): string {
   return "127.0.0.1";
 }
 
-export const DEFAULT_T3_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(NodeOS.homedir(), ".t3"),
-);
+// Dev state stays out of the installed app's home (~/.vzn) and upstream's (~/.t3).
+export const DEFAULT_T3_HOME = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  return path.join(yield* HostProcess.HomeDirectory, ".vzn-dev");
+});
+
+export class DevRunnerLiveHomeError extends Schema.TaggedError<DevRunnerLiveHomeError>()(
+  "DevRunnerLiveHomeError",
+  { requested: Schema.String, liveHome: Schema.String },
+) {
+  override get message(): string {
+    return `Refusing to run dev with home ${this.requested}: it is or is inside ${this.liveHome}, the installed app's data. Pass --home-dir with a separate folder (default ~/.vzn-dev).`;
+  }
+}
+
+const realPathOrUndefined = (candidate: string) => {
+  try {
+    return NodeFS.realpathSync.native(candidate);
+  } catch {
+    return undefined;
+  }
+};
 
 const MODE_ARGS = {
   dev: [
@@ -315,7 +336,11 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   host,
   port,
   devUrl,
-}: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+}: CreateDevRunnerEnvInput): Effect.fn.Return<
+  NodeJS.ProcessEnv,
+  DevRunnerLiveHomeError,
+  Path.Path
+> {
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
@@ -331,14 +356,18 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   };
 
   const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
-  // install. Left implicit, dev state goes to ~/.t3/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
-  if (configuredBaseDir !== undefined && !isLiveHome) {
-    output.T3CODE_HOME = resolvedBaseDir;
-  } else {
-    delete output.T3CODE_HOME;
+  // Always explicit: left unset, the server (and the desktop app) would fall back to ~/.vzn.
+  const liveHome = isInsideLiveHome({
+    candidate: resolvedBaseDir,
+    homeDirectory: yield* HostProcess.HomeDirectory,
+    platform: yield* HostProcess.Platform,
+    path,
+    realPath: realPathOrUndefined,
+  });
+  if (liveHome !== undefined) {
+    return yield* new DevRunnerLiveHomeError({ requested: resolvedBaseDir, liveHome });
   }
+  output.T3CODE_HOME = resolvedBaseDir;
 
   // Managed VZN service shells leak launcher variables that make dev servers fail version checks.
   // Dev-runner servers are never launcher-managed (serviceLauncherClient.ts resolveStartup).

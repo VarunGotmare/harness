@@ -35,10 +35,15 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   function* (input: {
     readonly appDataDirectory: string;
     readonly isDevelopment: boolean;
+    readonly isTestBuild?: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    // A test build gets its own profile and never adopts (or migrates from) another one.
+    if (input.isTestBuild === true && !input.isDevelopment) {
+      return path.join(input.appDataDirectory, "vzn-test");
+    }
     const names = input.isDevelopment
       ? { current: "vzn-dev", legacy: "T3 Code (Dev)" }
       : { current: "vzn", legacy: "T3 Code (Alpha)" };

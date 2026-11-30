@@ -26,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
+import { resolveVznHomeShorthand } from "../vznHome.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
@@ -272,7 +273,10 @@ export const make = Effect.gen(function* () {
         });
       }
 
-      return path.resolve(expandHomePath(trimmed, yield* HostProcess.HomeDirectory));
+      const withVznHome = yield* resolveVznHomeShorthand(trimmed).pipe(
+        Effect.provideService(Path.Path, path),
+      );
+      return path.resolve(expandHomePath(withVznHome, yield* HostProcess.HomeDirectory));
     },
   );
 
