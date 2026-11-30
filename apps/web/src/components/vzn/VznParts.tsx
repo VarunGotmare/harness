@@ -250,13 +250,11 @@ export function NewTaskDialog({
   const start = async (text = task) => {
     if (agent === undefined || target === undefined || !text.trim() || starting) return;
     setStarting(true);
-    try {
-      if (await onStart(agent, text.trim(), target)) {
-        setTask("");
-        onOpenChange(false);
-      }
-    } finally {
-      setStarting(false);
+    // The React Compiler cannot compile try/finally without catch.
+    const started = await onStart(agent, text.trim(), target).finally(() => setStarting(false));
+    if (started) {
+      setTask("");
+      onOpenChange(false);
     }
   };
 
@@ -423,11 +421,8 @@ export function AgentEditorDialog({
   const save = async () => {
     if (!valid || saving) return;
     setSaving(true);
-    try {
-      if (await onSave(draft, agent?.name)) onOpenChange(false);
-    } finally {
-      setSaving(false);
-    }
+    const saved = await onSave(draft, agent?.name).finally(() => setSaving(false));
+    if (saved) onOpenChange(false);
   };
 
   return (

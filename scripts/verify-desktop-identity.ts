@@ -36,9 +36,10 @@ export const readPackagedAppIdentity = Effect.fn("desktopIdentity.read")(functio
   const resources = isMacBundle
     ? path.join(input.appPath, "Contents", "Resources")
     : path.join(input.appPath, "resources");
-  const packageJson = yield* Effect.try(() =>
-    extractFile(path.join(resources, "app.asar"), "package.json").toString("utf8"),
-  ).pipe(Effect.orElseSucceed(() => undefined));
+  const packageJson = yield* Effect.try({
+    try: () => extractFile(path.join(resources, "app.asar"), "package.json").toString("utf8"),
+    catch: () => undefined,
+  }).pipe(Effect.orElseSucceed(() => undefined));
   const macInfoPlist = isMacBundle
     ? yield* fs
         .readFileString(path.join(input.appPath, "Contents", "Info.plist"))
