@@ -22,7 +22,11 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ServerSettings from "../serverSettings.ts";
-import { restartContinuationRun, continueRestartedRun } from "./RestartContinuation.ts";
+import {
+  continuePrompt,
+  continueRestartedRun,
+  restartContinuationRun,
+} from "./RestartContinuation.ts";
 import { continuationStartRetryDelayMs } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
@@ -1070,9 +1074,7 @@ it.effect("continues a cut run past queued follow-ups, which stay held", () =>
       ...cut,
       runs: [...cut.runs, queuedFollowUp],
     } as unknown as OrchestrationV2ThreadProjection);
-    assert.deepEqual(texts, [
-      "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.",
-    ]);
+    assert.deepEqual(texts, [continuePrompt(false)]);
   }),
 );
 
@@ -1102,9 +1104,7 @@ it.effect("continues a resumed queued run that ran after an earlier continuation
       ...cut,
       runs: [...cut.runs, finishedContinuation],
     } as unknown as OrchestrationV2ThreadProjection);
-    assert.deepEqual(texts, [
-      "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.",
-    ]);
+    assert.deepEqual(texts, [continuePrompt(false)]);
   }),
 );
 
@@ -1218,6 +1218,48 @@ it.effect.each([
       );
       assert.equal(dispatched, expected);
     }),
+);
+
+it.effect("asks a resumed run to check state first, and a delegated one to check its branch", () =>
+  Effect.gen(function* () {
+    const [topLevel] = yield* continuationTexts(cutMidTurn());
+    assert.include(topLevel!, "git status");
+    assert.notInclude(topLevel!, "handed you this task");
+
+    const parentThreadId = ThreadId.make("thread:parent");
+    const taskId = NodeId.make("node:task");
+    const cut = cutMidTurn();
+    const child = {
+      ...cut,
+      thread: {
+        ...cut.thread,
+        lineage: { parentThreadId, relationshipToParent: "subagent" },
+        forkedFrom: { type: "node", nodeId: taskId },
+      },
+    } as unknown as OrchestrationV2ThreadProjection;
+    const parent = { thread: { id: parentThreadId }, subagents: [], turnItems: [] };
+    const texts: Array<string> = [];
+    yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: (id) =>
+              Effect.succeed((id === parentThreadId ? parent : child) as never),
+            recoverDelegatedTask: () => Effect.void,
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch") texts.push(command.text);
+                return {} as never;
+              }),
+          }),
+          ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+        ),
+      ),
+    );
+    assert.deepEqual(texts, [continuePrompt(true)]);
+    assert.include(texts[0]!, "git status");
+    assert.include(texts[0]!, "handed you this task");
+  }),
 );
 
 it.effect("does not continue a run the user asked to stop before the restart", () =>

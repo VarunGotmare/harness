@@ -2,6 +2,7 @@ import {
   CommandId,
   type RunId,
   idleCompactionOf,
+  isLiveSubagentShell,
   isProviderAvailable,
   MessageId,
   type ModelSelection,
@@ -80,6 +81,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -606,6 +608,75 @@ function hasPendingChildRuns(
       (delegatedRun === undefined || run.ordinal > delegatedRun.ordinal),
   );
 }
+
+/**
+ * A task that failed or was cut short is not over while its thread runs again, as after an
+ * automatic retry or a wake from work it started: it reads as running, then as completed once
+ * that later work completes. A task its parent cancelled or stopped keeps its own outcome.
+ */
+function retriedTaskStatus(
+  task: Pick<
+    OrchestrationV2Subagent,
+    "status" | "result" | "cancelledRunId" | "completionDelivery"
+  >,
+  pendingChildRuns: boolean,
+  latestTerminalStatus: OrchestratorMcpDelegateTaskResult["status"] | null,
+): "running" | "completed" | undefined {
+  if (
+    task.result === null ||
+    (task.status !== "failed" && task.status !== "interrupted") ||
+    task.cancelledRunId !== undefined ||
+    task.completionDelivery?.state === "disposed"
+  )
+    return undefined;
+  if (pendingChildRuns) return "running";
+  return latestTerminalStatus === "completed" ? "completed" : undefined;
+}
+
+const FRESH_CONTEXT_CLIP_CHARS = 6_000;
+
+function clip(text: string): string {
+  return text.length <= FRESH_CONTEXT_CLIP_CHARS
+    ? text
+    : `${text.slice(0, FRESH_CONTEXT_CLIP_CHARS)}\n[cut]`;
+}
+
+/** The message that restarts a delegated thread without its earlier context. */
+export function freshContextHandoff(input: {
+  readonly brief: string | undefined;
+  readonly lastResult: string | undefined;
+  readonly folder: string | undefined;
+  readonly branch: string | undefined;
+  readonly head: string | undefined;
+  readonly message: string;
+}): string {
+  const checkout = [
+    input.folder === undefined ? undefined : `folder ${input.folder}`,
+    input.branch === undefined ? undefined : `branch ${input.branch}`,
+    input.head === undefined ? undefined : `HEAD ${input.head}`,
+  ].filter((part) => part !== undefined);
+  return [
+    "You are restarting this task with a fresh context. Your earlier conversation is gone, but the work it did is still in the checkout. Run `git status` and `git log` before you change anything, and build on what is there instead of redoing it.",
+    input.brief === undefined ? undefined : `Original brief:\n${clip(input.brief)}`,
+    input.lastResult === undefined
+      ? undefined
+      : `Where it stood when it last stopped:\n${clip(input.lastResult)}`,
+    checkout.length === 0 ? undefined : `Checkout: ${checkout.join(", ")}.`,
+    input.message,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
+}
+
+const FRESH_CONTEXT_AFTER_FAILURES = 2;
+const FRESH_CONTEXT_AFTER_ITEMS = 400;
+
+function freshContextNext(childThreadId: ThreadId): string {
+  return `This task's thread failed after a long or repeatedly failing run. Before you start another agent, restart it: call t3_thread_send with threadId ${childThreadId}, freshContext true, and a one-line message saying what is left. Its original brief, last result and checkout are added for you, and its work so far stays in the checkout.`;
+}
+
+const RETRIED_TASK_NEXT =
+  "This task's run failed, but its thread is working again on its own. Do not start another agent on the same work or branch. Its result reaches you when it finishes; until then, continue other work.";
 
 function isTerminalTaskStatus(
   status: OrchestratorMcpDelegateTaskResult["status"],
@@ -1645,6 +1716,93 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => undefined),
         );
 
+  /**
+   * The live delegated thread, other than the caller and the threads above it, that writes in the
+   * caller's checkout. Only one task holds a checkout at a time; it lets go when its work ends.
+   */
+  const checkoutHolder = (
+    caller: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "projectId" | "worktreePath">,
+  ) =>
+    threadManagement
+      .getShellSnapshot({
+        location: "active",
+        projectId: caller.projectId,
+        unsettledOnly: true,
+        ...(caller.worktreePath == null ? {} : { worktreePath: caller.worktreePath }),
+      })
+      .pipe(
+        Effect.map(({ threads }) => {
+          const checkout = caller.worktreePath ?? null;
+          const byId = new Map(threads.map((thread) => [thread.id, thread]));
+          const above = new Set<ThreadId>();
+          for (
+            let id: ThreadId | null = caller.id;
+            id !== null && !above.has(id);
+            id = byId.get(id)?.lineage.parentThreadId ?? null
+          )
+            above.add(id);
+          return threads.find(
+            (thread) =>
+              thread.lineage.relationshipToParent === "subagent" &&
+              thread.projectId === caller.projectId &&
+              (thread.worktreePath ?? null) === checkout &&
+              !above.has(thread.id) &&
+              isLiveSubagentShell(thread),
+          );
+        }),
+        // A failed read must not block delegation; the lease only guards against overlap.
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("orchestrator-mcp.checkout-holder.read-failed", { cause }).pipe(
+                Effect.as(undefined),
+              ),
+        ),
+      );
+
+  /**
+   * A delegated thread restarted without its earlier context still needs its brief, where it
+   * stood, and its checkout, so a long or failing task can start over without losing its work.
+   */
+  const freshContextMessage = Effect.fn("OrchestratorMcpService.freshContextMessage")(function* (
+    thread: OrchestrationV2ThreadProjection["thread"],
+    message: string,
+  ) {
+    const parentThreadId = thread.lineage.parentThreadId;
+    if (thread.lineage.relationshipToParent !== "subagent" || parentThreadId === null)
+      return message;
+    const tasks = (yield* threadManagement
+      .getThreadRecords(parentThreadId, ["subagents"], { subagentChildThreadIds: [thread.id] })
+      .pipe(Effect.orElseSucceed(() => ({ subagents: [] })))).subagents.filter(
+      (task) => task.origin === "app_owned" && task.childThreadId === thread.id,
+    );
+    const brief =
+      tasks.find(
+        (task) => thread.forkedFrom?.type === "node" && task.id === thread.forkedFrom.nodeId,
+      )?.prompt ?? tasks[0]?.prompt;
+    const lastResult = tasks
+      .filter((task) => task.result !== null && task.completedAt !== null)
+      .toSorted(
+        (a, b) => DateTime.toEpochMillis(b.completedAt!) - DateTime.toEpochMillis(a.completedAt!),
+      )[0]?.result;
+    const cwd = thread.worktreePath ?? (yield* parentWorkspaceCwd({ thread }));
+    const head =
+      cwd === undefined
+        ? undefined
+        : yield* gitDriver.resolveCommit({ cwd, revision: "HEAD" }).pipe(
+            Effect.map((resolved) => resolved.commitSha),
+            Effect.orElseSucceed(() => undefined),
+          );
+    return freshContextHandoff({
+      brief,
+      lastResult: lastResult ?? undefined,
+      folder: cwd,
+      branch: thread.branch ?? undefined,
+      head,
+      message,
+    });
+  });
+
   const scanWorkspace = (instanceId: ServerProvider["instanceId"], cwd: string) =>
     projects
       .workspaceScanDirectory(cwd)
@@ -1975,7 +2133,7 @@ const make = Effect.gen(function* () {
     const workState =
       task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
-    const status =
+    const settledStatus =
       task.result !== null
         ? taskStatusForRun(
             task.status === "completed" ||
@@ -1996,7 +2154,7 @@ const make = Effect.gen(function* () {
     const derivedResult =
       task.result !== null
         ? task.result
-        : taskResultRun !== undefined && isTerminalTaskStatus(status)
+        : taskResultRun !== undefined && isTerminalTaskStatus(settledStatus)
           ? resultText(taskResultRun)
           : null;
     const resultTransfers = childControls.contextTransfers.filter(
@@ -2032,6 +2190,15 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const pendingChildRuns = hasPendingChildRuns(childProjection, childRun);
+    const retried = retriedTaskStatus(task, pendingChildRuns, terminalStatus);
+    const status = retried ?? settledStatus;
+    const summary =
+      retried === "running"
+        ? null
+        : retried === "completed"
+          ? latestTerminalSummary
+          : derivedResult;
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
@@ -2042,18 +2209,18 @@ const make = Effect.gen(function* () {
       childRunId: childRun?.id ?? null,
       childNodeId: task.id,
       status,
-      workState,
-      hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
+      workState: retried === "running" ? "working" : workState,
+      hasPendingChildRuns: pendingChildRuns,
       providerInstanceId: modelSelection.instanceId,
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
-      summary: derivedResult,
+      summary,
       resultContextTransferId,
       latestTerminalRunId: terminalRun?.id ?? null,
       latestTerminalStatus:
         terminalStatus !== null && isTerminalTaskStatus(terminalStatus) ? terminalStatus : null,
-      latestTerminalSummary: latestTerminalSummary === derivedResult ? null : latestTerminalSummary,
+      latestTerminalSummary: latestTerminalSummary === summary ? null : latestTerminalSummary,
       latestTerminalResultContextTransferId:
         latestTerminalResultContextTransferId === resultContextTransferId
           ? null
@@ -2072,10 +2239,22 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
-    const response: OrchestratorMcpDelegateTaskResult =
-      endsTaskWait(result) || task.completionDelivery?.state === "disposed"
+    // Long or repeatedly failing threads die more often than a fresh one with a short brief.
+    const offerFreshContext =
+      status === "failed" &&
+      (childControls.runs.filter((run) => run.status === "failed").length >=
+        FRESH_CONTEXT_AFTER_FAILURES ||
+        ((yield* threadManagement
+          .getThreadShell(task.childThreadId)
+          .pipe(Effect.orElseSucceed(() => null)))?.itemCount ?? 0) >= FRESH_CONTEXT_AFTER_ITEMS);
+    const response: OrchestratorMcpDelegateTaskResult = offerFreshContext
+      ? { ...result, next: freshContextNext(task.childThreadId) }
+      : endsTaskWait(result) || task.completionDelivery?.state === "disposed"
         ? result
-        : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+        : {
+            ...result,
+            next: retried === "running" ? RETRIED_TASK_NEXT : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+          };
     if (
       acknowledgeTerminal &&
       isTerminalTaskStatus(status) &&
@@ -2988,15 +3167,18 @@ const make = Effect.gen(function* () {
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      // Implementation work writes code, so by default it gets a checkout of its own.
+      const isolation =
+        input.isolation ?? (input.role === "implementation" ? "worktree" : "shared");
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
-        input.isolation === "worktree" &&
+        isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
         // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
         workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -3011,34 +3193,47 @@ const make = Effect.gen(function* () {
         // Launch preparation creates the worktree from the project root, so a
         // parent checkout in another repository (such as a Git folder inside
         // Scratch) would hand it a commit it cannot find.
-        if (parent.thread.worktreePath !== null) {
-          yield* gitDriver
+        const baseReachable =
+          parent.thread.worktreePath === null ||
+          (yield* gitDriver
             .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
             .pipe(
-              Effect.mapError(() =>
-                failure(
-                  "invalid_request",
-                  `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
-                ),
-              ),
-            );
-        }
-        // Other repositories in the project can only match a branch name, so name the
-        // parent's branch when it still points at the parent's commit.
-        const branch = parent.thread.branch;
-        const branchAtBase =
-          branch !== null &&
-          (yield* gitDriver
-            .resolveCommit({ cwd: project.workspaceRoot, revision: `refs/heads/${branch}` })
-            .pipe(
-              Effect.map((resolved) => resolved.commitSha === base.commitSha),
+              Effect.as(true),
               Effect.orElseSucceed(() => false),
             ));
-        workspaceStrategy = {
-          type: "worktree",
-          baseRef: branchAtBase ? branch : base.commitSha,
-          startFromOrigin: false,
-        };
+        if (!baseReachable && input.isolation === "worktree") {
+          return yield* failure(
+            "invalid_request",
+            `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
+          );
+        }
+        if (baseReachable) {
+          // Other repositories in the project can only match a branch name, so name the
+          // parent's branch when it still points at the parent's commit.
+          const branch = parent.thread.branch;
+          const branchAtBase =
+            branch !== null &&
+            (yield* gitDriver
+              .resolveCommit({ cwd: project.workspaceRoot, revision: `refs/heads/${branch}` })
+              .pipe(
+                Effect.map((resolved) => resolved.commitSha === base.commitSha),
+                Effect.orElseSucceed(() => false),
+              ));
+          workspaceStrategy = {
+            type: "worktree",
+            baseRef: branchAtBase ? branch : base.commitSha,
+            startFromOrigin: false,
+          };
+        }
+      }
+      if (workspaceStrategy === undefined && !isRetryOfAcceptedDelegation) {
+        const holder = yield* checkoutHolder(parent.thread);
+        if (holder !== undefined) {
+          return yield* failure(
+            "invalid_request",
+            `Another task is still working in this checkout: ${formatThreadLink({ environmentId: scope.environmentId, threadId: holder.id }, holder.title)}. Two agents writing in one checkout overwrite each other. Use isolation "worktree" for a checkout of its own, or wait for that task (task_status) or cancel it first.`,
+          );
+        }
       }
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
@@ -3787,7 +3982,9 @@ const make = Effect.gen(function* () {
             ? { linkedSender: scope.client.senderThread }
             : {}),
           messageId,
-          text: input.message,
+          text: input.freshContext
+            ? yield* freshContextMessage(target.thread, input.message)
+            : input.message,
           attachments: [],
           mode,
           ...(input.freshContext ? { freshContext: true } : {}),
