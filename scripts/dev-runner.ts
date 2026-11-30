@@ -68,9 +68,13 @@ function sharedBackendTargetHost(host: string | undefined): string {
   return "127.0.0.1";
 }
 
+// Dev state stays out of the installed app's home (~/.vzn) and upstream's (~/.t3).
 export const DEFAULT_T3_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(NodeOS.homedir(), ".t3"),
+  path.join(NodeOS.homedir(), ".vzn-dev"),
 );
+
+// Homes whose userdata belongs to an installed app; dev must never select them explicitly.
+const LIVE_HOME_NAMES = [".vzn", ".t3"] as const;
 
 const MODE_ARGS = {
   dev: [
@@ -331,9 +335,12 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   };
 
   const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
-  // install. Left implicit, dev state goes to ~/.t3/dev.
-  const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
+  // The server stores an explicit home's state in userdata, which for ~/.vzn (or upstream's
+  // ~/.t3) is the live install. Left implicit, dev state goes to ~/.vzn-dev/dev.
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const isLiveHome = LIVE_HOME_NAMES.some(
+    (name) => resolvedBaseDir === path.join(homeDirectory, name),
+  );
   if (configuredBaseDir !== undefined && !isLiveHome) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
