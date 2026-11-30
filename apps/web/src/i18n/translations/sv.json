@@ -3280,10 +3280,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3295,10 +3292,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -12708,15 +12702,38 @@
   "2cddd6095abc734a": "7 dagar",
   "53493056306708cf": "30 dagar",
   "c719359d18d37ad3": "90 dagar",
+  "ab1f5fdd203fa4b0": "Could not save the instructions",
+  "53bc22a1645fcd58": "For example: use pnpm, keep PRs small, never touch the billing folder.",
+  "11ed9b3dd8d3e064": "Remember something",
+  "3a7d33559214ee74": "Remember something…",
+  "f8b848d0a0665fbd": "New memory",
+  "9220c842085ca1a2": "Add to memory",
+  "8c9b45678d18d186": "Remove {name} from the space",
+  "1712e4fd2614c7ba": "Search context",
+  "a1ea56eada9c51c3": "Close search",
+  "f7fa3d02d006ca90": "Space settings",
+  "fe39082540865b5b": "Add files",
+  "d4b3fe97dd0501a8": "Instruktioner",
+  "c33503670ea46dbe": "Like a CLAUDE.md: every new thread in this Space reads and follows these.",
+  "ffffed92af6d950f": "Space instructions",
+  "5b80579b04875d0b": "None yet",
+  "3d938aabbcc783d2": "Nothing saved yet. Agents suggest decisions as they come up in chat.",
+  "e79641526dfb0f28": "Repo",
+  "dc9325090f8dbb94": "Empty",
+  "f9ab32870fe2bf3a": "Missing",
+  "1ddaebf78639605e": "Linked folder",
+  "76914fdb5b9bea25": "This connection cannot read files.",
+  "5cec124fdaa3c842": "Read by every thread here",
+  "9711ce146197422c": "This chat has no project yet.",
+  "b4dfaa60acf1a1e4": "Add context",
+  "227e2928f60796f5": "Something to remember",
+  "a41002dc214a62e8": "Repo from GitHub",
+  "c5a029772379264e": "Folder on this computer",
   "95aa0b3b1fe47c5a": "Could not save the project memory",
   "4550b535f6a316ef": "Memory line",
   "8b4eabdfc58b5fa0": "Edit",
   "70294dfee6746e7f": "Empty so far.",
-  "3a7d33559214ee74": "Remember something…",
-  "f8b848d0a0665fbd": "New memory",
-  "9220c842085ca1a2": "Add to memory",
   "fe8a2b90c775ad88": "Suggested",
-  "3d938aabbcc783d2": "Nothing saved yet. Agents suggest decisions as they come up in chat.",
   "f4c27af24563106b": "Edit as text",
   "61acbae7d5cdd09f": "Not saved:",
   "85dce58cc95211df": "Show",
@@ -12725,15 +12742,8 @@
   "4ff6d7f88feffc4d": "Every new thread in this project reads it.",
   "f510356291976f4f": "Undo",
   "9fd97bfb755a1379": "Mark done",
-  "6c5244110518048b": "Could not save the project notes",
-  "53bc22a1645fcd58": "For example: use pnpm, keep PRs small, never touch the billing folder.",
   "81e0e8a3f0c66fb1": "Ask the orchestrator something and it opens a thread for each part. They show up here, not in your chats.",
   "c29cfbfc0659a96b": "This chat is not part of a Space.",
-  "d4b3fe97dd0501a8": "Instruktioner",
-  "27ca9081e727400e": "Like a CLAUDE.md: every new thread in this project reads and follows these.",
-  "7b47e0ca9fe2982d": "Decisions and facts every thread here reads. Saved from chat, or added by you.",
-  "8a135e63b19b5636": "Inställningar",
-  "9711ce146197422c": "This chat has no project yet.",
   "2f1f2c780ce4c8b1": "Agent's own model",
   "fcc3b24b054e67d6": "Could not save the project settings",
   "7faf11b8d81e85e5": "For example: ship the v2 landing page by Friday.",
@@ -12755,6 +12765,7 @@
   "4f10e7a23b9185ea": "Unarchive",
   "d984a953e3311b01": "Delete removes the project and its threads from VZN. Files on disk stay.",
   "8a71aa97fd850811": "Delete project",
+  "27ca9081e727400e": "Like a CLAUDE.md: every new thread in this project reads and follows these.",
   "4cc0c85637d54623": "Auto memory",
   "1e95d7247bcf1c9a": "Agents save lasting facts they learn here, such as decisions and where things live, so later threads don't ask again.",
   "b38f415a8d70b95f": "Ask before saving",
@@ -12890,6 +12901,7 @@
     },
     " working"
   ],
+  "8a135e63b19b5636": "Inställningar",
   "a6593c19052bca89": "New agent",
   "e4b693a66e24c88d": "Agents are Claude Code subagents in your Claude folder. Add VZN's starter crew, a lead and six specialists, or make your own.",
   "d57b84374fe13479": "Add the starter crew",
@@ -13010,7 +13022,6 @@
   "20ef61e89d1b9afc": "Open PR #{number}",
   "f788d386386898a7": "Move back to review",
   "219ca731ec8e8164": "Open the handoff board",
-  "dc9325090f8dbb94": "Empty",
   "97f2505ef3bba1d4": [
     {
       "i": 1,
@@ -13143,7 +13154,6 @@
   "ada08a9dffa92a20": "Space actions",
   "876e7a8c229f3d07": "Unpin",
   "90e19ab2fba5da15": "Restore",
-  "f7fa3d02d006ca90": "Space settings",
   "a6b350d2cb471543": "Ask a question or start a task…",
   "d08a36de99e6e6c7": "Add a lead agent first.",
   "bb081b4501ebd5a7": "Send",

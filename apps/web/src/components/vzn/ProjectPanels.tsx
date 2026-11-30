@@ -1,35 +1,15 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type {
-  ClaudeProjectNotes,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  MessageSquareIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-} from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import { CheckIcon, MessageSquareIcon, RotateCcwIcon } from "lucide-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { claudeProjectNotes, claudeProjectNotesSave } from "../../state/claudeAgents";
-import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { ProjectRepositoriesSettings } from "../settings/ProjectRepositoriesSettings";
-import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
-import { VoiceTextarea } from "./VoiceTextarea";
 import { AgentFace } from "./AgentFace";
 import { agentForThread, taskTitle } from "./agents";
 import {
@@ -47,9 +27,10 @@ import {
   spaceThreadState,
   type Space,
 } from "./spaces";
-import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
-import { ProjectMemoryList, useProjectMemory } from "./ProjectMemory";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { ProjectContext } from "./ProjectContext";
+
+export { ProjectContext };
 
 function ThreadRow({
   thread,
@@ -208,145 +189,6 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
   );
 }
 
-function Section({
-  title,
-  count,
-  children,
-}: {
-  readonly title: ReactNode;
-  readonly count?: number;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(true);
-  return (
-    <section className="grid gap-1">
-      <button
-        type="button"
-        className="flex items-center gap-1.5 px-1 py-1 text-start font-medium text-sm"
-        onClick={() => setOpen((value) => !value)}
-      >
-        {open ? (
-          <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-        )}
-        {title}
-        {count === undefined ? null : (
-          <span className="font-normal text-muted-foreground text-xs">
-            <Var>{count}</Var>
-          </span>
-        )}
-      </button>
-      {open ? <div className="grid gap-2 pl-6">{children}</div> : null}
-    </section>
-  );
-}
-
-function ProjectNotesFields({
-  environmentId,
-  projectId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}) {
-  const gt = useGT();
-  const notes = useEnvironmentQuery(claudeProjectNotes({ environmentId, input: { projectId } }));
-  const save = useAtomCommand(claudeProjectNotesSave);
-  const [draft, setDraft] = useState<ClaudeProjectNotes | null>(null);
-  const [saving, setSaving] = useState(false);
-  const memory = useProjectMemory(environmentId, projectId);
-  const current = { ...(draft ?? { ...EMPTY_NOTES, ...notes.data }), memory: memory.memory };
-  const memoryLines = memory.memory.split("\n").filter((line) => line.trim() !== "").length;
-  const saveButton =
-    draft === null ? null : (
-      <Button
-        size="xs"
-        className="justify-self-end"
-        disabled={saving}
-        onClick={async () => {
-          setSaving(true);
-          const result = await save({ environmentId, input: { projectId, ...current } });
-          setSaving(false);
-          notes.refresh();
-          if (result._tag === "Success") setDraft(null);
-          else toastManager.add({ type: "error", title: gt("Could not save the project notes") });
-        }}
-      >
-        <T>Save</T>
-      </Button>
-    );
-  return (
-    <>
-      <Section title={<T>Instructions</T>} count={current.instructions.trim() === "" ? 0 : 1}>
-        <p className="text-muted-foreground text-xs">
-          <T>Like a CLAUDE.md: every new thread in this project reads and follows these.</T>
-        </p>
-        <VoiceTextarea
-          ownerKey="project-panel-instructions"
-          rows={5}
-          value={current.instructions}
-          placeholder={gt("For example: use pnpm, keep PRs small, never touch the billing folder.")}
-          onValueChange={(instructions) => setDraft({ ...current, instructions })}
-        />
-        {saveButton}
-      </Section>
-      <Section title={<T>Memory</T>} count={memoryLines}>
-        <p className="text-muted-foreground text-xs">
-          <T>Decisions and facts every thread here reads. Saved from chat, or added by you.</T>
-        </p>
-        <ProjectMemoryList state={memory} />
-      </Section>
-    </>
-  );
-}
-
-/** What every thread of the project works from: instructions, memory, and its folders and repos. */
-export function ProjectContext({
-  environmentId,
-  projectId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const groups = useSettingsProjectGroups();
-  const member = groups
-    .flatMap((group) => group.memberProjects)
-    .find((candidate) => candidate.environmentId === environmentId && candidate.id === projectId);
-  return (
-    <div className="grid content-start gap-4">
-      <Button
-        size="xs"
-        variant="outline"
-        className="justify-self-end"
-        onClick={() => setSettingsOpen(true)}
-      >
-        <SettingsIcon />
-        <T>Settings</T>
-      </Button>
-      {settingsOpen ? (
-        <ProjectSettingsDialog
-          environmentId={environmentId}
-          projectId={projectId}
-          onClose={() => setSettingsOpen(false)}
-        />
-      ) : null}
-      <ProjectNotesFields environmentId={environmentId} projectId={projectId} />
-      <Section title={<T>Files</T>}>
-        {member && !member.isScratch ? (
-          <div className="-ml-6">
-            <ProjectRepositoriesSettings members={[member]} />
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-xs">
-            <T>This chat has no project yet.</T>
-          </p>
-        )}
-      </Section>
-    </div>
-  );
-}
-
 export function ProjectContextPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const { allThreads } = useAgentWorkspace();
   const host = allThreads.find(
@@ -356,7 +198,11 @@ export function ProjectContextPanel({ threadRef }: { readonly threadRef: ScopedT
   if (!host) return null;
   return (
     <div className="h-full overflow-y-auto p-3">
-      <ProjectContext environmentId={host.environmentId} projectId={host.projectId} />
+      <ProjectContext
+        environmentId={host.environmentId}
+        projectId={host.projectId}
+        threadRef={threadRef}
+      />
     </div>
   );
 }
