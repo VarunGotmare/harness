@@ -59,6 +59,7 @@ import {
   ListTodo,
   MessagesSquare,
   Plus,
+  Shapes,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -178,6 +179,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent where the thread has no project to keep artifacts in. */
+  onAddArtifacts?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -360,6 +363,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  onAddArtifacts?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -443,6 +447,19 @@ function RightPanelEmptyState(props: {
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
+          },
+        ]
+      : []),
+    ...(props.onAddArtifacts
+      ? [
+          {
+            label: msg("Artifacts"),
+            description: msg("Pages, documents and diagrams agents made in this project."),
+            icon: Shapes,
+            shortcut: "A",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddArtifacts,
           },
         ]
       : []),
@@ -636,6 +653,10 @@ function surfaceTitle(
       return resolve(msg("Threads"));
     case "project-context":
       return resolve(msg("Context"));
+    case "artifact":
+      return surface.title ?? resolve(msg("Artifact"));
+    case "artifacts":
+      return resolve(msg("Artifacts"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -741,6 +762,9 @@ function SurfaceIcon({
       return <ListTodo className="size-3 shrink-0" />;
     case "project-context":
       return <BookOpen className="size-3 shrink-0" />;
+    case "artifact":
+    case "artifacts":
+      return <Shapes className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1347,6 +1371,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddArtifacts
+      ? [
+          {
+            label: msg("Artifacts"),
+            icon: Shapes,
+            shortcut: "A",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddArtifacts,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1840,6 +1876,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
+            onAddArtifacts={props.onAddArtifacts}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

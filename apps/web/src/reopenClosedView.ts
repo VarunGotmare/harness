@@ -157,6 +157,9 @@ export async function reopenClosedView(
     case "issue":
       panels.openIssue(ref, surface);
       break;
+    case "artifact":
+      panels.openArtifact(ref, surface);
+      break;
     case "thread":
       panels.openThread(ref, surface.threadId);
       break;

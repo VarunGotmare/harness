@@ -22,6 +22,38 @@ const tool = (toolName: string, input: unknown, output: unknown) =>
   }) as unknown as OrchestrationV2TurnItem;
 
 describe("actionCardFor", () => {
+  it("shows an artifact card with the id and version the tool returned", () => {
+    expect(
+      actionCardFor(
+        tool(
+          "mcp__vzn__artifact",
+          { command: "create", title: "Plan", type: "markdown" },
+          {
+            content: [
+              { type: "text", text: '{"id":"plan","version":1,"title":"Plan","type":"markdown"}' },
+            ],
+          },
+        ),
+      ),
+    ).toMatchObject({ kind: "artifact", status: "done", id: "plan", version: 1, type: "markdown" });
+  });
+
+  it("shows a failed artifact call with the tool's message", () => {
+    expect(
+      actionCardFor(
+        tool(
+          "mcp__vzn__artifact",
+          { command: "update", id: "plan" },
+          '{"code":"invalid_request","message":"old_str does not appear in the latest version."}',
+        ),
+      ),
+    ).toMatchObject({
+      kind: "artifact",
+      status: "failed",
+      error: "old_str does not appear in the latest version.",
+    });
+  });
+
   it("reads a push's branch and commit range", () => {
     expect(
       actionCardFor(

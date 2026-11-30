@@ -66,6 +66,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "pull-requests":
     case "project-threads":
     case "project-context":
+    case "artifacts":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
@@ -103,6 +104,8 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
         (surface.host === undefined || typeof surface.host === "string") &&
         (surface.url === undefined || typeof surface.url === "string")
       );
+    case "artifact":
+      return typeof surface.projectId === "string" && typeof surface.artifactId === "string";
     case "issue":
       return (
         typeof surface.projectId === "string" &&

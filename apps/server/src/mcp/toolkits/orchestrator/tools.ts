@@ -35,6 +35,8 @@ import {
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
   MemorySuggestMcpInput,
+  ArtifactMcpInput,
+  ArtifactMcpResult,
   MemorySuggestMcpResult,
   MessageReactMcpInput,
   MessageReactMcpResult,
@@ -329,6 +331,25 @@ const MemorySuggestTool = Tool.make("memory_suggest", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const artifactDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+];
+
+const ArtifactTool = Tool.make("artifact", {
+  description:
+    "Create or change an artifact: a standalone page, document, code file, SVG, Mermaid diagram or React component the user opens in a viewer beside the chat, with every version kept. Use it for substantial, self-contained output (usually over 15 lines) the user will look at, reuse or edit; keep short answers in chat. create returns the id; update (old_str/new_str) and rewrite add versions.",
+  parameters: ArtifactMcpInput,
+  success: ArtifactMcpResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: artifactDependencies,
+})
+  .annotate(Tool.Title, "Create or update an artifact")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
     "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
@@ -428,6 +449,7 @@ export const OrchestratorToolkit = Toolkit.make(
   MessageReactTool,
   NoReplyTool,
   MemorySuggestTool,
+  ArtifactTool,
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,

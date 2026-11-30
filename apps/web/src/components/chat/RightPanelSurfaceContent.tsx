@@ -29,6 +29,8 @@ import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
 import { ProjectContextPanel, ProjectThreadsPanel } from "../vzn/ProjectPanels";
+import { ArtifactViewer } from "../vzn/artifacts/ArtifactViewer";
+import { ArtifactsPanel } from "../vzn/artifacts/ArtifactParts";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -237,6 +239,18 @@ export function RightPanelSurfaceContent(props: {
       return <ProjectThreadsPanel threadRef={threadRef} />;
     case "project-context":
       return <ProjectContextPanel threadRef={threadRef} />;
+    case "artifacts":
+      return <ArtifactsPanel threadRef={threadRef} />;
+    case "artifact":
+      return (
+        <ArtifactViewer
+          key={`${surface.id}@${surface.version ?? "latest"}`}
+          threadRef={threadRef}
+          projectId={surface.projectId}
+          artifactId={surface.artifactId}
+          initialVersion={surface.version ?? null}
+        />
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (
