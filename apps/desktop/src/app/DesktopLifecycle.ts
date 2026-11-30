@@ -76,6 +76,17 @@ const { logInfo: logLifecycleInfo, logError: logLifecycleError } =
  */
 const DebugQuitConfig = Config.Boolean("T3CODE_DESKTOP_DEBUG_QUIT").pipe(Config.withDefault(false));
 
+/** The whole stack: Effect's run loop alone fills V8's default ten frames and hides the caller. */
+export function captureFullStack(label: string): string | undefined {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Number.POSITIVE_INFINITY;
+  try {
+    return new Error(label).stack;
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
 export function beforeQuitDebugDetails(input: {
   readonly stack: string | undefined;
   readonly phase: string;
@@ -313,7 +324,7 @@ export const make = DesktopLifecycle.of({
             yield* logLifecycleInfo(
               "debug: before-quit",
               beforeQuitDebugDetails({
-                stack: new Error("before-quit").stack,
+                stack: captureFullStack("before-quit"),
                 phase: quit.phase,
                 quitting: yield* Ref.get(quitting),
               }),
