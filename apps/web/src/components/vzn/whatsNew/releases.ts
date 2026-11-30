@@ -15,10 +15,12 @@ import {
   PanelRightOpenIcon,
   ReceiptIcon,
   RocketIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
   SmileIcon,
   UsersIcon,
   WifiIcon,
+  WindIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { msg } from "gt-react";
@@ -54,6 +56,35 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.5.3",
+    steps: [
+      {
+        id: "motion-setting",
+        icon: WindIcon,
+        title: msg("Motion: Reduced calms the whole app"),
+        body: msg(
+          "Setting Motion to Reduced now stills spinners, transitions, smooth scrolling, the voice glow and the menu bar pet, not just the crew faces. It works even if your computer's own reduce motion setting is off.",
+        ),
+      },
+      {
+        id: "computer-use-asks",
+        icon: ShieldCheckIcon,
+        title: msg("Computer use asks first"),
+        body: msg(
+          "When an agent wants to control your screen, VZN now asks you before it acts. Plugin secrets can only be read by people allowed to manage plugins.",
+        ),
+      },
+      {
+        id: "crew-retries",
+        icon: UsersIcon,
+        title: msg("Steadier crew handoffs"),
+        body: msg(
+          "A crew task that fails and is retried now stays working until the retry finishes, so the lead waits for the real result. Two agents no longer work in the same checkout at once.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.5.2",
     steps: [
