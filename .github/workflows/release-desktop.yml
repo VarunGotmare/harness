@@ -204,7 +204,13 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           ls -la release-publish
-          if gh release view "$tag" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+          if is_draft="$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            # A published release is live for installed apps. Never swap its files in place;
+            # only a draft (invisible to the updater) may be refilled.
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Release $tag in $RELEASE_REPO is already published; not replacing its files. Bump the version instead."
+              exit 1
+            fi
             gh release upload "$tag" release-publish/* --repo "$RELEASE_REPO" --clobber
           else
             gh release create "$tag" release-publish/* --repo "$RELEASE_REPO" \
