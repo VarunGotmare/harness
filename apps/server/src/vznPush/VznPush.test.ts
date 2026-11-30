@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { onePerDevice, pushAlertFor, threadPushMessage } from "./VznPush.ts";
+import { finishAlertAllowed, pushAlertFor, threadPushMessage } from "./VznPush.ts";
 
 describe("pushAlertFor", () => {
   it("alerts each time a thread starts waiting on the user", () => {
@@ -38,21 +38,18 @@ describe("threadPushMessage", () => {
   });
 });
 
-describe("onePerDevice", () => {
-  it("keeps only the newest subscription from the same phone", () => {
-    const device = (endpoint: string, label: string) => ({ endpoint, label });
-    expect(
-      onePerDevice([
-        device("https://web.push.apple.com/new", "iPhone"),
-        device("https://web.push.apple.com/older", "iPhone"),
-        device("https://fcm.googleapis.com/fcm/send/a", "Android"),
-        device("https://web.push.apple.com/oldest", "iPhone"),
-        device("https://web.push.apple.com/ipad", "iPad"),
-      ]).map((kept) => kept.endpoint),
-    ).toEqual([
-      "https://web.push.apple.com/new",
-      "https://fcm.googleapis.com/fcm/send/a",
-      "https://web.push.apple.com/ipad",
-    ]);
+describe("finishAlertAllowed", () => {
+  it("says Finished once per run the user started", () => {
+    expect(finishAlertAllowed(undefined, { id: "run-1", backgroundWake: false })).toBe(true);
+    // A background task held the run open, then it completed again.
+    expect(finishAlertAllowed("run-1", { id: "run-1", backgroundWake: false })).toBe(false);
+    // Each finished background task wakes the thread with a new run.
+    expect(finishAlertAllowed("run-1", { id: "run-2", backgroundWake: true })).toBe(false);
+    // The user's next message is new work.
+    expect(finishAlertAllowed("run-1", { id: "run-3", backgroundWake: false })).toBe(true);
+  });
+
+  it("lets a background run finish alert when nothing was reported yet", () => {
+    expect(finishAlertAllowed(undefined, { id: "run-2", backgroundWake: true })).toBe(true);
   });
 });

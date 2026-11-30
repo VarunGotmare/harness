@@ -49,29 +49,6 @@ interface StoredDevice extends VznPushSubscription {
   readonly createdAt: string;
 }
 
-/**
- * Each home-screen install and browser on a phone gets its own push subscription, and re-pairing
- * or re-adding VZN to the home screen leaves the old one behind, so one phone can collect several
- * and buzz once per copy. Keeps only the newest subscription per platform and push service.
- */
-export function onePerDevice<D extends { readonly endpoint: string; readonly label: string }>(
-  devicesNewestFirst: ReadonlyArray<D>,
-): ReadonlyArray<D> {
-  const seen = new Set<string>();
-  return devicesNewestFirst.filter((device) => {
-    let service: string;
-    try {
-      service = new URL(device.endpoint).host;
-    } catch {
-      service = device.endpoint;
-    }
-    const key = `${device.label}\n${service}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 type AlertPhase = "waiting_for_approval" | "waiting_for_input" | "completed" | "failed";
 
 const ALERT_COPY: Record<AlertPhase, string> = {
@@ -100,6 +77,18 @@ export function pushAlertFor(previous: string | undefined, next: string | null):
     default:
       return null;
   }
+}
+
+/**
+ * One "Finished" per piece of work: a run that a background task holds open flips between running
+ * and completed, and each background task that finishes wakes the thread with another run.
+ */
+export function finishAlertAllowed(
+  lastFinishedRunId: string | undefined,
+  run: { readonly id: string | null; readonly backgroundWake: boolean },
+): boolean {
+  if (run.id !== null && run.id === lastFinishedRunId) return false;
+  return !(run.backgroundWake && lastFinishedRunId !== undefined);
 }
 
 export function threadPushMessage(input: {
@@ -144,6 +133,7 @@ const make = Effect.gen(function* () {
     ThreadId,
     { readonly parentId: ThreadId; readonly phase: string }
   >();
+  const finishedRunByThread = new Map<ThreadId, string>();
   const lastAlertByThread = new Map<ThreadId, { readonly body: string; readonly atMs: number }>();
 
   const fail = (message: string) => (cause: unknown) =>
@@ -173,7 +163,7 @@ const make = Effect.gen(function* () {
     }),
   );
   const readDevices = readJson<ReadonlyArray<StoredDevice>>(SUBSCRIPTIONS_SECRET).pipe(
-    Effect.map((devices) => onePerDevice(devices ?? [])),
+    Effect.map((devices) => devices ?? []),
   );
   const updateDevices = (
     change: (devices: ReadonlyArray<StoredDevice>) => ReadonlyArray<StoredDevice>,
@@ -298,8 +288,17 @@ const make = Effect.gen(function* () {
     const previous = phaseByThread.get(thread.id);
     if (phase === null) phaseByThread.delete(thread.id);
     else phaseByThread.set(thread.id, phase);
+    const run = { id: thread.latestRunId, backgroundWake: thread.latestRunBackgroundWake === true };
+    // A run the user started opens a new piece of work, so its finish may alert again.
+    if (!run.backgroundWake && run.id !== null && finishedRunByThread.get(thread.id) !== run.id) {
+      if (phase === "starting" || phase === "running") finishedRunByThread.delete(thread.id);
+    }
     const alert = pushAlertFor(previous, phase);
     if (alert === null) return;
+    if (alert === "completed" || alert === "failed") {
+      if (!finishAlertAllowed(finishedRunByThread.get(thread.id), run)) return;
+      if (run.id !== null) finishedRunByThread.set(thread.id, run.id);
+    }
     const nowMs = (yield* DateTime.now).epochMilliseconds;
     if (alert === "completed" && isSnoozed(thread, nowMs)) return;
     const message = threadPushMessage({
