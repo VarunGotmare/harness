@@ -36,8 +36,17 @@ import {
   restartContinuationNote,
 } from "./RestartBackgroundNote.ts";
 
+// Resumes can follow hours of sleep, during which other agents may have taken over the work.
 const CONTINUE_PROMPT =
-  "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+  "Continue where you left off, but check the current state first. Your last turn was cut short and time may have passed, so a command or other action it started may have finished, may still be running, or may have been done since by someone else. Before you act, run `git status` and `git log -1` in your checkout, check whether a process you started (a build, a test app, a dev server) is still running, and reread your task and any newer messages. Before you repeat an action that changes state, such as a commit, a push, or launching an app, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+const DELEGATED_CONTINUE_NOTE =
+  "Another agent handed you this task, and may have handed the same branch to someone else while you were stopped. If the branch has commits you did not make, or another agent is working in your checkout, stop and report that instead of committing or pushing.";
+
+/** The prompt that resumes a cut run, with a warning for delegated work whose branch may have moved on. */
+export function continuePrompt(delegated: boolean): string {
+  return delegated ? `${CONTINUE_PROMPT}\n\n${DELEGATED_CONTINUE_NOTE}` : CONTINUE_PROMPT;
+}
 
 const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
@@ -326,12 +335,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
+    const prompt = continuePrompt(projection.thread.lineage.relationshipToParent === "subagent");
     const text =
-      noteText === undefined
-        ? CONTINUE_PROMPT
-        : note.settled
-          ? noteText
-          : `${noteText}\n\n${CONTINUE_PROMPT}`;
+      noteText === undefined ? prompt : note.settled ? noteText : `${noteText}\n\n${prompt}`;
     yield* threads
       .dispatch({
         type: "message.dispatch",

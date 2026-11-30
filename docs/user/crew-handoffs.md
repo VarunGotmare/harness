@@ -17,3 +17,17 @@ Ordinary sub-agents (searching the code, exploring a folder) still run inside th
 ## Asking for a handoff
 
 Name the agent and say "hand to": **"Hand the security audit to Thanos"** works better than **"Audit this"**. A bare "audit this" reads as work for the chat you are talking to, which then does it itself.
+
+## One agent per checkout
+
+Two agents writing in the same folder overwrite each other's work. VZN lets only one handed-off task work in a checkout at a time: if another task is still working there, a new handoff to the same checkout is refused and names the task that holds it. The checkout frees up as soon as that task finishes or is stopped.
+
+Implementation work gets a checkout and branch of its own by default, so several agents can build in parallel without sharing a folder.
+
+## When a task fails and recovers
+
+A handed-off task can fail partway, for example when your computer sleeps, and then pick up again on its own once its thread wakes. While its thread is working again, the task counts as working, not failed, so the lead does not start a second agent on the same work. When it finishes, the lead gets its result.
+
+A run that resumes after an interruption first checks where things stand (its branch, its running processes, and newer messages) before it repeats anything, because other agents may have moved on in the meantime.
+
+If a long task keeps failing, the lead is offered a fresh restart: the same thread starts over without its old conversation, carrying its original brief, where it stood, and its checkout, so the work already done is kept.
