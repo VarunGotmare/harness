@@ -51,11 +51,17 @@ export function shouldBundleCliDependency(id: string): boolean {
   return !isExternalCliDependency(id);
 }
 
+// Run as their own processes from node_modules and never imported, so only staging sees them.
+const CLI_STAGED_PROCESS_PACKAGES: ReadonlyArray<string> = ["computer-use-mcp"];
+
 export function selectCliRuntimeExternalDependencies(
   dependencies: Readonly<Record<string, string>>,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(dependencies).filter(([name]) => isRuntimeExternalCliDependency(name)),
+    Object.entries(dependencies).filter(
+      ([name]) =>
+        isRuntimeExternalCliDependency(name) || CLI_STAGED_PROCESS_PACKAGES.includes(name),
+    ),
   );
 }
 

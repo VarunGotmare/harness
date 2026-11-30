@@ -170,6 +170,16 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
   );
 });
 
+describe("selectCliRuntimeExternalDependencies", () => {
+  it("stages the computer-use server, which runs as its own process", () => {
+    assert.deepStrictEqual(
+      selectCliRuntimeExternalDependencies({ "computer-use-mcp": "1.8.0", diff: "8.0.3" }),
+      { "computer-use-mcp": "1.8.0" },
+    );
+    assert.isTrue(shouldBundleCliDependency("computer-use-mcp"));
+  });
+});
+
 describe("findInlinedExternalPackages", () => {
   const region = (path: string) => `//#region ${path}
 var x = 1;

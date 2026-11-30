@@ -35,6 +35,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vznArtifactsComplete]: AuthOrchestrationOperateScope,
   // Installs plugins and edits the MCP servers every Claude session on the host loads.
   [WS_METHODS.vznPluginsRun]: AuthProvidersManageScope,
+  // Returns a plugin's saved option values, which can be API keys.
+  [WS_METHODS.vznPluginsOptions]: AuthProvidersManageScope,
   // Runs Claude's installer and sign-in on the host.
   [WS_METHODS.vznClaudeSetup]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
