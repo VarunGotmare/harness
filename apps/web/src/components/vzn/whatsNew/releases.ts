@@ -1,4 +1,5 @@
 import {
+  BellIcon,
   BlocksIcon,
   BrainIcon,
   HistoryIcon,
@@ -9,10 +10,13 @@ import {
   MonitorIcon,
   PanelLeftIcon,
   PlugIcon,
+  PanelRightIcon,
   ReceiptIcon,
   RocketIcon,
   SmartphoneIcon,
   SmileIcon,
+  SparklesIcon,
+  UsersIcon,
   WifiIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -49,6 +53,43 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.5.0",
+    steps: [
+      {
+        id: "artifacts",
+        icon: SparklesIcon,
+        title: msg("Artifacts beside the chat"),
+        body: msg(
+          "Agents can now make artifacts, like pages, documents and diagrams, that open in a panel next to the chat. A Space's Context panel lists everything its threads have made.",
+        ),
+      },
+      {
+        id: "crew-handoffs",
+        icon: UsersIcon,
+        title: msg("Every handoff becomes a thread"),
+        body: msg(
+          "When the lead hands work to a crew member, it always becomes its own tracked thread with a receipt in the chat, so nothing gets passed along out of sight.",
+        ),
+      },
+      {
+        id: "calmer-context-threads",
+        icon: PanelRightIcon,
+        title: msg("Calmer Context and Threads panels"),
+        body: msg(
+          "A Space's Context and Threads panels are redesigned: one list per section, search across instructions, memory and files, and a cleaner header for the Space's main chat.",
+        ),
+      },
+      {
+        id: "one-phone-alert",
+        icon: BellIcon,
+        title: msg("One phone alert per piece of work"),
+        body: msg(
+          "Your phone now gets a single Finished alert when a piece of work is done, instead of several for the same thing.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.4.9",
     steps: [

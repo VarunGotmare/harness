@@ -72,7 +72,8 @@ export function ProjectRepositoriesSettings({
   );
 }
 
-function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember }) {
+/** A checkout's tracked folders as listed on disk, and adding or removing one. */
+export function useProjectFolders(member: SidebarProjectGroupMember) {
   const environmentId = member.environmentId;
   const { environments } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
@@ -88,26 +89,12 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   );
   const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
     listQuery.data?.folders ?? tracked;
-  // Only a workspace file's folders are offered: the rest is found without asking.
-  const scanQuery = useEnvironmentQuery(
-    access.canReadFiles
-      ? filesystemEnvironment.scanFolders({
-          environmentId,
-          input: { workspaceRoot: member.workspaceRoot },
-        })
-      : null,
-  );
-  const suggested = suggestedTrackedFolders(folders, scanQuery.data?.folders ?? []);
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
   });
   const [isSaving, setIsSaving] = useState(false);
-  const [isAddingFolder, setIsAddingFolder] = useState(false);
-  const [isAddingRepository, setIsAddingRepository] = useState(false);
   // A save builds on the listed folders, so it waits for the list that follows the last one.
   const disabled = !canEdit || !isConnected || isSaving || listQuery.isPending;
-  const gt = useGT();
-  const m = useMessages();
 
   // One folder in or out: the server applies it to its own list, which another client may have
   // changed since this one was read.
@@ -134,6 +121,37 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     listQuery.refresh();
     return true;
   };
+
+  return {
+    environment,
+    access,
+    folders,
+    listQuery,
+    isSaving,
+    disabled,
+    canAdd: !disabled && folders.length < PROJECT_TRACKED_FOLDERS_MAX,
+    save,
+  };
+}
+
+function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember }) {
+  const environmentId = member.environmentId;
+  const { environment, access, folders, listQuery, isSaving, disabled, save } =
+    useProjectFolders(member);
+  // Only a workspace file's folders are offered: the rest is found without asking.
+  const scanQuery = useEnvironmentQuery(
+    access.canReadFiles
+      ? filesystemEnvironment.scanFolders({
+          environmentId,
+          input: { workspaceRoot: member.workspaceRoot },
+        })
+      : null,
+  );
+  const suggested = suggestedTrackedFolders(folders, scanQuery.data?.folders ?? []);
+  const [isAddingFolder, setIsAddingFolder] = useState(false);
+  const [isAddingRepository, setIsAddingRepository] = useState(false);
+  const gt = useGT();
+  const m = useMessages();
 
   const addFolder = async (folder: ProjectTrackedFolder) => {
     if (await save({ track: folder }, gt("Failed to add folder"))) setIsAddingFolder(false);
@@ -271,7 +289,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   );
 }
 
-function AddTrackedFolderDialog(props: {
+export function AddTrackedFolderDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly platform: string;

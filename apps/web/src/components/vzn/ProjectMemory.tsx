@@ -64,13 +64,13 @@ export function useProjectMemory(environmentId: EnvironmentId, projectId: Projec
 
 type ProjectMemoryState = ReturnType<typeof useProjectMemory>;
 
-const withoutLine = (memory: string, index: number) =>
+export const withoutLine = (memory: string, index: number) =>
   memory
     .split("\n")
     .filter((_, at) => at !== index)
     .join("\n");
 
-const withLine = (memory: string, index: number, text: string) =>
+export const withLine = (memory: string, index: number, text: string) =>
   memory
     .split("\n")
     .map((line, at) => {
@@ -80,16 +80,19 @@ const withLine = (memory: string, index: number, text: string) =>
     })
     .join("\n");
 
-function MemoryRow({
+export function MemoryRow({
   line,
   onSave,
   onRemove,
   disabled,
+  compact = false,
 }: {
   readonly line: string;
   readonly onSave: (text: string) => void;
   readonly onRemove: () => void;
   readonly disabled: boolean;
+  /** One line with a brain icon, for the Context panel's list. */
+  readonly compact?: boolean;
 }) {
   const gt = useGT();
   const text = memoryLineText(line);
@@ -126,6 +129,34 @@ function MemoryRow({
           <XIcon />
         </Button>
       </form>
+    );
+  }
+  if (compact) {
+    return (
+      <li className="group flex h-8 items-center gap-2.5 rounded-md px-2 hover:bg-accent/60">
+        <BrainIcon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm">{text}</span>
+        <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <Button
+            size="icon-micro"
+            variant="ghost-muted"
+            disabled={disabled}
+            aria-label={gt("Edit")}
+            onClick={() => setDraft(text)}
+          >
+            <PencilIcon />
+          </Button>
+          <Button
+            size="icon-micro"
+            variant="ghost-destructive"
+            disabled={disabled}
+            aria-label={gt("Forget")}
+            onClick={onRemove}
+          >
+            <Trash2Icon />
+          </Button>
+        </span>
+      </li>
     );
   }
   return (

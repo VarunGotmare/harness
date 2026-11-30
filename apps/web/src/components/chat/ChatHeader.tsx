@@ -53,6 +53,8 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
+  /** A Space's main chat is the Space itself, so it shows one name, not project / thread. */
+  spaceHome?: boolean | undefined;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -79,6 +81,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
+  spaceHome = false,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
@@ -266,7 +269,7 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {activeProject && !spaceHome ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger
@@ -370,6 +373,9 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={activeThreadTitle}
             >
+              {spaceHome && activeProject ? (
+                <ProjectFavicon project={activeProject} className="size-3.5" />
+              ) : null}
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>

@@ -3652,6 +3652,7 @@ export default function ChatView(props: ChatViewProps) {
               }
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
               activeProject={activeProject ?? null}
+              spaceHome={Boolean(activeThreadShell && isCoordinatorThread(activeThreadShell))}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}

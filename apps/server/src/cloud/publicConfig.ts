@@ -110,8 +110,6 @@ export const hostedAppUrlConfig = makePublicValueConfig("T3CODE_HOSTED_APP_URL",
   Config.mapEffect(validateHostedAppUrl),
 );
 
-export const agentApprovalAppUrlConfig = hostedAppUrlConfig;
-
 function validateHostedAppUrl(value: string) {
   try {
     const url = new URL(value);
