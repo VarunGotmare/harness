@@ -7,10 +7,11 @@ import {
   type VznModsRemoveInput,
   type VznModsUpdateInput,
 } from "@t3tools/contracts";
-import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+
+import { vznHomeDirectory } from "../vznHome.ts";
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KINDS: ReadonlyArray<VznModKind> = ["panel", "theme", "visualizer"];
@@ -23,7 +24,7 @@ const fail = (message: string) => new VznModsError({ message });
 // an approval for every file.
 const modsDirectory = Effect.fnUntraced(function* () {
   const path = yield* Path.Path;
-  return path.join(NodeOS.homedir(), ".vzn", "mods");
+  return path.join(yield* vznHomeDirectory, "mods");
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

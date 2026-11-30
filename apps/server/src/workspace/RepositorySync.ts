@@ -4,7 +4,6 @@ import type {
   WorkspaceSyncFolderResult,
   WorkspaceSyncStatus,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -19,6 +18,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { followsRemote, readRepositoryState } from "./repositoryState.ts";
+import { vznHomeDirectory } from "../vznHome.ts";
 import { projectFolders } from "./WorkspaceFolders.ts";
 
 // Before a turn: a fetch this recent is current enough, and the turn waits at most this long.
@@ -59,7 +59,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
   // One sync per repository at a time: two threads starting together share the first one's fetch.
   const locks = new Map<string, Semaphore.Semaphore>();
   const lockFor = (key: string) => {
@@ -227,8 +226,9 @@ const make = Effect.gen(function* () {
     folders: ReadonlyArray<ProjectTrackedFolder>,
     maxAge: Duration.Duration,
   ) {
+    const vznHome = yield* vznHomeDirectory.pipe(Effect.provideService(Path.Path, path));
     yield* Effect.forEach(
-      folders.filter((folder) => followsRemote(path, home, folder)),
+      folders.filter((folder) => followsRemote(path, vznHome, folder)),
       (folder) =>
         Effect.gen(function* () {
           if (

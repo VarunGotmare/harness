@@ -12,7 +12,6 @@ import {
   type ClaudeProjectMemoryUpdateInput,
   type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
-import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -22,6 +21,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { ensureVznModsGuide, vznModsInstructions } from "../vznMods/VznModFiles.ts";
 import { vznArtifactsInstructions } from "../vznArtifacts/VznArtifactFiles.ts";
+import { isDefaultVznHome, vznHomeDirectory } from "../vznHome.ts";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -201,7 +201,7 @@ const listVznFiles = Effect.fnUntraced(function* <T>(
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const directory = path.join(NodeOS.homedir(), ".vzn", folder);
+  const directory = path.join(yield* vznHomeDirectory, folder);
   const entries = yield* fileSystem
     .readDirectory(directory)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
@@ -352,8 +352,12 @@ export function claudeAgentInstructions(
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 // Kept beside the agents, outside every repository, so notes never show up as a git change.
+// A server with its own home (dev copy, test build) keeps them in that home instead.
 const projectNotesDirectory = Effect.fnUntraced(function* (projectId: string) {
   const path = yield* Path.Path;
+  if (!(yield* isDefaultVznHome)) {
+    return path.join(yield* vznHomeDirectory, "project-notes", projectId);
+  }
   const home = yield* resolveClaudeHomePath({ homePath: "" }, process.env);
   return path.join(home, "vzn", "projects", projectId);
 });

@@ -23,6 +23,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { vznHomeDirectory } from "../vznHome.ts";
+
 import {
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -188,7 +190,9 @@ const extensionsDirectory = (cli: ClaudeCli) =>
 const extensionSettingsDirectory = (cli: ClaudeCli) =>
   NodePath.join(cli.desktopDirectory, "Claude Extensions Settings");
 // VZN's own folder, so turning a server off never loses its settings.
-const parkedPath = () => NodePath.join(NodeOS.homedir(), ".vzn", "connectors", "off.json");
+const parkedPath = Effect.map(vznHomeDirectory, (home) =>
+  NodePath.join(home, "connectors", "off.json"),
+);
 
 type EditableScope = "user" | "local" | "desktop";
 interface ParkedServer {
@@ -199,7 +203,7 @@ interface ParkedServer {
 }
 
 const readParked = Effect.fnUntraced(function* () {
-  const parsed = yield* readJson(parkedPath());
+  const parsed = yield* readJson(yield* parkedPath);
   const entries = isRecord(parsed) && Array.isArray(parsed.servers) ? parsed.servers : [];
   return entries.flatMap((entry): ParkedServer[] => {
     if (!isRecord(entry) || !isRecord(entry.config) || typeof entry.name !== "string") return [];
@@ -323,7 +327,7 @@ export const pluginsFingerprint = Effect.fn("ClaudePluginManager.fingerprint")(f
       NodePath.join(cli.home, "plugins"),
       NodePath.join(cli.home, "plugins", "installed_plugins.json"),
       NodePath.join(cli.home, "plugins", "known_marketplaces.json"),
-      parkedPath(),
+      yield* parkedPath,
       desktopConfigPath(cli),
       extensionsDirectory(cli),
       extensionSettingsDirectory(cli),
@@ -616,7 +620,7 @@ const setParked = Effect.fnUntraced(function* (
             config,
           },
         ];
-  yield* writeJson(parkedPath(), { servers: next });
+  yield* writeJson(yield* parkedPath, { servers: next });
 });
 
 const validMcpTarget = (target: {

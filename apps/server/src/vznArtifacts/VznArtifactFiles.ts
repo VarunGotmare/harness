@@ -14,12 +14,12 @@ import {
   type VznArtifactsSaveInput,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { vznHomeDirectory } from "../vznHome.ts";
 
 const PROJECT = /^[A-Za-z0-9_-]{1,128}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -64,7 +64,7 @@ function parseJson(contents: string): unknown {
 const artifactsDirectory = Effect.fnUntraced(function* (projectId: string) {
   const path = yield* Path.Path;
   if (!PROJECT.test(projectId)) return yield* fail("Unknown project.");
-  return path.join(yield* HostProcess.HomeDirectory, ".vzn", "artifacts", projectId);
+  return path.join(yield* vznHomeDirectory, "artifacts", projectId);
 });
 
 export function artifactSlug(title: string, taken: ReadonlySet<string>): string {

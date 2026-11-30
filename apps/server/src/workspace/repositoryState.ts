@@ -6,8 +6,8 @@ import * as Path from "effect/Path";
 
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 
-/** Where Add repository clones to. VZN owns these checkouts, so it keeps them current. */
-const MANAGED_REPOSITORIES_DIR = [".vzn", "repos"] as const;
+/** Where Add repository clones to (`<vzn home>/repos`). VZN owns these checkouts, so it keeps them current. */
+const MANAGED_REPOSITORIES_DIR = "repos";
 
 export interface RepositoryState {
   readonly currentBranch?: string;
@@ -17,11 +17,11 @@ export interface RepositoryState {
 /** Whether VZN keeps `folder` current on its own: it cloned it, or someone picked its branch. */
 export const followsRemote = (
   path: Path.Path,
-  home: string,
+  vznHome: string,
   folder: Pick<ProjectTrackedFolder, "path" | "branch">,
 ) =>
   folder.branch !== undefined ||
-  isWithinRoot(path, path.resolve(folder.path), path.join(home, ...MANAGED_REPOSITORIES_DIR));
+  isWithinRoot(path, path.resolve(folder.path), path.join(vznHome, MANAGED_REPOSITORIES_DIR));
 
 /**
  * The checked-out branch and the last fetch, read from `.git` without running Git, so a listing

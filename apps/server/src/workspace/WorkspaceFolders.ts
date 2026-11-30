@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import { followsRemote, readRepositoryState } from "./repositoryState.ts";
+import { vznHomeDirectory } from "../vznHome.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 
 /** A tracked folder a thread works in, besides its own cwd. */
@@ -574,7 +575,7 @@ const make = Effect.gen(function* () {
     const project = yield* readProject(input.projectId);
     const tracked = yield* foldersOf(project);
     if (tracked.length === 0) return EMPTY_WORKSPACE;
-    const home = yield* HostProcess.HomeDirectory;
+    const vznHome = yield* vznHomeDirectory.pipe(Effect.provideService(Path.Path, path));
     const folders = yield* Effect.forEach(
       (yield* classifyAll(tracked)).filter((folder) => folder.state !== "missing"),
       Effect.fnUntraced(function* (folder) {
@@ -583,7 +584,7 @@ const make = Effect.gen(function* () {
           path: folder.path,
           isGitRepository: folder.state === "git",
         };
-        if (folder.state !== "git" || !followsRemote(path, home, folder)) return entry;
+        if (folder.state !== "git" || !followsRemote(path, vznHome, folder)) return entry;
         const follows =
           folder.branch ??
           (yield* readRepositoryState(folder.path).pipe(
@@ -632,7 +633,7 @@ const make = Effect.gen(function* () {
   const list: WorkspaceFolders["Service"]["list"] = Effect.fn("WorkspaceFolders.list")(
     function* (input) {
       const project = yield* readProject(input.projectId);
-      const home = yield* HostProcess.HomeDirectory;
+      const vznHome = yield* vznHomeDirectory.pipe(Effect.provideService(Path.Path, path));
       const folders = yield* classifyAll(yield* foldersOf(project));
       return {
         folders: yield* Effect.forEach(
@@ -646,7 +647,7 @@ const make = Effect.gen(function* () {
                   Effect.map((state) => ({
                     ...folder,
                     ...state,
-                    ...(followsRemote(path, home, folder) ? { autoSync: true } : {}),
+                    ...(followsRemote(path, vznHome, folder) ? { autoSync: true } : {}),
                   })),
                 ),
           { concurrency: DETECTION_CONCURRENCY },
