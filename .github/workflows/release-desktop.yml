@@ -138,15 +138,20 @@ jobs:
         env:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ env.RELEASE_REPO }}
           VZN_MAC_SIGN_IDENTITY: ${{ matrix.platform == 'mac' && (vars.VZN_MAC_SIGN_IDENTITY || 'VZN Local Signing') || '' }}
+          BUILD_PLATFORM: ${{ matrix.platform }}
+          BUILD_TARGET: ${{ matrix.target }}
+          BUILD_ARCH: ${{ matrix.arch }}
+          BUILD_VERSION: ${{ needs.version.outputs.version }}
+          MAC_SIGNED: ${{ steps.mac_signing.outputs.signed }}
         run: |
           args=(
-            --platform "${{ matrix.platform }}"
-            --target "${{ matrix.target }}"
-            --arch "${{ matrix.arch }}"
-            --build-version "${{ needs.version.outputs.version }}"
+            --platform "$BUILD_PLATFORM"
+            --target "$BUILD_TARGET"
+            --arch "$BUILD_ARCH"
+            --build-version "$BUILD_VERSION"
             --verbose
           )
-          if [[ "${{ steps.mac_signing.outputs.signed }}" == "true" ]]; then
+          if [[ "$MAC_SIGNED" == "true" ]]; then
             args+=(--signed)
           fi
           vp run dist:desktop:artifact "${args[@]}"
@@ -239,6 +244,7 @@ jobs:
           GH_TOKEN: ${{ secrets.VZN_RELEASE_TOKEN || github.token }}
           VERSION: ${{ needs.version.outputs.version }}
           SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
@@ -252,18 +258,20 @@ jobs:
             fi
             gh release upload "$tag" release-publish/* --repo "$RELEASE_REPO"
           else
-            # A tag without a release must already point at the commit this run built.
-            if tag_sha="$(gh api "repos/$RELEASE_REPO/commits/$tag" --jq .sha 2> /dev/null)"; then
-              if [[ "$tag_sha" != "$SOURCE_SHA" ]]; then
-                echo "::error::Tag $tag in $RELEASE_REPO points at $tag_sha, not $SOURCE_SHA. Not creating a release on it."
-                exit 1
+            create_args=(--draft --title "VZN $VERSION" --notes "VZN $VERSION, built from ${SOURCE_SHA:0:7}.")
+            # SOURCE_SHA only exists in this repository. When releases live in a separate repo
+            # (the default), the tag there cannot point at it, so only check and target it here.
+            if [[ "$RELEASE_REPO" == "$SOURCE_REPO" ]]; then
+              # A tag without a release must already point at the commit this run built.
+              if tag_sha="$(gh api "repos/$RELEASE_REPO/commits/$tag" --jq .sha 2> /dev/null)"; then
+                if [[ "$tag_sha" != "$SOURCE_SHA" ]]; then
+                  echo "::error::Tag $tag in $RELEASE_REPO points at $tag_sha, not $SOURCE_SHA. Not creating a release on it."
+                  exit 1
+                fi
               fi
+              create_args+=(--target "$SOURCE_SHA")
             fi
-            gh release create "$tag" release-publish/* --repo "$RELEASE_REPO" \
-              --draft \
-              --target "$SOURCE_SHA" \
-              --title "VZN $VERSION" \
-              --notes "VZN $VERSION, built from ${SOURCE_SHA:0:7}."
+            gh release create "$tag" release-publish/* --repo "$RELEASE_REPO" "${create_args[@]}"
           fi
           # Fail loudly if the release went public while this job was uploading.
           if [[ "$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" != "true" ]]; then

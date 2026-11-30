@@ -5,6 +5,8 @@ export interface LoginItemTarget {
   readonly platform: NodeJS.Platform;
   readonly isPackaged: boolean;
   readonly isDevelopment: boolean;
+  /** A "VZN Test" build, which runs next to the real app and must never start at login. */
+  readonly isTestBuild: boolean;
   readonly execPath: string;
 }
 
@@ -22,13 +24,11 @@ export interface LoginItemQuery {
 
 /**
  * The one place that decides whether this build may touch the OS login items at all. A
- * development or unpackaged build must never add itself, and Linux has no Electron login item.
- *
- * TODO(#29): once PR #29 lands `environment.isTestBuild`, add it to LoginItemTarget and return
- * false here for test builds too, then un-skip the matching test in LoginItem.test.ts.
+ * development, unpackaged or test build must never add itself, and Linux has no Electron login
+ * item.
  */
 export function shouldManageLoginItem(target: LoginItemTarget): boolean {
-  if (!target.isPackaged || target.isDevelopment) return false;
+  if (!target.isPackaged || target.isDevelopment || target.isTestBuild) return false;
   return target.platform === "darwin" || target.platform === "win32";
 }
 

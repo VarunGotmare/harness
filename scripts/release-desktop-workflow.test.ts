@@ -56,6 +56,7 @@ function runStep(
     readonly tagSha?: string;
     readonly publishDuringUpload?: boolean;
     readonly macSigned?: boolean;
+    readonly sourceRepo?: string;
   } = {},
 ) {
   const dir = NodeFS.mkdtempSync(NodePath.join(root, "run-"));
@@ -83,6 +84,8 @@ function runStep(
       RELEASE_REPO: "owner/vzn",
       VERSION: "1.2.3",
       SOURCE_SHA: "abcdef0123456789",
+      // Releases live in the same repository unless a test says otherwise.
+      SOURCE_REPO: options.sourceRepo ?? "owner/vzn",
     },
   });
   const calls = NodeFS.existsSync(log) ? NodeFS.readFileSync(log, "utf8").trim().split("\n") : [];
@@ -91,7 +94,11 @@ function runStep(
 
 const runPublish = (
   release: "missing" | "draft" | "published",
-  options: { readonly tagSha?: string; readonly publishDuringUpload?: boolean } = {},
+  options: {
+    readonly tagSha?: string;
+    readonly publishDuringUpload?: boolean;
+    readonly sourceRepo?: string;
+  } = {},
 ) => runStep("Upload to a draft GitHub release", { release, ...options });
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -138,6 +145,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       expect(moved.calls.some((call) => call.startsWith("release create"))).toBe(false);
     });
 
+    it("neither targets nor checks the built commit when releases live in another repo", () => {
+      // The source commit only exists in the source repo, so a tag in the release repo can never
+      // point at it, and --target would fail there.
+      const result = runPublish("missing", {
+        sourceRepo: "owner/harness",
+        tagSha: "0000000000000000",
+      });
+      expect(result.status).toBe(0);
+      const create = result.calls.find((call) => call.startsWith("release create v1.2.3"));
+      expect(create).toContain("--draft");
+      expect(create).not.toContain("--target");
+      expect(result.calls.some((call) => call.startsWith("api repos/owner/vzn/commits"))).toBe(
+        false,
+      );
+    });
+
     it("refuses to upload unless the Mac build was signed", () => {
       const unsigned = runStep("Require a signed Mac build");
       expect(unsigned.status).not.toBe(0);
@@ -146,6 +169,24 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     });
   },
 );
+
+describe("release-desktop workflow expressions", () => {
+  it("passes values to run scripts through env, never as ${{ }} inside run", () => {
+    const workflow = NodeFS.readFileSync(workflowPath, "utf8");
+    const names = [...workflow.matchAll(/^\s*- name: (.+)$/gmu)].map((match) => match[1]!.trim());
+    const withRun = names.filter((name) => {
+      try {
+        return stepScript(workflow, name).length > 0;
+      } catch {
+        return false;
+      }
+    });
+    expect(withRun).toContain("Build desktop artifact");
+    for (const name of withRun) {
+      expect(stepScript(workflow, name), name).not.toContain("${{");
+    }
+  });
+});
 
 describe("release-desktop workflow permissions", () => {
   const workflow = NodeFS.readFileSync(workflowPath, "utf8");

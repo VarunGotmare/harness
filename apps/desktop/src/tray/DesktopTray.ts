@@ -162,6 +162,7 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
     platform,
     isPackaged: environment.isPackaged,
     isDevelopment: environment.isDevelopment,
+    isTestBuild: environment.isTestBuild,
     execPath,
   };
   const applyLoginItem = Effect.fn("desktop.tray.applyLoginItem")(function* (openAtLogin: boolean) {

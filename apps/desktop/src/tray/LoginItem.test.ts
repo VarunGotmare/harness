@@ -19,6 +19,7 @@ const packagedMac: LoginItemTarget = {
   platform: "darwin",
   isPackaged: true,
   isDevelopment: false,
+  isTestBuild: false,
   execPath: "/Applications/VZN.app/Contents/MacOS/VZN",
 };
 
@@ -94,10 +95,20 @@ describe("shouldManageLoginItem", () => {
     expect(shouldManageLoginItem({ ...packagedMac, isDevelopment: true })).toBe(false);
   });
 
-  // TODO(#29): add isTestBuild to LoginItemTarget, return false for it in shouldManageLoginItem,
-  // then un-skip this test.
-  // quarantine: #29 needs environment.isTestBuild from PR #29 (dev-copy-setup), not yet on main.
-  it.skip("never registers a login item from a test build (needs isTestBuild from #29)", () => {});
+  it("never registers a login item from a test build", () => {
+    const testMac = { ...packagedMac, isTestBuild: true };
+    const testWin = { ...testMac, platform: "win32" as const };
+    expect(shouldManageLoginItem(testMac)).toBe(false);
+    expect(shouldManageLoginItem(testWin)).toBe(false);
+    expect(loginItemSettingsFor(testMac, true)).toBeNull();
+    expect(loginItemSettingsFor(testWin, true)).toBeNull();
+    expect(loginItemQueryFor(testWin)).toBeNull();
+    expect(openAtLoginSupported(testMac)).toBe(false);
+    expect(openAtLoginShown(testMac, true)).toBe(false);
+    expect(
+      launchedFromLoginItem({ target: testWin, argv: [LOGIN_HIDDEN_ARG], wasOpenedAtLogin: true }),
+    ).toBe(false);
+  });
 });
 
 describe("open at login reads the OS, not the stored setting", () => {

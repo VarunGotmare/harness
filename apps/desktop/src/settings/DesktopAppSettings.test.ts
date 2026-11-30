@@ -219,6 +219,18 @@ describe("DesktopSettings", () => {
     ),
   );
 
+  it("defaults run in background to off for a test build", () => {
+    assert.isTrue(
+      DesktopAppSettings.resolveDefaultDesktopSettings("1.0.0", "darwin").runInBackground,
+    );
+    assert.isFalse(
+      DesktopAppSettings.resolveDefaultDesktopSettings("1.0.0", "darwin", true).runInBackground,
+    );
+    assert.isFalse(
+      DesktopAppSettings.resolveDefaultDesktopSettings("1.0.0", "win32", true).runInBackground,
+    );
+  });
+
   it.effect("defaults run in background to off on Linux, where a tray may not show", () =>
     withSettings(
       Effect.gen(function* () {

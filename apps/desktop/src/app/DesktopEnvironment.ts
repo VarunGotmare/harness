@@ -284,6 +284,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     defaultDesktopSettings: DesktopAppSettings.resolveDefaultDesktopSettings(
       input.appVersion,
       input.platform,
+      isTestBuild,
     ),
     runtimeInfo: resolveDesktopRuntimeInfo({
       platform: input.platform,

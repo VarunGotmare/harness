@@ -205,13 +205,16 @@ export class DesktopAppSettings extends Context.Service<
 export function resolveDefaultDesktopSettings(
   appVersion: string,
   platform?: NodeJS.Platform,
+  isTestBuild = false,
 ): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
     updateChannel: desktopUpdateChannelOf(appVersion),
     // Many Linux desktops (GNOME without AppIndicator) show no tray, so a hidden window
-    // would have no way back. Linux users opt in.
-    runInBackground: platform === "linux" ? false : DEFAULT_DESKTOP_SETTINGS.runInBackground,
+    // would have no way back. Linux users opt in. A test build is meant to be opened, tried
+    // and quit, so it never lingers in the tray unless someone turns it on.
+    runInBackground:
+      platform === "linux" || isTestBuild ? false : DEFAULT_DESKTOP_SETTINGS.runInBackground,
   };
 }
 
@@ -233,8 +236,9 @@ function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
   appVersion: string,
   platform: NodeJS.Platform | undefined,
+  isTestBuild: boolean,
 ): DesktopSettings {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform, isTestBuild);
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
@@ -433,8 +437,9 @@ function readSettings(
   settingsPath: string,
   appVersion: string,
   platform: NodeJS.Platform | undefined,
+  isTestBuild: boolean,
 ): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform, isTestBuild);
 
   return fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -447,7 +452,9 @@ function readSettings(
         onNone: () => Effect.succeed(defaultSettings),
         onSome: (raw) =>
           decodeDesktopSettingsJson(raw).pipe(
-            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion, platform)),
+            Effect.map((parsed) =>
+              normalizeDesktopSettingsDocument(parsed, appVersion, platform, isTestBuild),
+            ),
             Effect.orElseSucceed(() => defaultSettings),
           ),
       }),
@@ -578,6 +585,7 @@ export const make = Effect.gen(function* () {
         environment.desktopSettingsPath,
         environment.appVersion,
         environment.platform,
+        environment.isTestBuild,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning(
@@ -586,7 +594,13 @@ export const make = Effect.gen(function* () {
           ).pipe(
             Effect.annotateLogs({ settingsPath: environment.desktopSettingsPath }),
             Effect.andThen(Ref.set(persistenceEnabled, false)),
-            Effect.as(resolveDefaultDesktopSettings(environment.appVersion, environment.platform)),
+            Effect.as(
+              resolveDefaultDesktopSettings(
+                environment.appVersion,
+                environment.platform,
+                environment.isTestBuild,
+              ),
+            ),
           ),
         ),
       );
