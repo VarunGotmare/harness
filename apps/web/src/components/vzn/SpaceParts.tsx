@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import type { EnvironmentId, ProjectIconOverride, ProjectId } from "@t3tools/contracts";
 
 import { cn, newProjectId } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   useProjects,
@@ -66,7 +67,9 @@ export function spaceOfThread(
 
 const DOT_TONE: Record<SpaceThreadState, string> = {
   "needs-you": "bg-warning",
-  working: "border-2 border-info border-t-transparent bg-transparent",
+  // The ring has a gap (transparent top border) so it reads as a spinner; it must also spin.
+  working:
+    "border-2 border-info border-t-transparent bg-transparent motion-safe:visible-animate-spin",
   idle: "border border-muted-foreground/60 bg-transparent",
   done: "bg-success",
 };
@@ -81,6 +84,8 @@ export function SpaceStateDot({
   return (
     <span
       aria-hidden
+      // Only the working ring animates; the observer runs it while it is on screen.
+      ref={state === "working" ? observeVisibleAnimation : undefined}
       className={cn("inline-block size-2 shrink-0 rounded-full", DOT_TONE[state], className)}
     />
   );

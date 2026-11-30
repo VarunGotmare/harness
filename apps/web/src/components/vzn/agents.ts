@@ -245,6 +245,14 @@ export function threadsByAgent(
   return grouped;
 }
 
+/** `m:ss` from an ISO start time to `nowMs`; "0:00" when unknown, unparseable or in the future. */
+export function formatElapsed(from: string | null | undefined, nowMs: number) {
+  const start = from ? Date.parse(from) : Number.NaN;
+  if (!Number.isFinite(start)) return "0:00";
+  const ms = Math.max(0, nowMs - start);
+  return `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
+}
+
 export const AGENT_STATE_TONE: Record<AgentState, string> = {
   working: "#f5c84c",
   "needs-you": "#f0a33a",
