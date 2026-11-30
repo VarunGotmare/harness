@@ -3371,7 +3371,7 @@ describe("ClaudeAdapterV2 native fork", () => {
 
       assert.equal(openedQueries[0]?.options.resume, forkedSessionId);
       assert.equal(openedQueries[0]?.options.sessionId, undefined);
-      assert.equal(openedQueries[0]?.options.cwd, NodePath.resolve("/workspace"));
+      assert.equal(openedQueries[0]?.options.cwd, "/workspace");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -9275,7 +9275,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  describe("a model change after a Claude Code update", () => {
+  // Updates are noticed through the installer's link; Windows refuses symlinks without Developer Mode.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- picks which tests exist, outside Effect code
+  const describeWithSymlinks = describe.skipIf(process.platform === "win32");
+  describeWithSymlinks("a model change after a Claude Code update", () => {
     /** An install as the Claude installer lays it out: one file per version and a link. */
     const makeInstall = Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
