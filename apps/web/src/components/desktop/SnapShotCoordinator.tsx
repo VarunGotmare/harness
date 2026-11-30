@@ -47,6 +47,7 @@ import {
 } from "../../questionAttachments";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
+import { prefersReducedMotion } from "../../lib/reducedMotion";
 
 type CaptureTarget = DraftId | ScopedThreadRef;
 type CaptureFailure = "missing-project" | "delivery";
@@ -461,7 +462,7 @@ export function SnapShotCoordinator() {
             (target) =>
               target && resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target),
           );
-          if (animateCaptures && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (animateCaptures && !prefersReducedMotion()) {
             void beginSnapShotAnimationWhenReady(
               event.id,
               target,

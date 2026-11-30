@@ -20,6 +20,7 @@ import { useState } from "react";
 
 import { requestConfirmDialog } from "../../../confirmDialog";
 import { cn } from "../../../lib/utils";
+import { RefreshIcon } from "../../ui/refresh-icon";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -468,7 +469,7 @@ export function PluginsSettingsPanel() {
             disabled={plugins.refreshing}
             onClick={plugins.refresh}
           >
-            <RefreshCwIcon className={cn(plugins.refreshing && "animate-spin")} />
+            <RefreshIcon refreshing={plugins.refreshing} />
           </Button>
         </span>
       </div>

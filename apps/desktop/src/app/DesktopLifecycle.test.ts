@@ -445,4 +445,13 @@ describe("before-quit debug logging", () => {
       "(no stack)",
     );
   });
+
+  it("keeps frames past the default limit of ten, then restores the limit", () => {
+    const limit = Error.stackTraceLimit;
+    const nest = (depth: number): string | undefined =>
+      depth === 0 ? DesktopLifecycle.captureFullStack("deep") : nest(depth - 1);
+    const frames = (nest(30) ?? "").split("\n").filter((line) => line.includes("nest"));
+    assert.isAbove(frames.length, 20);
+    assert.equal(Error.stackTraceLimit, limit);
+  });
 });

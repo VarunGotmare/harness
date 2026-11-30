@@ -137,7 +137,7 @@ function startApp() {
     }
 
     if (!shuttingDown) {
-      scheduleRestart();
+      scheduleRestart("Electron failed to start");
     }
   });
 
@@ -148,7 +148,7 @@ function startApp() {
 
     const exitedAbnormally = signal !== null || code !== 0;
     if (!shuttingDown && !expectedExits.has(app) && exitedAbnormally) {
-      scheduleRestart();
+      scheduleRestart(`Electron exited (${signal ?? `code ${code}`})`);
     }
   });
 }
@@ -192,7 +192,8 @@ async function stopApp() {
   });
 }
 
-function scheduleRestart() {
+// The app logs a before-quit for these restarts; this line says it was the dev runner, not a quit.
+function scheduleRestart(reason) {
   if (shuttingDown) {
     return;
   }
@@ -203,6 +204,7 @@ function scheduleRestart() {
 
   restartTimer = setTimeout(() => {
     restartTimer = null;
+    console.info(`[dev-electron] restarting Electron: ${reason}`);
     restartQueue = restartQueue
       .catch(() => undefined)
       .then(async () => {
@@ -224,7 +226,7 @@ function startWatchers() {
           return;
         }
 
-        scheduleRestart();
+        scheduleRestart(`rebuilt ${directory}/${filename}`);
       },
     );
 

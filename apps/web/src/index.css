@@ -7,6 +7,23 @@
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
 
+/* The Motion setting (data-vzn-motion="reduced") quiets the app the way the OS setting does. */
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:root:not([data-vzn-motion="reduced"]) *) {
+      @slot;
+    }
+  }
+}
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where(:root[data-vzn-motion="reduced"] *) {
+    @slot;
+  }
+}
+
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {
@@ -617,18 +634,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility live-tool-shine {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
-    background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
-    animation: live-tool-shine 2.2s steps(30) infinite;
-    animation-play-state: var(--visible-animation-state, paused);
+  @variant motion-safe {
+    @media (forced-colors: none) {
+      color: transparent;
+      background-image:
+        linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
+        linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
+      background-size:
+        4.5rem 100%,
+        100% 100%;
+      background-repeat: no-repeat;
+      background-clip: text;
+      animation: live-tool-shine 2.2s steps(30) infinite;
+      animation-play-state: var(--visible-animation-state, paused);
+    }
   }
 }
 
@@ -690,7 +709,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @variant motion-reduce {
+    animation: none;
+    opacity: 0;
+    will-change: auto;
+  }
+  @media (forced-colors: active) {
     animation: none;
     opacity: 0;
     will-change: auto;
@@ -703,7 +727,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @variant motion-reduce {
+    animation: none;
+    will-change: auto;
+  }
+  @media (forced-colors: active) {
     animation: none;
     will-change: auto;
   }
@@ -2350,13 +2378,15 @@ code {
    switch, virtualized scroll) never replays the fade. Opacity only, one shot,
    no layout change. */
 @media (prefers-reduced-motion: no-preference) {
-  .chat-markdown[data-streaming] > *,
-  .chat-markdown[data-streaming] .chat-markdown-shiki,
-  .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity 600ms ease-out;
+  :root:not([data-vzn-motion="reduced"]) {
+    .chat-markdown[data-streaming] > *,
+    .chat-markdown[data-streaming] .chat-markdown-shiki,
+    .chat-markdown[data-streaming] .chat-markdown-mermaid {
+      transition: opacity 600ms ease-out;
 
-    @starting-style {
-      opacity: 0;
+      @starting-style {
+        opacity: 0;
+      }
     }
   }
 }
@@ -2577,14 +2607,16 @@ code {
   animation: preview-loading-progress 5.3s cubic-bezier(0.1, 0.5, 0.2, 1) forwards;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .preview-loading-progress,
-  .preview-loading-progress[data-loading="true"] {
+.preview-loading-progress,
+.preview-loading-progress[data-loading="true"] {
+  @variant motion-reduce {
     transition: none;
     animation: none;
   }
+}
 
-  .preview-loading-progress[data-loading="true"] {
+.preview-loading-progress[data-loading="true"] {
+  @variant motion-reduce {
     transform: scaleX(0.9);
   }
 }
@@ -2843,92 +2875,94 @@ code {
 /* VZN agent faces. Each face has its own idle habit; state swaps in a reaction. Motion
    is mostly still and steps between pixel positions, so it repaints only a few frames. */
 @media (prefers-reduced-motion: no-preference) {
-  .vzn-face[data-animated] {
-    --vzn-delay: 0s;
-  }
-  .vzn-face[data-animated] .vzn-body,
-  .vzn-face[data-animated] .vzn-eyes,
-  .vzn-face[data-animated] .vzn-mouth {
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-  .vzn-face[data-animated] .vzn-body {
-    transform-origin: center bottom;
-  }
-  .vzn-face[data-animated][data-blink] .vzn-eyes {
-    animation: vzn-blink 5.2s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="sleepy"] .vzn-eyes {
-    animation: vzn-blink-slow 7s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="robot"] .vzn-eyes {
-    animation: vzn-scan 6s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="wink"] .vzn-eyes {
-    animation: vzn-wink 6.5s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="smile"] .vzn-body {
-    animation: vzn-bob 3.6s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="grin"] .vzn-body {
-    animation: vzn-hop 4.8s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="cool"] .vzn-body {
-    animation: vzn-lean 7s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="cat"] .vzn-body {
-    animation: vzn-tilt 5.5s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="calm"] .vzn-body {
-    animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="robot"] .vzn-body {
-    animation: vzn-busy 9s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="wink"] .vzn-body {
-    animation: vzn-tilt 6.5s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-face="sleepy"] .vzn-body {
-    animation: vzn-nod 8s steps(1, end) var(--vzn-delay) infinite;
-  }
+  :root:not([data-vzn-motion="reduced"]) {
+    .vzn-face[data-animated] {
+      --vzn-delay: 0s;
+    }
+    .vzn-face[data-animated] .vzn-body,
+    .vzn-face[data-animated] .vzn-eyes,
+    .vzn-face[data-animated] .vzn-mouth {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .vzn-face[data-animated] .vzn-body {
+      transform-origin: center bottom;
+    }
+    .vzn-face[data-animated][data-blink] .vzn-eyes {
+      animation: vzn-blink 5.2s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="sleepy"] .vzn-eyes {
+      animation: vzn-blink-slow 7s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="robot"] .vzn-eyes {
+      animation: vzn-scan 6s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="wink"] .vzn-eyes {
+      animation: vzn-wink 6.5s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="smile"] .vzn-body {
+      animation: vzn-bob 3.6s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="grin"] .vzn-body {
+      animation: vzn-hop 4.8s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="cool"] .vzn-body {
+      animation: vzn-lean 7s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="cat"] .vzn-body {
+      animation: vzn-tilt 5.5s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="calm"] .vzn-body {
+      animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="robot"] .vzn-body {
+      animation: vzn-busy 9s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="wink"] .vzn-body {
+      animation: vzn-tilt 6.5s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-face="sleepy"] .vzn-body {
+      animation: vzn-nod 8s steps(1, end) var(--vzn-delay) infinite;
+    }
 
-  .vzn-portrait[data-animated] .vzn-body {
-    animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-portrait[data-animated] .vzn-blink {
-    animation: vzn-portrait-blink 4.8s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-portrait[data-animated] .vzn-fx {
-    animation: vzn-portrait-fx 11s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-portrait[data-animated] .vzn-fx[data-fx="smoke"] {
-    animation-name: vzn-portrait-smoke;
-  }
-  .vzn-portrait[data-animated][data-state="working"] .vzn-fx {
-    animation-duration: 5s;
-  }
-  /* Hand-drawn frames each take a short slot in turn inside the same 11s (5s working) cycle. */
-  .vzn-portrait[data-animated] .vzn-fx[data-fx="frames"] {
-    --vzn-fx-cycle: 11s;
-    animation-name: vzn-portrait-frame;
-    animation-delay: calc(var(--vzn-delay) + var(--vzn-fx-cycle) * 0.035 * var(--vzn-frame));
-  }
-  .vzn-portrait[data-animated][data-state="working"] .vzn-fx[data-fx="frames"] {
-    --vzn-fx-cycle: 5s;
-  }
+    .vzn-portrait[data-animated] .vzn-body {
+      animation: vzn-breathe 6s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-portrait[data-animated] .vzn-blink {
+      animation: vzn-portrait-blink 4.8s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-portrait[data-animated] .vzn-fx {
+      animation: vzn-portrait-fx 11s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-portrait[data-animated] .vzn-fx[data-fx="smoke"] {
+      animation-name: vzn-portrait-smoke;
+    }
+    .vzn-portrait[data-animated][data-state="working"] .vzn-fx {
+      animation-duration: 5s;
+    }
+    /* Hand-drawn frames each take a short slot in turn inside the same 11s (5s working) cycle. */
+    .vzn-portrait[data-animated] .vzn-fx[data-fx="frames"] {
+      --vzn-fx-cycle: 11s;
+      animation-name: vzn-portrait-frame;
+      animation-delay: calc(var(--vzn-delay) + var(--vzn-fx-cycle) * 0.035 * var(--vzn-frame));
+    }
+    .vzn-portrait[data-animated][data-state="working"] .vzn-fx[data-fx="frames"] {
+      --vzn-fx-cycle: 5s;
+    }
 
-  /* State reactions replace the idle habit. */
-  .vzn-face[data-animated][data-state="working"] .vzn-body {
-    animation: vzn-busy 0.9s steps(1, end) var(--vzn-delay) infinite;
-  }
-  .vzn-face[data-animated][data-state="working"] .vzn-mouth {
-    animation: vzn-talk 0.6s steps(1, end) infinite;
-  }
-  .vzn-face[data-animated][data-state="needs-you"] .vzn-body {
-    animation: vzn-wave 2.4s steps(1, end) infinite;
-  }
-  .vzn-face[data-animated][data-state="blocked"] .vzn-body {
-    animation: vzn-shake 3s steps(1, end) infinite;
+    /* State reactions replace the idle habit. */
+    .vzn-face[data-animated][data-state="working"] .vzn-body {
+      animation: vzn-busy 0.9s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-state="working"] .vzn-mouth {
+      animation: vzn-talk 0.6s steps(1, end) infinite;
+    }
+    .vzn-face[data-animated][data-state="needs-you"] .vzn-body {
+      animation: vzn-wave 2.4s steps(1, end) infinite;
+    }
+    .vzn-face[data-animated][data-state="blocked"] .vzn-body {
+      animation: vzn-shake 3s steps(1, end) infinite;
+    }
   }
 }
 
@@ -3131,8 +3165,10 @@ code {
 
 /* Toast scenes: only the transient "working" scene moves, and only when motion is welcome. */
 @media (prefers-reduced-motion: no-preference) {
-  .vzn-toast-visual[data-kind="working"] circle {
-    animation: vzn-toast-scan 1.4s steps(4, end) infinite;
+  :root:not([data-vzn-motion="reduced"]) {
+    .vzn-toast-visual[data-kind="working"] circle {
+      animation: vzn-toast-scan 1.4s steps(4, end) infinite;
+    }
   }
 }
 @keyframes vzn-toast-scan {
@@ -3143,9 +3179,6 @@ code {
   50% {
     opacity: 1;
   }
-}
-:root[data-vzn-motion="reduced"] .vzn-toast-visual * {
-  animation: none !important;
 }
 
 /* "Listening…" / "Thinking…" in the composer while dictating; only mounted during voice input. */
@@ -3172,8 +3205,8 @@ code {
     background-position: -150% 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .voice-glow-shimmer {
+.voice-glow-shimmer {
+  @variant motion-reduce {
     animation: none;
   }
 }
@@ -3226,43 +3259,45 @@ code {
   border-color: color-mix(in srgb, var(--badge-hue) 50%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .vzn-pop {
-    animation: vzn-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
-  }
-  .vzn-rise {
-    animation: vzn-rise 280ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
-  }
-  .vzn-word {
-    animation: vzn-word 260ms ease-out both;
-  }
-  .vzn-crown {
-    animation: vzn-drop 500ms cubic-bezier(0.3, 1.6, 0.5, 1) 900ms both;
-  }
-  .vzn-emblem {
-    animation: vzn-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
-  }
-  .vzn-flame {
-    transform-origin: center bottom;
-    animation: vzn-flicker 0.9s steps(1, end) infinite;
-  }
-  .vzn-badge:hover {
-    translate: 0 -2px;
-    rotate: -4deg;
-  }
-  .vzn-badge-mythic {
-    box-shadow: 0 0 10px color-mix(in srgb, #ff7fc0 35%, transparent);
-  }
-  .vzn-badge-new::before {
-    content: "";
-    position: absolute;
-    inset: -50%;
-    background: linear-gradient(
-      115deg,
-      transparent 40%,
-      rgb(255 255 255 / 0.3) 50%,
-      transparent 60%
-    );
-    animation: vzn-shine 1.8s ease-in-out 3;
+  :root:not([data-vzn-motion="reduced"]) {
+    .vzn-pop {
+      animation: vzn-pop 360ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+    }
+    .vzn-rise {
+      animation: vzn-rise 280ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+    }
+    .vzn-word {
+      animation: vzn-word 260ms ease-out both;
+    }
+    .vzn-crown {
+      animation: vzn-drop 500ms cubic-bezier(0.3, 1.6, 0.5, 1) 900ms both;
+    }
+    .vzn-emblem {
+      animation: vzn-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+    }
+    .vzn-flame {
+      transform-origin: center bottom;
+      animation: vzn-flicker 0.9s steps(1, end) infinite;
+    }
+    .vzn-badge:hover {
+      translate: 0 -2px;
+      rotate: -4deg;
+    }
+    .vzn-badge-mythic {
+      box-shadow: 0 0 10px color-mix(in srgb, #ff7fc0 35%, transparent);
+    }
+    .vzn-badge-new::before {
+      content: "";
+      position: absolute;
+      inset: -50%;
+      background: linear-gradient(
+        115deg,
+        transparent 40%,
+        rgb(255 255 255 / 0.3) 50%,
+        transparent 60%
+      );
+      animation: vzn-shine 1.8s ease-in-out 3;
+    }
   }
 }
 @keyframes vzn-pop {

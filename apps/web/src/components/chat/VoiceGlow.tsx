@@ -3,7 +3,6 @@ import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useGT } from "gt-react";
 import { memo, useEffect, useRef } from "react";
 
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { readVoiceSpectrum, voiceSpectrumBinCount } from "../../speech/voiceSpectrum";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../../speech/voiceGlowStyles";
 import { VoiceGlowCodeFrame } from "./VoiceGlowCodeFrame";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useReducedMotion } from "../../lib/reducedMotion";
 
 type Phase = VoiceInputState["phase"];
 
@@ -57,7 +57,7 @@ export const VoiceGlowCanvas = memo(function VoiceGlowCanvas(props: {
   style: VoiceGlowStyle;
   className?: string;
 }) {
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const levelRef = useRef(props.level ?? 0);
   const modeRef = useRef(props.mode);

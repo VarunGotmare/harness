@@ -4,7 +4,7 @@ import type { PermissionModeId } from "./agents";
 import type { SidebarLayout } from "./sidebarLayout";
 
 export interface VznPrefs {
-  /** Reduced keeps state colours and expressions but stops idle motion. */
+  /** Reduced quiets animation across the app, as the OS reduced-motion setting does. */
   readonly motion: "full" | "reduced";
   /** What a new agent starts with; each agent can still set its own. */
   readonly defaultModel: "opus" | "sonnet" | "haiku";
@@ -57,16 +57,23 @@ export function setVznPrefs(patch: Partial<VznPrefs>) {
   } catch {
     // Private windows can refuse storage; the choice still holds for this session.
   }
-  document.documentElement.dataset.vznMotion = current.motion;
+  markMotion(current.motion);
   for (const listener of listeners) listener();
 }
 
-export function useVznPrefs(): VznPrefs {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, getVznPrefs);
+export function subscribeVznPrefs(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
-if (typeof document !== "undefined")
-  document.documentElement.dataset.vznMotion = getVznPrefs().motion;
+export function useVznPrefs(): VznPrefs {
+  return useSyncExternalStore(subscribeVznPrefs, getVznPrefs);
+}
+
+// CSS reads the Motion setting from <html data-vzn-motion>.
+function markMotion(motion: VznPrefs["motion"]) {
+  if (typeof document !== "undefined" && document.documentElement)
+    document.documentElement.dataset.vznMotion = motion;
+}
+
+markMotion(getVznPrefs().motion);

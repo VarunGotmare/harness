@@ -69,6 +69,12 @@ describe("trayTick", () => {
     expect(trayTick("idle", 1, frames)).toEqual({ set: "blink", index: 0, delayMs: TRAY_BLINK_MS });
   });
 
+  it("holds still with one frame each, as reduced motion sends", () => {
+    const still = { working: 3, workingFrames: 1, needsYouFrames: 1 };
+    expect(trayTick("working", 5, still)).toEqual({ set: "working", index: 0, delayMs: null });
+    expect(trayTick("needs-you", 3, still)).toEqual({ set: "needsYou", index: 0, delayMs: null });
+  });
+
   it("stops the timer when blocked or asleep", () => {
     expect(trayTick("blocked", 7, frames).delayMs).toBeNull();
     expect(trayTick("asleep", 7, frames)).toEqual({ set: "sleep", index: 0, delayMs: null });
