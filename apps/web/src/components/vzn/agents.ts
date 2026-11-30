@@ -133,16 +133,20 @@ export function leadAgent(agents: ReadonlyArray<VznAgent>): VznAgent | undefined
 
 export const agentTag = (agent: Pick<VznAgent, "name">) => `agent:${agent.name}`;
 
+function agentForTitle(title: string, agents: ReadonlyArray<VznAgent>): VznAgent | undefined {
+  const prefix = /^\s*\[([^\]]+)\]/.exec(title)?.[1]?.trim().toLowerCase();
+  return prefix
+    ? agents.find((agent) => agent.name === prefix || agent.label.toLowerCase() === prefix)
+    : undefined;
+}
+
 /** A thread belongs to an agent by the `[Name]` title prefix the lead gives work it delegates, or its tag. */
 export function agentForThread(
   thread: Pick<EnvironmentThreadShell, "title" | "source">,
   agents: ReadonlyArray<VznAgent>,
 ): VznAgent | undefined {
   // The title wins: a delegated thread inherits its lead's tags but is titled for its own agent.
-  const prefix = /^\s*\[([^\]]+)\]/.exec(thread.title)?.[1]?.trim().toLowerCase();
-  const titled = prefix
-    ? agents.find((agent) => agent.name === prefix || agent.label.toLowerCase() === prefix)
-    : undefined;
+  const titled = agentForTitle(thread.title, agents);
   const tags = thread.source.tags ?? [];
   return titled ?? agents.find((agent) => tags.includes(agentTag(agent)));
 }
@@ -345,4 +349,14 @@ export function renameInPrompt(prompt: string, oldNames: ReadonlyArray<string>, 
   if (names.length === 0) return prompt;
   const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return prompt.replace(new RegExp(`\\b(?:${escaped.join("|")})\\b`, "g"), newName);
+}
+
+/** A delegated task titled "[Name] ..." for a crew agent: the receipt a lead's handoff leaves. */
+export function crewHandoffFor(
+  title: string,
+  agents: ReadonlyArray<VznAgent>,
+): { readonly agent: VznAgent; readonly task: string } | null {
+  const agent = agentForTitle(title, agents);
+  if (agent === undefined) return null;
+  return { agent, task: taskTitle({ title }) };
 }

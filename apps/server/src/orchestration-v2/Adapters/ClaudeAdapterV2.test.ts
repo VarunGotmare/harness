@@ -1043,6 +1043,50 @@ describe("ClaudeAdapterV2 VZN tool instructions", () => {
   });
 });
 
+describe("ClaudeAdapterV2 crew handoff guard", () => {
+  const options = (input: { readonly crew: boolean; readonly computerUse: boolean }) =>
+    ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      nativeThreadId: "native-thread-claude-crew",
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+      environment: {},
+      ...(input.crew ? { crewAgents: [{ name: "thanos" }] } : {}),
+      ...(input.computerUse ? { computerUsePlatform: "darwin" as const } : {}),
+    });
+
+  it("denies a crew agent run as a native Agent and keeps computer use's own hook", async () => {
+    const preToolUse = options({ crew: true, computerUse: true }).hooks?.PreToolUse ?? [];
+    assert.deepEqual(
+      preToolUse.map((matcher) => matcher.matcher),
+      ["^(Agent|Task)$", "mcp__vzn-computer__computer"],
+    );
+    const decision = await preToolUse[0]!.hooks[0]!(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Agent",
+        tool_input: { subagent_type: "thanos", description: "Security audit", prompt: "Audit" },
+        tool_use_id: "tool-1",
+        session_id: "native-thread-claude-crew",
+        transcript_path: "/transcript.jsonl",
+        cwd: "/workspace",
+      },
+      "tool-1",
+      { signal: new AbortController().signal },
+    );
+    assert.include(JSON.stringify(decision), '"permissionDecision":"deny"');
+    assert.include(JSON.stringify(decision), "delegate_task");
+  });
+
+  it("adds no guard without a crew", () => {
+    assert.isUndefined(options({ crew: false, computerUse: false }).hooks?.PreToolUse);
+  });
+});
+
 const decodeProviderTurnTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
 
 describe("ClaudeAdapterV2 context usage", () => {

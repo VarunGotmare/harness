@@ -295,6 +295,16 @@ const label = (name: string) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
 
+/** Goes first, so a lead or Space chat never runs crew work out of the user's sight. */
+function crewHandoffRule(crew: ReadonlyArray<ClaudeAgentFile>): string {
+  const names = crew.map((member) => label(member.name)).join(", ");
+  const example = label(crew[0]!.name);
+  return [
+    `Hard rule: any work for a crew agent (${names}) MUST go through delegate_task, titled with their name in brackets like "[${example}] Security audit". Never run a crew agent as an inline or hidden sub-agent with your native Agent tool, and never do their work yourself in their name. This overrides any advice to use native subagents. VZN blocks those sub-agent calls. If delegate_task is not available, say so and stop.`,
+    `After each handoff, end your reply with one receipt line per task: "Handed to ${example}: <task title>". If a handoff failed, say that instead. Never say work is with an agent unless delegate_task returned a task for it.`,
+  ].join("\n");
+}
+
 /**
  * The persona a VZN task thread runs as: the "[Name]" title a lead gives a delegated thread, or its
  * `agent:<name>` tag. Any other thread learns the crew so the user can hand work off from any chat.
@@ -317,6 +327,7 @@ export function claudeAgentInstructions(
     if (agents.length === 0) return undefined;
     const example = label(agents.find((member) => !member.lead)?.name ?? agents[0]!.name);
     return [
+      crewHandoffRule(agents),
       "This app is VZN. The user keeps a crew of agents, each a Claude Code agent file:",
       agents.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n"),
       `When the user asks to work on something with an agent (for example "do this with ${example}" or "@${example.toLowerCase()} find X"), hand it to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. If another agent is already changing files in this project, pass isolation "worktree" so they do not overwrite each other. Tell the user who you handed it to.`,
@@ -331,6 +342,7 @@ export function claudeAgentInstructions(
   if (crew.length === 0) return persona.join("\n\n");
   const example = label(crew[0]!.name);
   return [
+    crewHandoffRule(crew),
     ...persona,
     `Your crew:\n${crew.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n")}`,
     `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. When more than one of them will change files at the same time, pass isolation "worktree" so each works in its own checkout and none overwrites another. Do small things yourself, and finish with a short summary of what each agent did.`,
