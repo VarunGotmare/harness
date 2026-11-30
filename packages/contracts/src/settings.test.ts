@@ -332,6 +332,14 @@ describe("ClientSettings notifications", () => {
   });
 });
 
+describe("ClientSettings crew motifs", () => {
+  it("plays crew motifs by default, still gated by the sound mode", () => {
+    expect(decodeClientSettings({}).crewMotifsEnabled).toBe(true);
+    expect(decodeClientSettings({ crewMotifsEnabled: false }).crewMotifsEnabled).toBe(false);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("crewMotifsEnabled");
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

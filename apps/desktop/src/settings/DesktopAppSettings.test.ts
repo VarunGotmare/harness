@@ -36,6 +36,8 @@ const DesktopSettingsPatch = Schema.Struct({
   wslMode: Schema.optionalKey(Schema.Literals(["local", "wsl"])),
   wslDistro: Schema.optionalKey(Schema.NullOr(Schema.String)),
   wslOnly: Schema.optionalKey(Schema.Boolean),
+  runInBackground: Schema.optionalKey(Schema.Boolean),
+  openAtLogin: Schema.optionalKey(Schema.Boolean),
 });
 
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
@@ -147,6 +149,58 @@ describe("DesktopSettings", () => {
       ),
   );
 
+  it.effect("runs in the background and opens at login by default, and saves only changes", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        const initial = yield* settings.load;
+        assert.isTrue(initial.runInBackground);
+        assert.isTrue(initial.openAtLogin);
+
+        assert.isFalse((yield* settings.setRunInBackground(true)).changed);
+        assert.isTrue((yield* settings.setRunInBackground(false)).changed);
+        assert.isTrue((yield* settings.setOpenAtLogin(false)).changed);
+        assert.isFalse((yield* settings.setOpenAtLogin(false)).changed);
+
+        const persisted = yield* decodeDesktopSettingsPatch(
+          yield* fileSystem.readFileString(environment.desktopSettingsPath),
+        );
+        assert.deepEqual(persisted, { runInBackground: false, openAtLogin: false });
+        const reloaded = yield* settings.load;
+        assert.isFalse(reloaded.runInBackground);
+        assert.isFalse(reloaded.openAtLogin);
+
+        yield* settings.setRunInBackground(true);
+        yield* settings.setOpenAtLogin(true);
+        assert.deepEqual(
+          yield* decodeDesktopSettingsPatch(
+            yield* fileSystem.readFileString(environment.desktopSettingsPath),
+          ),
+          {},
+        );
+      }),
+    ),
+  );
+
+  it.effect("keeps background and login defaults when their saved values are unreadable", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.desktopSettingsPath,
+          JSON.stringify({ runInBackground: "nope", openAtLogin: 3 }),
+        );
+        const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+        assert.isTrue(settings.runInBackground);
+        assert.isTrue(settings.openAtLogin);
+      }),
+    ),
+  );
+
   it.effect("falls back to defaults when the settings file is malformed", () =>
     withSettings(
       Effect.gen(function* () {
@@ -234,6 +288,8 @@ describe("DesktopSettings", () => {
           updateChannelConfiguredByUser: false,
           wslBackendEnabled: false,
           wslOnly: false,
+          runInBackground: true,
+          openAtLogin: true,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
@@ -387,6 +443,8 @@ describe("DesktopSettings", () => {
           updateChannelConfiguredByUser: false,
           wslBackendEnabled: false,
           wslOnly: false,
+          runInBackground: true,
+          openAtLogin: true,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
@@ -416,6 +474,8 @@ describe("DesktopSettings", () => {
           updateChannelConfiguredByUser: true,
           wslBackendEnabled: false,
           wslOnly: false,
+          runInBackground: true,
+          openAtLogin: true,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),

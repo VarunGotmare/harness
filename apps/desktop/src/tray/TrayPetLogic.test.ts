@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  EMPTY_TRAY_STATUS,
+  TRAY_BLINK_MS,
+  TRAY_IDLE_BLINK_EVERY_MS,
+  TRAY_NEEDS_YOU_FRAME_MS,
+  TRAY_SLEEP_AFTER_MS,
+  TRAY_WORKING_FASTEST_MS,
+  TRAY_WORKING_SLOWEST_MS,
+  normalizeTrayStatus,
+  trayMode,
+  trayThreadLabel,
+  trayTick,
+  workingFrameMs,
+} from "./TrayPetLogic.ts";
+
+const frames = { working: 1, workingFrames: 4, needsYouFrames: 2 };
+
+describe("trayMode", () => {
+  it("puts needs-you first, then working, then blocked", () => {
+    const all = { ...EMPTY_TRAY_STATUS, working: 2, needsYou: 1, blocked: 1 };
+    expect(trayMode(all, 0, 0)).toBe("needs-you");
+    expect(trayMode({ ...all, needsYou: 0 }, 0, 0)).toBe("working");
+    expect(trayMode({ ...all, needsYou: 0, working: 0 }, 0, 0)).toBe("blocked");
+  });
+
+  it("idles, then falls asleep after a few quiet minutes", () => {
+    expect(trayMode(EMPTY_TRAY_STATUS, 1_000, 1_000 + TRAY_SLEEP_AFTER_MS - 1)).toBe("idle");
+    expect(trayMode(EMPTY_TRAY_STATUS, 1_000, 1_000 + TRAY_SLEEP_AFTER_MS)).toBe("asleep");
+  });
+});
+
+describe("workingFrameMs", () => {
+  it("bobs faster as more agents work, capped", () => {
+    expect(workingFrameMs(1)).toBe(TRAY_WORKING_SLOWEST_MS);
+    expect(workingFrameMs(2)).toBeLessThan(workingFrameMs(1));
+    expect(workingFrameMs(3)).toBeLessThan(workingFrameMs(2));
+    expect(workingFrameMs(50)).toBe(TRAY_WORKING_FASTEST_MS);
+    expect(workingFrameMs(0)).toBe(TRAY_WORKING_SLOWEST_MS);
+  });
+});
+
+describe("trayTick", () => {
+  it("cycles the working bob at the crew's pace", () => {
+    expect(trayTick("working", 5, { ...frames, working: 3 })).toEqual({
+      set: "working",
+      index: 1,
+      delayMs: workingFrameMs(3),
+    });
+  });
+
+  it("waves when something needs you", () => {
+    expect(trayTick("needs-you", 3, frames)).toEqual({
+      set: "needsYou",
+      index: 1,
+      delayMs: TRAY_NEEDS_YOU_FRAME_MS,
+    });
+  });
+
+  it("blinks slowly when idle", () => {
+    expect(trayTick("idle", 0, frames)).toEqual({
+      set: "idle",
+      index: 0,
+      delayMs: TRAY_IDLE_BLINK_EVERY_MS,
+    });
+    expect(trayTick("idle", 1, frames)).toEqual({ set: "blink", index: 0, delayMs: TRAY_BLINK_MS });
+  });
+
+  it("stops the timer when blocked or asleep", () => {
+    expect(trayTick("blocked", 7, frames).delayMs).toBeNull();
+    expect(trayTick("asleep", 7, frames)).toEqual({ set: "sleep", index: 0, delayMs: null });
+  });
+});
+
+describe("normalizeTrayStatus", () => {
+  it("clamps counts and keeps five threads", () => {
+    const thread = { environmentId: "e", threadId: "t", title: "x" };
+    const status = normalizeTrayStatus({
+      working: -2,
+      needsYou: 2.7,
+      blocked: Number.NaN,
+      needsYouThreads: Array.from({ length: 8 }, () => thread),
+    });
+    expect(status).toMatchObject({ working: 0, needsYou: 2, blocked: 0 });
+    expect(status.needsYouThreads).toHaveLength(5);
+  });
+});
+
+describe("trayThreadLabel", () => {
+  it("shortens long titles", () => {
+    expect(trayThreadLabel("  short\n title ")).toBe("short title");
+    expect(trayThreadLabel("x".repeat(80))).toHaveLength(48);
+  });
+});

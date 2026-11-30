@@ -139,6 +139,7 @@ function makeFakeBrowserWindow() {
     setTitleBarOverlay: vi.fn(),
     setWindowButtonPosition: vi.fn(),
     show: vi.fn(),
+    hide: vi.fn(),
     webContents,
   };
 
@@ -165,6 +166,7 @@ function makeFakeBrowserWindow() {
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
+    hide: window.hide,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
@@ -294,6 +296,8 @@ function layerTest(input: {
     setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
     setWslDistro: () => Effect.die("unexpected WSL distro change"),
     setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
+    setRunInBackground: () => Effect.die("unexpected background toggle"),
+    setOpenAtLogin: () => Effect.die("unexpected login item toggle"),
     setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
     applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
     applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
@@ -1133,6 +1137,39 @@ describe("DesktopWindow", () => {
       }),
   );
 
+  it.effect.each([
+    { runInBackground: true, quitting: false, hides: true },
+    { runInBackground: false, quitting: false, hides: false },
+    { runInBackground: true, quitting: true, hides: false },
+  ])(
+    "closing the main window with runInBackground=$runInBackground quitting=$quitting hides=$hides",
+    ({ runInBackground, quitting, hides }) =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+          desktopSettings: { ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS, runInBackground },
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          if (quitting) yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+
+          const close = fakeWindow.windowListeners.get("close");
+          if (!close) return yield* Effect.die("window close listener was not registered");
+          const event = { preventDefault: vi.fn() };
+          close(event);
+          assert.equal(event.preventDefault.mock.calls.length, hides ? 1 : 0);
+          assert.equal(fakeWindow.hide.mock.calls.length, hides ? 1 : 0);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
   it.effect("persists normal bounds and state for a maximized window", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -1159,7 +1196,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: vi.fn() });
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(mainWindowBoundsUpdates, [{ x: 220, y: 140, width: 1380, height: 920 }]);
@@ -1261,7 +1298,7 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("window lifecycle listeners were not registered");
         }
 
-        close();
+        close({ preventDefault: vi.fn() });
         yield* Effect.promise(() => Promise.resolve());
         assert.deepEqual(mainWindowBoundsUpdates, []);
 
@@ -1504,7 +1541,7 @@ describe("DesktopWindow", () => {
         if (!close) {
           return yield* Effect.die("window close listener was not registered");
         }
-        close();
+        close({ preventDefault: vi.fn() });
         yield* Deferred.await(writeStarted);
         fakeWindow.isDestroyed.mockReturnValue(true);
 

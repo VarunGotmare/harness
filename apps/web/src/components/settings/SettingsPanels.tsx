@@ -39,6 +39,8 @@ import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
+import { CrewMotifsSetting } from "./CrewMotifsSetting";
+import { RunInBackgroundSettings } from "./RunInBackgroundSettings";
 import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
@@ -859,6 +861,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
+        <CrewMotifsSetting />
         <PhoneNotificationSettings />
         <SettingsRow
           {...setting("in-app-notifications")}
@@ -2462,6 +2465,7 @@ export function MaintenanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="background" title={gt("Background activity")}>
+        <RunInBackgroundSettings />
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped

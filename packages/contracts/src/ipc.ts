@@ -1158,6 +1158,47 @@ export type DesktopVoicePopupEvent =
   | { readonly type: "pick"; readonly index: number }
   | { readonly type: "open-result" };
 
+/** Whether VZN keeps running with its windows closed, and starts when you log in. */
+export interface DesktopBackgroundSettings {
+  readonly runInBackground: boolean;
+  readonly openAtLogin: boolean;
+  /** False in development and unpackaged builds, and on Linux, where no login item is registered. */
+  readonly openAtLoginSupported: boolean;
+}
+
+/** One tray frame as PNG data URLs at 1x and 2x. */
+export interface DesktopTrayFrame {
+  readonly x1: string;
+  readonly x2: string;
+}
+
+/** The lead agent's face, drawn by the renderer for each tray state. */
+export interface DesktopTraySprites {
+  /** Changes whenever the drawing changes, so main can skip a repeat. */
+  readonly key: string;
+  readonly idle: DesktopTrayFrame;
+  readonly blink: DesktopTrayFrame;
+  readonly sleep: DesktopTrayFrame;
+  readonly working: ReadonlyArray<DesktopTrayFrame>;
+  readonly needsYou: ReadonlyArray<DesktopTrayFrame>;
+  readonly blocked: DesktopTrayFrame;
+}
+
+export interface DesktopTrayThread {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly title: string;
+}
+
+/** The crew's live state, as the tray shows it. */
+export interface DesktopTrayStatus {
+  readonly working: number;
+  readonly needsYou: number;
+  readonly blocked: number;
+  /** Up to five threads that need you, newest first. */
+  readonly needsYouThreads: ReadonlyArray<DesktopTrayThread>;
+}
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1189,6 +1230,14 @@ export interface DesktopBridge {
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
+  getBackgroundSettings?: () => Promise<DesktopBackgroundSettings>;
+  setRunInBackground?: (enabled: boolean) => Promise<void>;
+  setOpenAtLogin?: (enabled: boolean) => Promise<void>;
+  /** The tray icon's frames, which main animates by the crew's state; null shows the VZN logo. */
+  setTraySprites?: (sprites: DesktopTraySprites | null) => Promise<void>;
+  setTrayStatus?: (status: DesktopTrayStatus) => Promise<void>;
+  /** A thread picked from the tray menu, to open in the main window. */
+  onTrayOpenThread?: (listener: (thread: DesktopTrayThread) => void) => () => void;
   /** The environment ID recorded in this app's VZN home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   getLocalEnvironmentBearerToken: () => Promise<string>;

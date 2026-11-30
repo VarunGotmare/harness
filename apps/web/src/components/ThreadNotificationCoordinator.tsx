@@ -20,6 +20,7 @@ import {
   ShieldQuestionIcon,
 } from "lucide-react";
 
+import { motifForThread, playCrewMotif } from "../crewMotifPlayer";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
@@ -55,6 +56,8 @@ type ToastId = ReturnType<typeof toastManager.add>;
 interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
+  /** The run each thread last played its start motif for, so a run starts at most once. */
+  startedRuns: Map<ThreadId, string>;
   reconnecting: boolean;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
@@ -157,9 +160,13 @@ export function startThreadNotifications(
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+      if (getClientSettings().crewMotifsEnabled) {
+        playCrewMotif(motifForThread(thread), kind === "completion" ? "finish" : "needs-you");
+      } else {
+        void playNotificationSound(kind, () =>
+          hasNotificationSound(getClientSettings().notificationMode),
+        );
+      }
     }
     if (
       inAppNotificationsEnabled &&
@@ -232,6 +239,33 @@ export function startThreadNotifications(
     }
   };
 
+  // A crew motif rises when an agent's thread starts a run; finishes reuse the completion gate.
+  const announceStart = (
+    environmentId: EnvironmentId,
+    entry: WatchedEnvironment,
+    prior: NotificationState | undefined,
+    state: NotificationState,
+  ) => {
+    const running = (status: SidebarThreadStatus) => status === "working" || status === "preparing";
+    if (!prior || !running(state.status) || running(prior.status)) return;
+    const runId = state.thread.latestRun?.runId;
+    if (!runId || entry.startedRuns.get(state.thread.id) === runId) return;
+    entry.startedRuns.set(state.thread.id, runId);
+    const { notificationMode, crewMotifsEnabled } = getClientSettings();
+    if (!crewMotifsEnabled || !hasNotificationSound(notificationMode)) return;
+    if (
+      state.thread.archivedAt !== null ||
+      state.backgroundWake ||
+      isSnoozedForNotification(state.thread, null, Date.now()) ||
+      registry
+        .get(environmentThreadShells.hiddenThreadKeysAtom)
+        .has(threadKey({ environmentId, threadId: state.thread.id }))
+    ) {
+      return;
+    }
+    playCrewMotif(motifForThread(state.thread), "start");
+  };
+
   const observeThreads = (
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
@@ -300,8 +334,13 @@ export function startThreadNotifications(
       next.set(thread.id, state);
       changed.push([prior, state]);
     }
+    const reconnected = entry.reconnecting;
     entry.reconnecting = false;
     entry.previous = next;
+    for (const id of entry.startedRuns.keys()) if (!next.has(id)) entry.startedRuns.delete(id);
+    if (!reconnected) {
+      for (const [prior, state] of changed) announceStart(environmentId, entry, prior, state);
+    }
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
@@ -316,6 +355,7 @@ export function startThreadNotifications(
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
     const entry: WatchedEnvironment = {
       previous: new Map(),
+      startedRuns: new Map(),
       reconnecting: false,
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {

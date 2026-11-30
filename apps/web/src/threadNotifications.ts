@@ -101,6 +101,11 @@ function loadNotificationBuffer(context: AudioContext, url: string): Promise<Aud
   return buffer;
 }
 
+/** The shared notification audio context, when it is unlocked and running. */
+export function runningNotificationAudioContext(): AudioContext | undefined {
+  return audioContext?.state === "running" ? audioContext : undefined;
+}
+
 /** Called from a gesture so browsers allow later background playback. */
 export function unlockNotificationAudio() {
   const firstUnlock = audioContext === undefined;

@@ -41,6 +41,10 @@ export interface DesktopSettings {
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
   readonly wslOnly: boolean;
+  /** Closing the last window hides it; agents keep running and the tray brings it back. */
+  readonly runInBackground: boolean;
+  /** Registered as a login item in packaged builds; a login launch starts hidden in the tray. */
+  readonly openAtLogin: boolean;
 }
 
 export interface DesktopSettingsChange {
@@ -81,6 +85,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
+  runInBackground: true,
+  openAtLogin: true,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -109,6 +115,8 @@ const DesktopSettingsDocument = Schema.Struct({
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
   wslOnly: optionalReadableKey(Schema.Boolean),
+  runInBackground: optionalReadableKey(Schema.Boolean),
+  openAtLogin: optionalReadableKey(Schema.Boolean),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -179,6 +187,12 @@ export class DesktopAppSettings extends Context.Service<
     readonly setWslOnly: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setRunInBackground: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setOpenAtLogin: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly applyWslWindowsFallback: Effect.Effect<
       DesktopSettingsChange,
       DesktopSettingsWriteError
@@ -240,6 +254,8 @@ function normalizeDesktopSettingsDocument(
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
+    runInBackground: parsed.runInBackground !== false,
+    openAtLogin: parsed.openAtLogin !== false,
   };
 }
 
@@ -285,6 +301,12 @@ function toDesktopSettingsDocument(
   }
   if (settings.wslOnly !== defaults.wslOnly) {
     document.wslOnly = settings.wslOnly;
+  }
+  if (settings.runInBackground !== defaults.runInBackground) {
+    document.runInBackground = settings.runInBackground;
+  }
+  if (settings.openAtLogin !== defaults.openAtLogin) {
+    document.openAtLogin = settings.openAtLogin;
   }
 
   return document;
@@ -380,6 +402,16 @@ function setLocalEnvironmentEnabled(settings: DesktopSettings, enabled: boolean)
   return settings.localEnvironmentEnabled === enabled
     ? settings
     : { ...settings, localEnvironmentEnabled: enabled };
+}
+
+function setRunInBackground(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.runInBackground === enabled
+    ? settings
+    : { ...settings, runInBackground: enabled };
+}
+
+function setOpenAtLogin(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.openAtLogin === enabled ? settings : { ...settings, openAtLogin: enabled };
 }
 
 function applyWslWindowsFallback(settings: DesktopSettings): DesktopSettings {
@@ -599,6 +631,16 @@ export const make = Effect.gen(function* () {
         return yield* persist((settings) => setLocalEnvironmentEnabled(settings, enabled));
       },
     ),
+    setRunInBackground: Effect.fn("desktop.settings.setRunInBackground")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+
+      return yield* persist((settings) => setRunInBackground(settings, enabled));
+    }),
+    setOpenAtLogin: Effect.fn("desktop.settings.setOpenAtLogin")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+
+      return yield* persist((settings) => setOpenAtLogin(settings, enabled));
+    }),
     applyWslWindowsFallback: persist(applyWslWindowsFallback).pipe(
       Effect.withSpan("desktop.settings.applyWslWindowsFallback"),
     ),
@@ -662,6 +704,12 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));
           },
         ),
+        setRunInBackground: Effect.fn("DesktopAppSettings.setRunInBackground")(function (enabled) {
+          return update((settings) => setRunInBackground(settings, enabled));
+        }),
+        setOpenAtLogin: Effect.fn("DesktopAppSettings.setOpenAtLogin")(function (enabled) {
+          return update((settings) => setOpenAtLogin(settings, enabled));
+        }),
         applyWslWindowsFallback: update(applyWslWindowsFallback),
         applyWslWindowsFallbackInMemory: update(applyWslWindowsFallback),
       });
