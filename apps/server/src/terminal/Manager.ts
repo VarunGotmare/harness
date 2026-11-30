@@ -47,6 +47,7 @@ import {
 import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { isAppRuntimeEnvKey } from "@t3tools/shared/agentHostEnv";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
@@ -133,8 +134,6 @@ const DEFAULT_OPEN_ROWS = 30;
 // so inheriting them points multiplexer-aware tools at that unrelated pane.
 const TERMINAL_ENV_BLOCKLIST = new Set([
   "PORT",
-  "ELECTRON_RENDERER_PORT",
-  "ELECTRON_RUN_AS_NODE",
   "TMUX",
   "TMUX_PANE",
   "STY",
@@ -1719,14 +1718,7 @@ function toSessionKey(threadId: string, terminalId: string): string {
 }
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
-  const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith("T3CODE_")) {
-    return true;
-  }
-  if (normalizedKey.startsWith("VITE_")) {
-    return true;
-  }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
+  return isAppRuntimeEnvKey(key) || TERMINAL_ENV_BLOCKLIST.has(key.toUpperCase());
 }
 
 function createTerminalSpawnEnv(
@@ -1844,7 +1836,12 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  // The runtime env is VZN's own choice for this terminal (worktree paths), so only the
+  // instance's variables go through the merge that drops inherited app settings.
+  let resolved: NodeJS.ProcessEnv = {
+    ...input.env,
+    ...(yield* mergeProviderInstanceEnvironment(instance.environment, {})),
+  };
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {

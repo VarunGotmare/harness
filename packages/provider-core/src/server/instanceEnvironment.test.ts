@@ -157,4 +157,27 @@ describe("mergeProviderInstanceEnvironment", () => {
       });
     }),
   );
+
+  it.effect("drops the server's own settings but keeps the instance's", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* mergeProviderInstanceEnvironment(
+          [{ name: "T3CODE_HOME", value: "/srv/dev-home", sensitive: false }],
+          {
+            PATH: "/bin",
+            T3CODE_HOME: "/home/ada/.vzn",
+            T3CODE_PORT: "3773",
+            T3_SERVICE_LAUNCHER_CONTEXT: "desktop",
+            VITE_HTTP_URL: "http://localhost:3773",
+            ELECTRON_RUN_AS_NODE: "1",
+            ELECTRON_MIRROR: "https://mirror.example/electron/",
+          },
+        ),
+      ).toEqual({
+        PATH: "/bin",
+        ELECTRON_MIRROR: "https://mirror.example/electron/",
+        T3CODE_HOME: "/srv/dev-home",
+      });
+    }),
+  );
 });

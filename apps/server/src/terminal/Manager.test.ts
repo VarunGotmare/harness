@@ -3006,6 +3006,10 @@ it.layer(
           T3CODE_PORT: "3773",
           T3CODE_THREAD_ID: "server-thread",
           VITE_DEV_SERVER_URL: "http://localhost:5173",
+          T3_SERVICE_LAUNCHER_CONTEXT: "desktop",
+          VZN_DESKTOP_BUILD_IDENTITY: "live",
+          ELECTRON_RUN_AS_NODE: "1",
+          ELECTRON_MIRROR: "https://mirror.example/electron/",
           TEST_TERMINAL_KEEP: "keep-me",
           TMUX: "/tmp/tmux-1000/default,1234,0",
           TMUX_PANE: "%3",
@@ -3029,6 +3033,10 @@ it.layer(
       expect(spawnInput.env.T3CODE_THREAD_ID).toBe("thread-1");
       expect(ptyAdapter.spawnInputs[1]?.env.T3CODE_THREAD_ID).toBe("thread-1");
       expect(spawnInput.env.VITE_DEV_SERVER_URL).toBeUndefined();
+      expect(spawnInput.env.T3_SERVICE_LAUNCHER_CONTEXT).toBeUndefined();
+      expect(spawnInput.env.VZN_DESKTOP_BUILD_IDENTITY).toBeUndefined();
+      expect(spawnInput.env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+      expect(spawnInput.env.ELECTRON_MIRROR).toBe("https://mirror.example/electron/");
       expect(spawnInput.env.TEST_TERMINAL_KEEP).toBe("keep-me");
       expect(spawnInput.env.TMUX).toBeUndefined();
       expect(spawnInput.env.TMUX_PANE).toBeUndefined();
@@ -3181,6 +3189,40 @@ it.layer(
         }),
       ),
     ),
+  );
+
+  it.effect(
+    "keeps the terminal's own VZN variables when a provider instance adds its environment",
+    () =>
+      Effect.gen(function* () {
+        const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings: yield* ServerSettings.ServerSettingsService,
+          path: yield* Path.Path,
+          rawProviderInstanceId: "fx_work",
+          env: { T3CODE_WORKTREE_PATH: "/work/tree", SHARED: "runtime" },
+        });
+
+        expect(environment).toEqual({
+          T3CODE_WORKTREE_PATH: "/work/tree",
+          SHARED: "instance",
+          INSTANCE_ONLY: "yes",
+        });
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("fx_work")]: {
+                driver: ProviderDriverKind.make("fx"),
+                environment: [
+                  { name: "SHARED", value: "instance", sensitive: false },
+                  { name: "INSTANCE_ONLY", value: "yes", sensitive: false },
+                ],
+              },
+            },
+          }),
+        ),
+      ),
   );
 
   it.effect("restarts a running terminal when the resolved provider environment changes", () =>
