@@ -65,10 +65,12 @@ const layerDesktopClerk = (
   },
   listeners = new Map<string, (...args: unknown[]) => void>(),
   stateDir = clerkStateDir,
+  isTestBuild = false,
 ) => {
   const environment = DesktopEnvironment.DesktopEnvironment.of({
     stateDir,
     isDevelopment,
+    isTestBuild,
     appDataDirectory: "/tmp/app-data",
     platform,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
@@ -172,6 +174,43 @@ describe("DesktopClerk", () => {
         [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
       ]);
       assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+    },
+  );
+
+  it.each([
+    { name: "release", isDevelopment: false, isTestBuild: false, scheme: "t3code" },
+    { name: "development", isDevelopment: true, isTestBuild: false, scheme: "t3code-dev" },
+    { name: "test build", isDevelopment: false, isTestBuild: true, scheme: "vzn-test" },
+  ])(
+    "gives Clerk the $name scheme to register with the OS",
+    ({ isDevelopment, isTestBuild, scheme }) => {
+      storageMock.mockReturnValue(storageAdapter);
+      createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+      // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- Building the layer is the whole act under test.
+      Effect.runSync(
+        Effect.scoped(
+          Layer.build(
+            layerDesktopClerk(
+              isDevelopment,
+              [],
+              "darwin",
+              DesktopPreReadyFileSystem.layer,
+              undefined,
+              undefined,
+              clerkStateDir,
+              isTestBuild,
+            ),
+          ),
+        ),
+      );
+      // @clerk/electron calls app.setAsDefaultProtocolClient(renderer.scheme) with this value.
+      assert.deepEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.renderer, {
+        scheme,
+        host: "app",
+      });
+      if (isTestBuild) {
+        assert.notEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.renderer.scheme, "t3code");
+      }
     },
   );
 
@@ -387,7 +426,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
         instanceId: ProviderInstanceId.make("work"),
         flowId: "flow-one",
       };
-      const link = codexAuthHandoffUrl(request, true);
+      const link = codexAuthHandoffUrl(request, "t3code-dev");
       const delivered = Promise.withResolvers<string>();
       const shell = ElectronShell.ElectronShell.of({
         openExternal: (value) =>

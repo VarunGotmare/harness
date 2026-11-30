@@ -12,20 +12,41 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
+import {
+  DESKTOP_DEVELOPMENT_SCHEME,
+  DESKTOP_RELEASE_SCHEME,
+  DESKTOP_TEST_SCHEME,
+  resolveDesktopAppScheme,
+  type DesktopAppScheme,
+  type DesktopBuildFlavor,
+} from "@t3tools/shared/desktopAppScheme";
+
+import { BAKED_DESKTOP_TEST_BUILD } from "../app/DesktopBuildIdentity.ts";
+
 export const DESKTOP_HOST = "app";
-const DESKTOP_PRODUCTION_SCHEME = "t3code";
-const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
 
-export function getDesktopScheme(isDevelopment: boolean): string {
-  return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
+/**
+ * The app's own scheme: `t3code` (release), `t3code-dev` (dev) or `vzn-test` (local test build).
+ * Clerk registers it with the OS, so a test build must never resolve to `t3code`.
+ */
+export function getDesktopScheme(flavor: DesktopBuildFlavor): DesktopAppScheme {
+  return resolveDesktopAppScheme(flavor);
 }
 
-export function getDesktopOrigin(isDevelopment: boolean): string {
-  return `${getDesktopScheme(isDevelopment)}://${DESKTOP_HOST}`;
+export function getDesktopOrigin(flavor: DesktopBuildFlavor): string {
+  return `${getDesktopScheme(flavor)}://${DESKTOP_HOST}`;
 }
 
-export function getDesktopUrl(isDevelopment: boolean): string {
-  return `${getDesktopOrigin(isDevelopment)}/`;
+export function getDesktopUrl(flavor: DesktopBuildFlavor): string {
+  return `${getDesktopOrigin(flavor)}/`;
+}
+
+/**
+ * Schemes this bundle registers as privileged (in-process only). A test build (baked at build time)
+ * only knows `vzn-test`; release bundles keep `t3code` and `t3code-dev`.
+ */
+export function desktopPrivilegedSchemes(isTestBuild: boolean): ReadonlyArray<DesktopAppScheme> {
+  return isTestBuild ? [DESKTOP_TEST_SCHEME] : [DESKTOP_RELEASE_SCHEME, DESKTOP_DEVELOPMENT_SCHEME];
 }
 
 export class ElectronProtocolRegistrationError extends Schema.TaggedError<ElectronProtocolRegistrationError>()(
@@ -109,9 +130,9 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
 
 // Must run synchronously before Electron emits ready.
 function registerDesktopSchemePrivilegesSync(): void {
-  Electron.protocol.registerSchemesAsPrivileged([
-    {
-      scheme: DESKTOP_PRODUCTION_SCHEME,
+  Electron.protocol.registerSchemesAsPrivileged(
+    desktopPrivilegedSchemes(BAKED_DESKTOP_TEST_BUILD).map((scheme) => ({
+      scheme,
       privileges: {
         standard: true,
         secure: true,
@@ -119,20 +140,10 @@ function registerDesktopSchemePrivilegesSync(): void {
         corsEnabled: true,
         stream: true,
         // Custom schemes must opt into V8 caching; dev URLs serve changing code.
-        codeCache: true,
+        ...(scheme === DESKTOP_DEVELOPMENT_SCHEME ? {} : { codeCache: true }),
       },
-    },
-    {
-      scheme: DESKTOP_DEVELOPMENT_SCHEME,
-      privileges: {
-        standard: true,
-        secure: true,
-        supportFetchAPI: true,
-        corsEnabled: true,
-        stream: true,
-      },
-    },
-  ]);
+    })),
+  );
 }
 
 const registerDesktopSchemePrivileges = Effect.sync(registerDesktopSchemePrivilegesSync).pipe(

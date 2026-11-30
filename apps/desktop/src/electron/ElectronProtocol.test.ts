@@ -20,12 +20,52 @@ import * as ElectronProtocol from "./ElectronProtocol.ts";
 
 const layerProtocol = ElectronProtocol.layer.pipe(Layer.provide(NodeServices.layer));
 
+describe("desktop schemes", () => {
+  it("uses its own scheme in a test build and never t3code", () => {
+    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: false }), "t3code");
+    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: true }), "t3code-dev");
+    const testBuild = { isDevelopment: false, isTestBuild: true };
+    assert.equal(ElectronProtocol.getDesktopScheme(testBuild), "vzn-test");
+    assert.equal(ElectronProtocol.getDesktopOrigin(testBuild), "vzn-test://app");
+    assert.equal(ElectronProtocol.getDesktopUrl(testBuild), "vzn-test://app/");
+  });
+
+  it("registers only vzn-test as privileged in a test build", () => {
+    assert.deepEqual(ElectronProtocol.desktopPrivilegedSchemes(true), ["vzn-test"]);
+    assert.notInclude(ElectronProtocol.desktopPrivilegedSchemes(true), "t3code");
+    assert.deepEqual(ElectronProtocol.desktopPrivilegedSchemes(false), ["t3code", "t3code-dev"]);
+  });
+});
+
 describe("ElectronProtocol", () => {
   beforeEach(() => {
     handleMock.mockReset();
     netFetchMock.mockReset();
     unhandleMock.mockReset();
   });
+
+  it.effect("serves a test build under vzn-test with a CSP that never names t3code", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>test</html>");
+      let handler: ((request: Request) => Promise<Response>) | undefined;
+      handleMock.mockImplementation((_scheme, nextHandler) => {
+        handler = nextHandler;
+      });
+      const protocol = yield* ElectronProtocol.ElectronProtocol;
+      yield* protocol.registerDesktopProtocol({
+        scheme: ElectronProtocol.getDesktopScheme({ isDevelopment: false, isTestBuild: true }),
+        assetDirectory: directory,
+        clerkFrontendApiHostname: undefined,
+      });
+      assert.equal(handleMock.mock.calls[0]?.[0], "vzn-test");
+      const page = yield* Effect.promise(() => handler!(new Request("vzn-test://app/")));
+      const csp = page.headers.get("content-security-policy") ?? "";
+      assert.include(csp, "img-src 'self' vzn-test:");
+      assert.notInclude(csp, "t3code");
+    }).pipe(Effect.provide(Layer.merge(layerProtocol, NodeServices.layer))),
+  );
 
   it.effect("serves the bundled client from disk without a backend", () =>
     Effect.gen(function* () {

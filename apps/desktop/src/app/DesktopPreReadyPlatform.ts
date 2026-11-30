@@ -19,6 +19,7 @@ import {
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import { BAKED_DESKTOP_TEST_BUILD } from "./DesktopBuildIdentity.ts";
 
 export interface DesktopPreReadyCommandLineReader {
   readonly hasSwitch: (switchName: string) => boolean;
@@ -144,6 +145,7 @@ export const make = Effect.gen(function* () {
           renderUrlHandlerDesktopEntry({
             displayName: resolveDesktopAppBranding({
               isDevelopment: linux.isDevelopment,
+              isTestBuild: BAKED_DESKTOP_TEST_BUILD,
               appVersion: Electron.app.getVersion(),
             }).displayName,
             execTarget:
@@ -153,7 +155,10 @@ export const make = Effect.gen(function* () {
                   () => linuxDesktopEntryConfig.appImagePath,
                 ),
               ) ?? process.execPath,
-            scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment),
+            scheme: ElectronProtocol.getDesktopScheme({
+              isDevelopment: linux.isDevelopment,
+              isTestBuild: BAKED_DESKTOP_TEST_BUILD,
+            }),
             ...(iconPath === undefined ? {} : { iconPath }),
           }),
           "utf8",
