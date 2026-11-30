@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Pure path logic tested with Node posix paths.
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
