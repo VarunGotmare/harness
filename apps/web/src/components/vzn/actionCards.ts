@@ -42,7 +42,22 @@ export type ActionCard =
       readonly status: ActionStatus;
       readonly line: string;
       readonly reason: string | null;
+    }
+  | {
+      readonly kind: "artifact";
+      readonly status: ActionStatus;
+      readonly command: string;
+      readonly id: string | null;
+      readonly version: number | null;
+      readonly title: string | null;
+      readonly type: ArtifactType | null;
+      readonly error: string | null;
     };
+
+const ARTIFACT_TYPES = ["html", "markdown", "code", "svg", "mermaid", "react"] as const;
+type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+const artifactType = (value: unknown): ArtifactType | null =>
+  ARTIFACT_TYPES.find((candidate) => candidate === value) ?? null;
 
 const stringify = (value: unknown): string => {
   if (value === undefined || value === null) return "";
@@ -171,6 +186,29 @@ function fromTool(
     return line === null
       ? null
       : { kind: "memory", status, line: line.trim(), reason: text(field(item.input, "reason")) };
+  }
+  if (/(?:^|[./]|__)artifact$/.test(name)) {
+    const command = text(field(item.input, "command")) ?? "create";
+    // MCP results arrive as JSON inside a text block, so quotes may be escaped once.
+    const result = output.replace(/\\"/g, '"');
+    // The tool returns its failures as results: `{ code, message }` instead of `{ id, version }`.
+    const id = firstMatch(/"id"\s*:\s*"([a-z0-9-]+)"/, result);
+    const version = firstMatch(/"version"\s*:\s*(\d+)/, result);
+    // Until the settled output loads the wire carries none, which is not a failure.
+    const failed = status === "failed" || (status === "done" && result !== "" && id === null);
+    return {
+      kind: "artifact",
+      status: failed ? "failed" : status,
+      command,
+      id: id ?? text(field(item.input, "id")),
+      version: version === null ? null : Number(version),
+      title: firstMatch(/"title"\s*:\s*"([^"]*)"/, result) ?? text(field(item.input, "title")),
+      type: artifactType(
+        firstMatch(/"type"\s*:\s*"(html|markdown|code|svg|mermaid|react)"/, result) ??
+          field(item.input, "type"),
+      ),
+      error: failed ? firstMatch(/"message"\s*:\s*"([^"]*)"/, result) : null,
+    };
   }
   if (name.includes("create_pull_request") || name.includes("pull_request_create")) {
     const url = firstMatch(/(https:\/\/[^"\s]+\/pull\/\d+)/, output);

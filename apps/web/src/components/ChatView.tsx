@@ -4359,6 +4359,11 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          onAddArtifacts={
+            activeThreadRef && activeProject !== null
+              ? () => useRightPanelStore.getState().open(activeThreadRef, "artifacts")
+              : undefined
+          }
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

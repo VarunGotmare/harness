@@ -515,6 +515,19 @@ import {
   VznModsUpdateResult,
 } from "./vznMods.ts";
 import {
+  VznArtifactsCompleteInput,
+  VznArtifactsCompleteResult,
+  VznArtifactsError,
+  VznArtifactsListInput,
+  VznArtifactsListResult,
+  VznArtifactsReadInput,
+  VznArtifactsReadResult,
+  VznArtifactsRemoveInput,
+  VznArtifactsRemoveResult,
+  VznArtifactsSaveInput,
+  VznArtifactsSaveResult,
+} from "./vznArtifacts.ts";
+import {
   VznMcpStatusInput,
   VznMcpStatusResult,
   VznPluginOptionsInput,
@@ -574,6 +587,11 @@ export const WS_METHODS = {
   vznModsRead: "vznMods.read",
   vznModsUpdate: "vznMods.update",
   vznModsRemove: "vznMods.remove",
+  vznArtifactsList: "vznArtifacts.list",
+  vznArtifactsRead: "vznArtifacts.read",
+  vznArtifactsSave: "vznArtifacts.save",
+  vznArtifactsRemove: "vznArtifacts.remove",
+  vznArtifactsComplete: "vznArtifacts.complete",
   vznPluginsList: "vznPlugins.list",
   vznPluginsFingerprint: "vznPlugins.fingerprint",
   vznPluginsMcpStatus: "vznPlugins.mcpStatus",
@@ -1914,6 +1932,36 @@ const WsVznModsRemoveRpc = Rpc.make(WS_METHODS.vznModsRemove, {
   error: Schema.Union([VznModsError, EnvironmentAuthorizationError]),
 });
 
+const WsVznArtifactsListRpc = Rpc.make(WS_METHODS.vznArtifactsList, {
+  payload: VznArtifactsListInput,
+  success: VznArtifactsListResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznArtifactsReadRpc = Rpc.make(WS_METHODS.vznArtifactsRead, {
+  payload: VznArtifactsReadInput,
+  success: VznArtifactsReadResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznArtifactsSaveRpc = Rpc.make(WS_METHODS.vznArtifactsSave, {
+  payload: VznArtifactsSaveInput,
+  success: VznArtifactsSaveResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznArtifactsRemoveRpc = Rpc.make(WS_METHODS.vznArtifactsRemove, {
+  payload: VznArtifactsRemoveInput,
+  success: VznArtifactsRemoveResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznArtifactsCompleteRpc = Rpc.make(WS_METHODS.vznArtifactsComplete, {
+  payload: VznArtifactsCompleteInput,
+  success: VznArtifactsCompleteResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
 const WsVznPluginsListRpc = Rpc.make(WS_METHODS.vznPluginsList, {
   payload: VznPluginsListInput,
   success: VznPluginsListResult,
@@ -2880,6 +2928,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsVznModsReadRpc,
   WsVznModsUpdateRpc,
   WsVznModsRemoveRpc,
+  WsVznArtifactsListRpc,
+  WsVznArtifactsReadRpc,
+  WsVznArtifactsSaveRpc,
+  WsVznArtifactsRemoveRpc,
+  WsVznArtifactsCompleteRpc,
   WsVznPluginsListRpc,
   WsVznPluginsFingerprintRpc,
   WsVznPluginsMcpStatusRpc,

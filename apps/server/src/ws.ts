@@ -286,6 +286,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
+import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
@@ -311,6 +312,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as ClaudeAgentFiles from "./claudeAgents/ClaudeAgentFiles.ts";
 import * as VznModFiles from "./vznMods/VznModFiles.ts";
+import * as VznArtifactFiles from "./vznArtifacts/VznArtifactFiles.ts";
 import * as ClaudePluginManager from "./vznPlugins/ClaudePluginManager.ts";
 import * as ClaudeSetup from "./vznClaudeSetup/ClaudeSetup.ts";
 import * as VznPush from "./vznPush/VznPush.ts";
@@ -1645,6 +1647,7 @@ export const layerWsRpc = (
       const secretCheck = yield* SecretCheck.SecretCheck;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
       const textGenerators = yield* TextGenerators.TextGenerators;
+      const textGeneration = yield* TextGeneration.TextGeneration;
       const sourceControlRepositories =
         yield* SourceControlRepositoryService.SourceControlRepositoryService;
       const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
@@ -3265,6 +3268,12 @@ export const layerWsRpc = (
         [WS_METHODS.vznModsRead]: (input) => VznModFiles.readVznMod(input),
         [WS_METHODS.vznModsUpdate]: (input) => VznModFiles.updateVznMod(input),
         [WS_METHODS.vznModsRemove]: (input) => VznModFiles.removeVznMod(input),
+        [WS_METHODS.vznArtifactsList]: (input) => VznArtifactFiles.listVznArtifacts(input),
+        [WS_METHODS.vznArtifactsRead]: (input) => VznArtifactFiles.readVznArtifact(input),
+        [WS_METHODS.vznArtifactsSave]: (input) => VznArtifactFiles.saveVznArtifact(input),
+        [WS_METHODS.vznArtifactsRemove]: (input) => VznArtifactFiles.removeVznArtifact(input),
+        [WS_METHODS.vznArtifactsComplete]: (input) =>
+          VznArtifactFiles.completeVznArtifactPrompt(textGeneration, input),
         [WS_METHODS.vznPluginsList]: () =>
           claudeCli().pipe(Effect.flatMap(ClaudePluginManager.listPlugins)),
         [WS_METHODS.vznPluginsFingerprint]: () =>

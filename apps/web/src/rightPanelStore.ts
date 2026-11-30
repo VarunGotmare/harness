@@ -34,6 +34,8 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "project-threads",
   "project-context",
+  "artifact",
+  "artifacts",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -93,6 +95,10 @@ export type RightPanelSurface =
   /** The thread's project, as in a Claude project: its threads, and its instructions, memory and folders. */
   | { id: "project-threads"; kind: "project-threads" }
   | { id: "project-context"; kind: "project-context" }
+  /** An artifact an agent made, in the viewer beside the chat. */
+  | ArtifactSurface
+  /** Every artifact of the thread's project. */
+  | { id: "artifacts"; kind: "artifacts" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -115,6 +121,32 @@ export type RightPanelSurface =
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface;
+
+export type ArtifactSurface = {
+  id: `artifact:${string}`;
+  kind: "artifact";
+  projectId: string;
+  artifactId: string;
+  title?: string;
+  /** The version a chat card opened; the latest when unset. */
+  version?: number;
+};
+
+function artifactSurface(target: {
+  projectId: string;
+  artifactId: string;
+  title?: string;
+  version?: number;
+}): ArtifactSurface {
+  return {
+    id: `artifact:${target.projectId}/${target.artifactId}`,
+    kind: "artifact",
+    projectId: target.projectId,
+    artifactId: target.artifactId,
+    ...(target.title ? { title: target.title } : {}),
+    ...(target.version === undefined ? {} : { version: target.version }),
+  };
+}
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -192,7 +224,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "artifact"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -228,6 +260,10 @@ interface RightPanelStoreState {
     },
   ) => void;
   openIssue: (ref: ScopedThreadRef, target: IssueSurfaceTarget) => void;
+  openArtifact: (
+    ref: ScopedThreadRef,
+    target: { projectId: string; artifactId: string; title?: string; version?: number },
+  ) => void;
   setPullRequestDetailTab: (
     ref: ScopedThreadRef,
     surfaceId: string,
@@ -268,7 +304,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "artifact"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -294,7 +330,14 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+    | "file"
+    | "preview"
+    | "terminal"
+    | "pull-request"
+    | "issue"
+    | "thread"
+    | "linked-thread"
+    | "artifact"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -308,6 +351,8 @@ const singletonSurface = (
       return { id: "project-threads", kind };
     case "project-context":
       return { id: "project-context", kind };
+    case "artifacts":
+      return { id: "artifacts", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -688,6 +733,24 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         }),
                       ];
                     }
+                    if (surface.kind === "artifact") {
+                      if (
+                        typeof surface.projectId !== "string" ||
+                        typeof surface.artifactId !== "string"
+                      ) {
+                        return [];
+                      }
+                      return [
+                        artifactSurface({
+                          projectId: surface.projectId,
+                          artifactId: surface.artifactId,
+                          ...(typeof surface.title === "string" ? { title: surface.title } : {}),
+                          ...(Number.isSafeInteger(surface.version)
+                            ? { version: surface.version }
+                            : {}),
+                        }),
+                      ];
+                    }
                     if (surface.kind !== "terminal") return [surface];
                     if (
                       !("resourceId" in surface) ||
@@ -981,6 +1044,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                   ),
                 }
               : next;
+          }),
+        ),
+      openArtifact: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = artifactSurface(target);
+            const next = upsertSurface(current, surface);
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) => (entry.id === surface.id ? surface : entry)),
+            };
           }),
         ),
       setPullRequestDetailTab: (ref, surfaceId, detailTab) =>

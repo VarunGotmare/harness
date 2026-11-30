@@ -50,6 +50,8 @@ import {
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectMemoryList, useProjectMemory } from "./ProjectMemory";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { SpaceArtifactsList } from "./artifacts/ArtifactParts";
+import { useProjectArtifacts } from "./artifacts/useArtifacts";
 
 function ThreadRow({
   thread,
@@ -301,12 +303,37 @@ function ProjectNotesFields({
 }
 
 /** What every thread of the project works from: instructions, memory, and its folders and repos. */
+function ArtifactsSection({
+  threadRef,
+  projectId,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly projectId: ProjectId;
+}) {
+  const { artifacts } = useProjectArtifacts(threadRef.environmentId, projectId);
+  return (
+    <Section title={<T>Artifacts</T>} count={artifacts.length}>
+      <div className="-ml-2">
+        <SpaceArtifactsList
+          environmentId={threadRef.environmentId}
+          projectId={projectId}
+          threadRef={threadRef}
+          limit={8}
+        />
+      </div>
+    </Section>
+  );
+}
+
 export function ProjectContext({
   environmentId,
   projectId,
+  threadRef,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
+  /** Where an opened artifact goes; without one the Artifacts section is left out. */
+  readonly threadRef?: ScopedThreadRef;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const groups = useSettingsProjectGroups();
@@ -343,6 +370,7 @@ export function ProjectContext({
           </p>
         )}
       </Section>
+      {threadRef ? <ArtifactsSection threadRef={threadRef} projectId={projectId} /> : null}
     </div>
   );
 }
@@ -356,7 +384,11 @@ export function ProjectContextPanel({ threadRef }: { readonly threadRef: ScopedT
   if (!host) return null;
   return (
     <div className="h-full overflow-y-auto p-3">
-      <ProjectContext environmentId={host.environmentId} projectId={host.projectId} />
+      <ProjectContext
+        environmentId={host.environmentId}
+        projectId={host.projectId}
+        threadRef={threadRef}
+      />
     </div>
   );
 }

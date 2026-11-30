@@ -128,3 +128,34 @@ export const vznPushTest = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:vzn-push:test",
   tag: WS_METHODS.vznPushTest,
 });
+
+/** Artifacts agents made for a project, kept by VZN in the host's `~/.vzn/artifacts`. */
+export const vznArtifactsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:list",
+  tag: WS_METHODS.vznArtifactsList,
+  staleTimeMs: 0,
+  idleTtlMs: 10 * 60_000,
+});
+
+export const vznArtifactRead = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:read",
+  tag: WS_METHODS.vznArtifactsRead,
+  staleTimeMs: 0,
+  idleTtlMs: 60_000,
+});
+
+export const vznArtifactsSave = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:save",
+  tag: WS_METHODS.vznArtifactsSave,
+});
+
+export const vznArtifactsRemove = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:remove",
+  tag: WS_METHODS.vznArtifactsRemove,
+});
+
+/** `window.claude.complete` from an artifact page, on the host's Claude sign-in. */
+export const vznArtifactsComplete = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:complete",
+  tag: WS_METHODS.vznArtifactsComplete,
+});
