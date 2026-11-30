@@ -156,6 +156,18 @@ jobs:
           fi
           vp run dist:desktop:artifact "${args[@]}"
 
+      # Since PR #29 an app that cannot verify its identity quits before its updater runs, so a
+      # release that misread its Info.plist or package.json would strand every installed Mac. The
+      # build step already checked the staged app on both platforms; this checks the zip we ship.
+      - name: Verify Mac startup identity
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unpacked="$(mktemp -d)"
+          ditto -x -k release/VZN-*-arm64.zip "$unpacked"
+          node scripts/verify-desktop-identity.ts "$unpacked/VZN.app"
+
       - name: Verify Mac signature
         if: steps.mac_signing.outputs.signed == 'true'
         shell: bash

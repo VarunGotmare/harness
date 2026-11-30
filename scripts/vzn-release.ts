@@ -123,6 +123,14 @@ function verifyMacSignature(zipName: string) {
       console.error(`Could not unpack VZN.app from ${zipName}.\n${unzip.stderr}`);
       process.exit(1);
     }
+    const identity = run(process.execPath, [
+      NodePath.join(import.meta.dirname, "verify-desktop-identity.ts"),
+      app,
+    ]);
+    if (identity.status !== 0) {
+      console.error(`${zipName} would brick installed Macs: ${identity.stderr.trim()}`);
+      process.exit(1);
+    }
     const details = run("codesign", ["-dvv", app]).stderr;
     const verify = run("codesign", ["--verify", "--deep", "--strict", app]);
     const problems = [
