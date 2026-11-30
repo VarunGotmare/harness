@@ -119,6 +119,10 @@
       "types": "./src/appImageRuntimeEnv.ts",
       "import": "./src/appImageRuntimeEnv.ts"
     },
+    "./agentHostEnv": {
+      "types": "./src/agentHostEnv.ts",
+      "import": "./src/agentHostEnv.ts"
+    },
     "./windowsSystem": {
       "types": "./src/windowsSystem.ts",
       "import": "./src/windowsSystem.ts"

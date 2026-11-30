@@ -304,6 +304,7 @@ export default defineConfig({
         { paths: [...RESTRICTED_IMPORT_PATHS, RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS] },
       ],
       "t3code/no-global-process-runtime": "error",
+      "t3code/no-hardcoded-app-home": "error",
       "t3code/no-inline-schema-compile": "error",
       "t3code/no-low-value-comments": "error",
       "t3code/no-manual-effect-runtime-in-tests": "error",
@@ -390,6 +391,21 @@ export default defineConfig({
       {
         files: ["packages/shared/src/HostProcess.ts"],
         rules: { "t3code/no-global-process-runtime": "off" },
+      },
+      {
+        // The modules that resolve the app's home, the npm launcher's copy of that logic, dev
+        // tools that copy live data in (read only), and tests with a fake user home.
+        files: [
+          "apps/server/src/os-jank.ts",
+          "apps/server/src/vznHome.ts",
+          "apps/desktop/src/app/DesktopStatePaths.ts",
+          "packages/shared/src/liveHome.ts",
+          "scripts/npm-launcher/**",
+          "scripts/dev-runner.ts",
+          "apps/server/scripts/**",
+          "**/*.{test,spec,testkit}.{ts,tsx}",
+        ],
+        rules: { "t3code/no-hardcoded-app-home": "off" },
       },
       {
         // The `vzn` npm launcher is published as plain, dependency-free Node.

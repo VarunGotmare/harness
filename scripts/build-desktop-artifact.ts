@@ -22,6 +22,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
+import { verifyPackagedAppIdentity } from "./verify-desktop-identity.ts";
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 import {
@@ -3808,6 +3809,30 @@ export const validateLinuxPackagedPayload = Effect.fn(
   );
 });
 
+// A packaged app that cannot verify its identity quits before its updater runs, so a release that
+// misreads its own Info.plist or package.json could never update itself out of the problem.
+export const validatePackagedIdentity = Effect.fn("desktopArtifact.validatePackagedIdentity")(
+  function* (input: { readonly stageDistDir: string; readonly testBuild: boolean }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const appPaths: string[] = [];
+    for (const entry of yield* fs.readDirectory(input.stageDistDir)) {
+      const entryPath = path.join(input.stageDistDir, entry);
+      if (entry.endsWith("-unpacked")) appPaths.push(entryPath);
+      else if (entry.startsWith("mac")) {
+        const apps = yield* fs.readDirectory(entryPath).pipe(Effect.orElseSucceed(() => []));
+        for (const app of apps) if (app.endsWith(".app")) appPaths.push(path.join(entryPath, app));
+      }
+    }
+    for (const appPath of appPaths) {
+      yield* verifyPackagedAppIdentity({ appPath, expectTestBuild: input.testBuild });
+    }
+    yield* Effect.log(
+      `[desktop-artifact] Verified the startup identity of ${String(appPaths.length)} packaged app(s).`,
+    );
+  },
+);
+
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
   options: ResolvedBuildOptions,
 ) {
@@ -4343,6 +4368,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
+
+  yield* validatePackagedIdentity({ stageDistDir, testBuild: options.testBuild });
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,

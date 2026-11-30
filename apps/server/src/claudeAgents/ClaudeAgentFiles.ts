@@ -12,6 +12,7 @@ import {
   type ClaudeProjectMemoryUpdateInput,
   type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -147,6 +148,19 @@ const agentsDirectory = Effect.gen(function* () {
   return path.join(home, "agents");
 });
 
+/**
+ * A dev or test build keeps its own VZN home, but Claude Code reads one agents folder per user, so
+ * saving a crew agent there changes the installed app's crew too.
+ */
+export const sharesAgentsWithInstalledApp = Effect.fn(
+  "ClaudeAgentFiles.sharesAgentsWithInstalledApp",
+)(function* (directory: string) {
+  if (yield* isDefaultVznHome) return false;
+  const path = yield* Path.Path;
+  const userAgents = path.join(yield* HostProcess.HomeDirectory, ".claude", "agents");
+  return path.resolve(directory) === path.resolve(userAgents);
+});
+
 const readOptional = (fileSystem: FileSystem.FileSystem, filePath: string) =>
   fileSystem.readFileString(filePath).pipe(Effect.orElseSucceed(() => null));
 
@@ -235,6 +249,7 @@ export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () 
   const styles = yield* listVznFiles("styles", parseFaceStyle);
   return {
     directory,
+    sharedWithInstalledApp: yield* sharesAgentsWithInstalledApp(directory),
     agents,
     faces: faces.items,
     facesDirectory: faces.directory,

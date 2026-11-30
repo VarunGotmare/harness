@@ -259,7 +259,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly ref: Option.Option<string>;
   readonly concurrency: Option.Option<number>;
   readonly timeout: Option.Option<number>;
+  readonly testsOnly?: boolean;
 }) {
+  const testsOnly = input.testsOnly === true;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -303,7 +305,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const inputKey = Effect.gen(function* () {
     const hash = NodeCrypto.createHash("sha256");
     // CI changes test behavior (vite.config.ts rejects .only under CI).
-    hash.update(`${process.version}\0${base}\0${ci}\0`);
+    hash.update(`${process.version}\0${base}\0${ci}\0${testsOnly ? "tests" : "all"}\0`);
     hash.update(
       yield* git(root, [
         "diff",
@@ -335,7 +337,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     return hash.digest("hex");
   });
   const key = yield* inputKey;
-  const cachePath = inRoot("node_modules/.cache/check-changed.json");
+  const cachePath = inRoot(
+    `node_modules/.cache/${testsOnly ? "test-changed" : "check-changed"}.json`,
+  );
   // A missing or unreadable cache is a miss, never a failure.
   const cached = yield* fs
     .readFileString(cachePath)
@@ -507,7 +511,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
-  const steps: Array<Step<never>> = [
+  const checkSteps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
     ...(present.length > 0
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
@@ -539,6 +543,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           },
         ]
       : []),
+  ];
+  const testSteps: Array<Step<never>> = [
     // From the repo root, the root vite.config.ts hands each file to its package's config.
     ...(vitestTests.length > 0
       ? [
@@ -579,9 +585,10 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       : []),
   ];
 
+  const steps = testsOnly ? testSteps : [...checkSteps, ...testSteps];
   const results = yield* runSteps(steps, { concurrency, timeoutSeconds });
 
-  const summary = ["check:changed summary"];
+  const summary = [`${testsOnly ? "test:changed" : "check:changed"} summary`];
   for (const result of results) {
     summary.push(`  ${result.outcome}  ${result.name}  ${result.time}`);
   }
@@ -599,8 +606,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "release smoke": outputs.release_smoke,
   }).flatMap(([job, runs]) => (runs ? [job] : []));
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
-  if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
-  if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (testsOnly) {
+    summary.push(
+      "  format, lint, knip and typecheck skipped: run vp run check:changed before pushing",
+    );
+  } else {
+    if (!runPatchCheck) {
+      summary.push("  unused patch check skipped: no dependency files changed");
+    }
+    if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  }
   yield* Console.log(`\n${summary.join("\n")}`);
 
   if (results.some((result) => result.outcome !== "pass")) return false;
@@ -636,6 +651,12 @@ export const checkChangedCommand = Command.make(
         "Seconds before a step is killed; also CHECK_CHANGED_TIMEOUT. Defaults to 900.",
       ),
       Flag.optional,
+    ),
+    testsOnly: Flag.Boolean("tests-only").pipe(
+      Flag.withDescription(
+        "Run only the tests beside the changed files (vp run test:changed), skipping format, lint, knip and typecheck.",
+      ),
+      Flag.withDefault(false),
     ),
   },
   (input) =>

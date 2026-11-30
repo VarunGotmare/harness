@@ -250,13 +250,11 @@ export function NewTaskDialog({
   const start = async (text = task) => {
     if (agent === undefined || target === undefined || !text.trim() || starting) return;
     setStarting(true);
-    try {
-      if (await onStart(agent, text.trim(), target)) {
-        setTask("");
-        onOpenChange(false);
-      }
-    } finally {
-      setStarting(false);
+    // The React Compiler cannot compile try/finally without catch.
+    const started = await onStart(agent, text.trim(), target).finally(() => setStarting(false));
+    if (started) {
+      setTask("");
+      onOpenChange(false);
     }
   };
 
@@ -365,6 +363,7 @@ export function AgentEditorDialog({
   onOpenChange,
   agent,
   directory,
+  sharedWithInstalledApp,
   customFaces,
   onApplyStyleToCrew,
   onSave,
@@ -374,6 +373,7 @@ export function AgentEditorDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly agent: VznAgent | null;
   readonly directory: string | null;
+  readonly sharedWithInstalledApp: boolean;
   readonly customFaces: CustomFaces;
   readonly onApplyStyleToCrew: (styleId: string) => Promise<void>;
   readonly onSave: (agent: ClaudeAgentDefinition, previousName?: string) => Promise<boolean>;
@@ -421,11 +421,8 @@ export function AgentEditorDialog({
   const save = async () => {
     if (!valid || saving) return;
     setSaving(true);
-    try {
-      if (await onSave(draft, agent?.name)) onOpenChange(false);
-    } finally {
-      setSaving(false);
-    }
+    const saved = await onSave(draft, agent?.name).finally(() => setSaving(false));
+    if (saved) onOpenChange(false);
   };
 
   return (
@@ -444,6 +441,14 @@ export function AgentEditorDialog({
             ) : (
               <T>Saved as a Claude Code subagent. Claude Code and VZN both use it.</T>
             )}
+            {sharedWithInstalledApp ? (
+              <span className="mt-1 block text-warning-foreground">
+                <T>
+                  This is a dev or test copy of VZN, but it shares this folder with your installed
+                  VZN. Saving or removing an agent here changes your real crew too.
+                </T>
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

@@ -57,14 +57,15 @@ export function VznAgentsPage() {
 
   const addStarterCrew = async () => {
     setAddingCrew(true);
-    try {
-      const taken = new Set(agents.map((agent) => agent.name));
-      for (const agent of STARTER_CREW) {
-        if (!taken.has(agent.name)) await workspace.saveAgent(agent);
-      }
-    } finally {
-      setAddingCrew(false);
-    }
+    const taken = new Set(agents.map((agent) => agent.name));
+    const missing = STARTER_CREW.filter((agent) => !taken.has(agent.name));
+    // The React Compiler cannot compile try/finally without catch.
+    await missing
+      .reduce<Promise<unknown>>(
+        (previous, agent) => previous.then(() => workspace.saveAgent(agent)),
+        Promise.resolve(),
+      )
+      .finally(() => setAddingCrew(false));
   };
 
   return (
@@ -265,6 +266,7 @@ export function VznAgentsPage() {
           }}
           agent={editing}
           directory={directory}
+          sharedWithInstalledApp={workspace.sharedWithInstalledApp}
           customFaces={workspace.customFaces}
           onApplyStyleToCrew={workspace.applyFaceStyle}
           onSave={workspace.saveAgent}
@@ -315,11 +317,8 @@ function LeadComposer({
   const send = async () => {
     if (!canSend) return;
     setStarting(true);
-    try {
-      if (await onStart(lead, task.trim(), target)) setTask("");
-    } finally {
-      setStarting(false);
-    }
+    const started = await onStart(lead, task.trim(), target).finally(() => setStarting(false));
+    if (started) setTask("");
   };
 
   return (

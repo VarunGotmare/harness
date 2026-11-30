@@ -13187,6 +13187,7 @@
     ". Claude Code and VZN both use it."
   ],
   "8ee0d0aba87b8975": "Saved as a Claude Code subagent. Claude Code and VZN both use it.",
+  "eda758d628319089": "This is a dev or test copy of VZN, but it shares this folder with your installed VZN. Saving or removing an agent here changes your real crew too.",
   "882899ce03a4baa3": "Role",
   "49c6344a106fd9cf": "Face",
   "4e3097059c78ff40": "Shape",

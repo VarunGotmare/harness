@@ -598,19 +598,35 @@ const themeIconFixture = (source: Uint8Array) =>
     const rewriteCache = fileSystem
       .writeFile(cachePath, new Uint8Array([1]))
       .pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fileSystem));
-    return { root, hicolorDir, appsDir, cachePath, pastSeconds, seedCache, rewriteCache };
+    // Both app id spellings are separate files only where names are case-sensitive, as on Linux.
+    // A Mac's default disk folds them into one.
+    const probe = path.join(root, "case-probe");
+    yield* fileSystem.writeFileString(probe, "");
+    const caseSensitive = !(yield* fileSystem.exists(path.join(root, "CASE-PROBE")));
+    yield* fileSystem.remove(probe);
+    return {
+      root,
+      hicolorDir,
+      appsDir,
+      cachePath,
+      pastSeconds,
+      seedCache,
+      rewriteCache,
+      caseSensitive,
+    };
   });
 
 const iconCacheRuns = (run: ThemeIconRun) =>
   run.commands.filter(({ command }) => command === "gtk-update-icon-cache").length;
 
 it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
-  it.effect("installs both app id spellings without creating an icon cache", () =>
+  it.effect("installs both app id spellings without creating an icon cache", (ctx) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const icon = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
       const fixture = yield* themeIconFixture(icon);
+      if (!fixture.caseSensitive) return ctx.skip("Needs a case-sensitive temp folder.");
       const run: ThemeIconRun = { root: fixture.root, commands: [] };
 
       yield* registerWithRealFileSystem(run);
@@ -634,11 +650,12 @@ it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
     }),
   );
 
-  it.effect("replaces same-length stale icons and refreshes an existing cache once", () =>
+  it.effect("replaces same-length stale icons and refreshes an existing cache once", (ctx) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const fixture = yield* themeIconFixture(new Uint8Array([1, 2, 3]));
+      if (!fixture.caseSensitive) return ctx.skip("Needs a case-sensitive temp folder.");
       yield* fixture.seedCache;
       const lower = path.join(fixture.appsDir, "com.t3tools.t3code.png");
       const upper = path.join(fixture.appsDir, "com.t3tools.T3Code.png");

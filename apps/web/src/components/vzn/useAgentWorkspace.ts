@@ -54,6 +54,7 @@ export function useVznAgents() {
   return {
     agents: sortAgents((list?.agents ?? []).map((file) => toVznAgent(file, list?.styles))),
     directory: list?.directory ?? null,
+    sharedWithInstalledApp: list?.sharedWithInstalledApp ?? false,
     customFaces: {
       faces: list?.faces ?? [],
       directory: list?.facesDirectory || null,
