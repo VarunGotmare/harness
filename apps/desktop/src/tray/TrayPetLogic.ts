@@ -61,11 +61,14 @@ export function trayTick(
   switch (mode) {
     case "working": {
       const count = Math.max(1, options.workingFrames);
-      return { set: "working", index: tick % count, delayMs: workingFrameMs(options.working) };
+      // One frame (reduced motion) holds still, so no timer runs.
+      const delayMs = count > 1 ? workingFrameMs(options.working) : null;
+      return { set: "working", index: tick % count, delayMs };
     }
     case "needs-you": {
       const count = Math.max(1, options.needsYouFrames);
-      return { set: "needsYou", index: tick % count, delayMs: TRAY_NEEDS_YOU_FRAME_MS };
+      const delayMs = count > 1 ? TRAY_NEEDS_YOU_FRAME_MS : null;
+      return { set: "needsYou", index: tick % count, delayMs };
     }
     case "blocked":
       return { set: "blocked", index: 0, delayMs: null };

@@ -5,6 +5,7 @@ import { msg } from "gt-react";
 import { StarIcon } from "lucide-react";
 
 import { m } from "../i18n/messages";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -77,6 +78,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
 
 // One burst out of the toast. The library loads only here, and its canvas stops when done.
 function celebrate() {
+  if (prefersReducedMotion()) return;
   void import("canvas-confetti")
     .then(({ default: confetti }) =>
       confetti({

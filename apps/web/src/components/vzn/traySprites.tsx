@@ -28,14 +28,15 @@ function hashKey(parts: ReadonlyArray<unknown>): string {
     hash ^= text.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return `${String(parts[1]).slice(0, 64)}:${parts[0] as number}:${hash.toString(16)}:${text.length}`;
+  return `${String(parts[2]).slice(0, 64)}:${parts[0] as number}:${hash.toString(16)}:${text.length}`;
 }
 
 /** What a sprite set depends on, so an unchanged lead is never drawn or sent twice. */
-export function traySpriteKey(agent: VznAgent | undefined, size: number): string {
+export function traySpriteKey(agent: VznAgent | undefined, size: number, still = false): string {
   if (!agent) return `none:${size}`;
   return hashKey([
     size,
+    still,
     agent.name,
     agent.hex,
     agent.faceId,
@@ -121,10 +122,14 @@ function frame(image: HTMLImageElement, points: number, pose: Pose): DesktopTray
   return { x1: drawFrame(image, points, 1, pose), x2: drawFrame(image, points, 2, pose) };
 }
 
-/** Draws the lead's face for each tray state as small PNG frames for the desktop tray. */
+/**
+ * Draws the lead's face for each tray state as small PNG frames for the desktop tray.
+ * `still` (the Motion setting or the OS asking for less motion) draws one frame per state.
+ */
 export async function renderTraySprites(
   agent: VznAgent,
   points: number,
+  still = false,
 ): Promise<DesktopTraySprites> {
   const [idle, working, needsYou, blocked] = await Promise.all(
     (["idle", "working", "needs-you", "blocked"] as const).map((state) =>
@@ -132,12 +137,12 @@ export async function renderTraySprites(
     ),
   );
   return {
-    key: traySpriteKey(agent, points),
+    key: traySpriteKey(agent, points, still),
     idle: frame(idle!, points, {}),
-    blink: frame(idle!, points, { squash: true }),
+    blink: frame(idle!, points, still ? {} : { squash: true }),
     sleep: frame(idle!, points, { alpha: 0.5, sleepy: true }),
-    working: BOB_OFFSETS.map((dy) => frame(working!, points, { dy })),
-    needsYou: WAVE_DEGREES.map((rotate) =>
+    working: (still ? [0] : BOB_OFFSETS).map((dy) => frame(working!, points, { dy })),
+    needsYou: (still ? [0] : WAVE_DEGREES).map((rotate) =>
       frame(needsYou!, points, { rotate, dot: AGENT_STATE_TONE["needs-you"] }),
     ),
     blocked: frame(blocked!, points, { dot: AGENT_STATE_TONE.blocked }),

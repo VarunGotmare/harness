@@ -73,7 +73,10 @@ export function AgentSettingsDialog({
             <Row
               title={<T>Reduce motion</T>}
               description={
-                <T>Faces stop their idle motion. States still change and stay readable.</T>
+                <T>
+                  Spinners, faces and transitions across VZN hold still, as with your system's
+                  reduced motion setting. States still change and stay readable.
+                </T>
               }
             >
               <Switch

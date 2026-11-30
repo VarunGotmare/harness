@@ -100,7 +100,6 @@ import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
@@ -147,6 +146,7 @@ import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useClientSettings } from "../../hooks/useSettings";
+import { prefersReducedMotion, useReducedMotion } from "../../lib/reducedMotion";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -469,7 +469,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     listState.rememberedPosition?.atEnd === false || findOpen ? null : listIdentityKey,
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reduceMotion = useReducedMotion();
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -547,7 +547,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       disclosureRevealRef.current = null;
     }
     if (delta > 0) {
-      element.scrollBy({ top: delta, behavior: prefersReducedMotion ? "auto" : "smooth" });
+      element.scrollBy({ top: delta, behavior: reduceMotion ? "auto" : "smooth" });
     }
   });
   const scheduleDisclosureReveal = () => {
@@ -838,7 +838,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     viewportRef.current?.navigate({ releasesFollow: true });
     void listRef.current?.scrollToIndex({
       index: replayRevealIndex,
-      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      animated: !prefersReducedMotion(),
       viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
     });
   }, [listRef, replayReveal, replayRevealIndex]);
@@ -1538,7 +1538,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 !liveFollowEnabled ||
                 fullscreenAppRowId !== null
                   ? false
-                  : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
+                  : isWorking && !syncing && !reduceMotion && settlingListIdentity === null
                     ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
                     : TIMELINE_MAINTAIN_SCROLL_AT_END
               }
@@ -1575,7 +1575,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 navigateTimeline();
                 void listRef.current?.scrollToIndex({
                   index: item.rowIndex,
-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                  animated: !prefersReducedMotion(),
                   viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
                 });
               }}
