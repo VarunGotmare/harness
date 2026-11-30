@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -46,6 +47,7 @@ import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts
 import * as ProjectService from "./project/ProjectService.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./vcs/VcsAutomaticFetchInterval.ts";
+import * as RepositorySync from "./workspace/RepositorySync.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -583,10 +585,13 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
     const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+    const repositorySync = yield* Effect.serviceOption(RepositorySync.RepositorySync);
     const autoPullEnabledProjects = Effect.gen(function* () {
       const projects = yield* projectStore.listShells();
       const settings = yield* serverSettings.getSettings;
       yield* autoPullProjects(projects, settings);
+      // Clones VZN made, and folders set to follow a branch, stay current without being opened.
+      if (Option.isSome(repositorySync)) yield* repositorySync.value.syncAllProjects;
     }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Failed to load projects for automatic pull", { cause }),

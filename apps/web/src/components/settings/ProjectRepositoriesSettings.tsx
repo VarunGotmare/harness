@@ -13,6 +13,7 @@ import {
   PROJECT_TRACKED_FOLDERS_MAX,
   type EnvironmentId,
   type ProjectTrackedFolder,
+  type WorkspaceFolder,
   type WorkspaceFolderState,
 } from "@t3tools/contracts";
 import { FolderIcon, GitBranchIcon, PlusIcon } from "lucide-react";
@@ -87,8 +88,10 @@ export function useProjectFolders(member: SidebarProjectGroupMember) {
       ? filesystemEnvironment.listFolders({ environmentId, input: { projectId: member.id } })
       : null,
   );
-  const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
-    listQuery.data?.folders ?? tracked;
+  const folders: ReadonlyArray<
+    ProjectTrackedFolder &
+      Partial<Pick<WorkspaceFolder, "state" | "currentBranch" | "syncedAt" | "autoSync">>
+  > = listQuery.data?.folders ?? tracked;
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
   });
@@ -109,7 +112,15 @@ export function useProjectFolders(member: SidebarProjectGroupMember) {
       input: {
         projectId: member.id,
         ...("track" in change
-          ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
+          ? {
+              trackFolders: [
+                {
+                  path: change.track.path,
+                  name: change.track.name,
+                  ...(change.track.branch === undefined ? {} : { branch: change.track.branch }),
+                },
+              ],
+            }
           : { untrackFolders: [change.untrack] }),
       },
     });

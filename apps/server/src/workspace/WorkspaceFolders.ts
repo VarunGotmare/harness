@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
+import { followsRemote, readRepositoryState } from "./repositoryState.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 
 /** A tracked folder a thread works in, besides its own cwd. */
@@ -35,6 +36,8 @@ export interface ThreadFolder {
   readonly isGitRepository: boolean;
   /** The folder `path` is a checkout of. Absent when `path` is that folder. */
   readonly repositoryPath?: string;
+  /** The remote branch VZN keeps this checkout in step with. */
+  readonly follows?: string;
 }
 
 export interface ThreadWorkspace {
@@ -403,6 +406,7 @@ export const sameProjectFolders = (
     return (
       folder.path === other.path &&
       folder.name === other.name &&
+      folder.branch === other.branch &&
       (folder.discovered === true) === (other.discovered === true)
     );
   });
@@ -570,10 +574,25 @@ const make = Effect.gen(function* () {
     const project = yield* readProject(input.projectId);
     const tracked = yield* foldersOf(project);
     if (tracked.length === 0) return EMPTY_WORKSPACE;
-    const folders = (yield* classifyAll(tracked)).flatMap((folder) =>
-      folder.state === "missing"
-        ? []
-        : [{ name: folder.name, path: folder.path, isGitRepository: folder.state === "git" }],
+    const home = yield* HostProcess.HomeDirectory;
+    const folders = yield* Effect.forEach(
+      (yield* classifyAll(tracked)).filter((folder) => folder.state !== "missing"),
+      Effect.fnUntraced(function* (folder) {
+        const entry = {
+          name: folder.name,
+          path: folder.path,
+          isGitRepository: folder.state === "git",
+        };
+        if (folder.state !== "git" || !followsRemote(path, home, folder)) return entry;
+        const follows =
+          folder.branch ??
+          (yield* readRepositoryState(folder.path).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )).currentBranch;
+        return follows === undefined ? entry : { ...entry, follows };
+      }),
+      { concurrency: DETECTION_CONCURRENCY },
     );
     const projectRoot = yield* realPath(project.workspaceRoot);
     // Both spellings are granted: agents are told the stored path, sandboxes check the real one.
@@ -613,7 +632,26 @@ const make = Effect.gen(function* () {
   const list: WorkspaceFolders["Service"]["list"] = Effect.fn("WorkspaceFolders.list")(
     function* (input) {
       const project = yield* readProject(input.projectId);
-      return { folders: yield* classifyAll(yield* foldersOf(project)) };
+      const home = yield* HostProcess.HomeDirectory;
+      const folders = yield* classifyAll(yield* foldersOf(project));
+      return {
+        folders: yield* Effect.forEach(
+          folders,
+          (folder) =>
+            folder.state !== "git"
+              ? Effect.succeed(folder)
+              : readRepositoryState(folder.path).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  Effect.map((state) => ({
+                    ...folder,
+                    ...state,
+                    ...(followsRemote(path, home, folder) ? { autoSync: true } : {}),
+                  })),
+                ),
+          { concurrency: DETECTION_CONCURRENCY },
+        ),
+      };
     },
   );
 

@@ -154,4 +154,31 @@ describe("buildRuntimeInstructions", () => {
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
   });
+  it("says which branch a synced repository follows and how to check the remote", () => {
+    const text = buildRuntimeInstructions({
+      harness: "Claude Code",
+      pullRequestLinking: false,
+      runtimePolicy: {
+        cwd: "/work/space",
+        workspace: {
+          folders: [
+            {
+              name: "harness",
+              path: "/home/u/.vzn/repos/o/harness",
+              isGitRepository: true,
+              follows: "main",
+            },
+            { name: "notes", path: "/work/notes", isGitRepository: false },
+          ],
+          extraRoots: [],
+        },
+      },
+    });
+    assert.include(
+      text,
+      "- harness (Git repository, follows origin/main): /home/u/.vzn/repos/o/harness",
+    );
+    assert.include(text, "- notes (folder): /work/notes");
+    assert.include(text, "run `git fetch` there, or read the remote branch with `gh`");
+  });
 });

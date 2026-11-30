@@ -61,6 +61,11 @@ export const ProjectTrackedFolder = Schema.Struct({
    * the disk. Absent on a folder someone added.
    */
   discovered: Schema.optional(Schema.Boolean),
+  /**
+   * The remote branch this repository follows. VZN fetches it and fast-forwards the checkout to
+   * it while nothing local would be lost. Absent follows whatever branch is checked out.
+   */
+  branch: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
 });
 export type ProjectTrackedFolder = typeof ProjectTrackedFolder.Type;
 

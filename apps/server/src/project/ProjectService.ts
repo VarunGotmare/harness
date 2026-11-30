@@ -349,7 +349,11 @@ export const make = Effect.gen(function* () {
       if (normalized.some((existing) => existing.path === folderPath)) {
         return invalid(`Tracked folder '${folderPath}' is listed twice.`);
       }
-      normalized.push({ path: folderPath, name: folder.name });
+      normalized.push({
+        path: folderPath,
+        name: folder.name,
+        ...(folder.branch === undefined ? {} : { branch: folder.branch }),
+      });
     }
     if (normalized.length > PROJECT_TRACKED_FOLDERS_MAX) {
       return invalid(
@@ -678,11 +682,17 @@ export const make = Effect.gen(function* () {
           const kept = listed.filter(
             (folder) => folder.discovered !== true && !untracked.has(path.resolve(folder.path)),
           );
+          // Tracking a folder again updates it in place, which is how its branch is changed.
           const trackedFolders = yield* normalizeTrackedFolders(
             input.projectId,
             root,
             [
-              ...kept,
+              ...kept.map(
+                (folder) =>
+                  tracking.find(
+                    (entry) => path.resolve(entry.path) === path.resolve(folder.path),
+                  ) ?? folder,
+              ),
               ...tracking.filter(
                 (folder) =>
                   !kept.some((entry) => path.resolve(entry.path) === path.resolve(folder.path)),

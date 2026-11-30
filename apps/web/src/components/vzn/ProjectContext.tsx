@@ -40,6 +40,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { MemoryRow, useProjectMemory, withLine, withoutLine } from "./ProjectMemory";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
+import { RepositorySyncActions, RepositorySyncLabel } from "./RepositorySyncControls";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { SpaceArtifactsList } from "./artifacts/ArtifactParts";
 import { useProjectArtifacts } from "./artifacts/useArtifacts";
@@ -517,21 +518,40 @@ function FilesSection({
             <FolderSymlinkIcon className="size-4 shrink-0 text-muted-foreground" />
           )}
           <span className="min-w-0 shrink truncate">{folder.name}</span>
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate text-xs",
-              folder.state === "missing" ? "text-warning" : "text-muted-foreground",
-            )}
-          >
-            {folder.state === "missing" ? (
-              <T>Missing</T>
-            ) : folder.state === "git" ? (
-              <T>Repo</T>
-            ) : (
-              <T>Linked folder</T>
-            )}
-          </span>
-          <span className="flex opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          {folder.state === "git" ? (
+            <RepositorySyncLabel folder={{ ...folder, state: "git" }} />
+          ) : (
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs",
+                folder.state === "missing" ? "text-warning" : "text-muted-foreground",
+              )}
+            >
+              {folder.state === "missing" ? <T>Missing</T> : <T>Linked folder</T>}
+            </span>
+          )}
+          <span className="flex opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-popup-open]]:opacity-100">
+            {folder.state === "git" ? (
+              <RepositorySyncActions
+                environmentId={member.environmentId}
+                projectId={member.id}
+                folder={{ ...folder, state: "git" }}
+                disabled={folders.disabled}
+                onFollow={(branch) =>
+                  folders.save(
+                    {
+                      track: {
+                        path: folder.path,
+                        name: folder.name,
+                        ...(branch === undefined ? {} : { branch }),
+                      },
+                    },
+                    gt("Failed to change the branch"),
+                  )
+                }
+                onSynced={() => folders.listQuery.refresh()}
+              />
+            ) : null}
             <Button
               size="icon-micro"
               variant="ghost-muted"

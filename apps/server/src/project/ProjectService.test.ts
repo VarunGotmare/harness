@@ -420,6 +420,12 @@ it.layer(layerTest)("ProjectService", (it) => {
         (yield* update("track", { trackFolders: tracked })).trackedFolders,
         tracked.toReversed(),
       );
+      // Tracking a folder again updates it where it is, which is how its branch is picked.
+      const following = { ...tracked[1]!, branch: "main" };
+      assert.deepEqual((yield* update("follow", { trackFolders: [following] })).trackedFolders, [
+        following,
+        tracked[0]!,
+      ]);
       yield* update("reorder", { trackedFolders: tracked });
       // A folder already tracked may go missing; only one being added has to be there.
       yield* fileSystem.remove(`${work}/api`, { recursive: true });

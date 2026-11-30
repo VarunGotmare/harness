@@ -87,11 +87,21 @@ export function buildWorkspaceInstructions(
       ? []
       : [`- Your working directory: ${folderPath(runtimePolicy.cwd)}`]),
   ];
-  const tail = ["</workspace_folders>"];
-  const entries = workspace.folders.map(
-    (folder) =>
-      `- ${folderLabel(folder.name)} (${folder.isGitRepository ? "Git repository" : "folder"}): ${folderPath(folder.path)}`,
-  );
+  const synced = workspace.folders.some((folder) => folder.follows !== undefined);
+  const tail = [
+    ...(synced
+      ? [
+          "VZN fetches the repositories marked as following a branch before your turns and fast-forwards them when nothing local would be lost. If you need to be sure you see the latest code, run `git fetch` there, or read the remote branch with `gh`.",
+        ]
+      : []),
+    "</workspace_folders>",
+  ];
+  const entries = workspace.folders.map((folder) => {
+    const kind = folder.isGitRepository ? "Git repository" : "folder";
+    const follows =
+      folder.follows === undefined ? "" : `, follows origin/${folderLabel(folder.follows)}`;
+    return `- ${folderLabel(folder.name)} (${kind}${follows}): ${folderPath(folder.path)}`;
+  });
   // Reserve room for the line that counts folders left out.
   let budget = WORKSPACE_INSTRUCTIONS_MAX_BYTES - byteLength([...head, ...tail].join("\n")) - 32;
   const shown: Array<string> = [];
