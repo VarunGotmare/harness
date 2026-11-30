@@ -26,36 +26,60 @@ function stepScript(workflow: string, stepName: string): string {
   return body.join("\n");
 }
 
-// Logs every call and answers `release view` like gh does for a missing, draft or public release.
+// Logs every call and answers like gh for a missing, draft or public release. A created release
+// is a draft from then on; FAKE_PUBLISH_DURING_UPLOAD simulates someone publishing mid-upload.
 const fakeGh = `#!/bin/bash
 echo "$*" >> "$GH_LOG"
-if [[ "$1 $2" == "release view" ]]; then
-  case "$FAKE_RELEASE" in
-    missing) echo "release not found" >&2; exit 1 ;;
-    draft) echo true ;;
-    published) echo false ;;
-  esac
-fi
+state="$(cat "$FAKE_STATE")"
+case "$1 $2" in
+  "release view")
+    case "$state" in
+      missing) echo "release not found" >&2; exit 1 ;;
+      draft) echo true ;;
+      published) echo false ;;
+    esac ;;
+  "release create") echo draft > "$FAKE_STATE" ;;
+  "release upload") [[ -n "$FAKE_PUBLISH_DURING_UPLOAD" ]] && echo published > "$FAKE_STATE" ;;
+  "api repos/owner/vzn/commits/v1.2.3")
+    if [[ -n "$FAKE_TAG_SHA" ]]; then echo "$FAKE_TAG_SHA"; else echo "not found" >&2; exit 1; fi ;;
+esac
+exit 0
 `;
 
 const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vzn-release-workflow-"));
 afterAll(() => NodeFS.rmSync(root, { recursive: true, force: true }));
 
-function runPublish(release: "missing" | "draft" | "published") {
-  const dir = NodeFS.mkdtempSync(NodePath.join(root, `${release}-`));
+function runStep(
+  stepName: string,
+  options: {
+    readonly release?: "missing" | "draft" | "published";
+    readonly tagSha?: string;
+    readonly publishDuringUpload?: boolean;
+    readonly macSigned?: boolean;
+  } = {},
+) {
+  const dir = NodeFS.mkdtempSync(NodePath.join(root, "run-"));
   NodeFS.mkdirSync(NodePath.join(dir, "bin"));
   NodeFS.writeFileSync(NodePath.join(dir, "bin/gh"), fakeGh, { mode: 0o755 });
   NodeFS.mkdirSync(NodePath.join(dir, "release-publish"));
   NodeFS.writeFileSync(NodePath.join(dir, "release-publish/VZN-1.2.3-arm64.dmg"), "");
+  if (options.macSigned) {
+    NodeFS.mkdirSync(NodePath.join(dir, "signature"));
+    NodeFS.writeFileSync(NodePath.join(dir, "signature/mac-signed"), "signed\n");
+  }
+  const state = NodePath.join(dir, "state");
+  NodeFS.writeFileSync(state, options.release ?? "missing");
   const log = NodePath.join(dir, "gh.log");
-  const script = stepScript(NodeFS.readFileSync(workflowPath, "utf8"), "Publish GitHub release");
+  const script = stepScript(NodeFS.readFileSync(workflowPath, "utf8"), stepName);
   const result = NodeChildProcess.spawnSync("bash", ["-c", script], {
     cwd: dir,
     encoding: "utf8",
     env: {
       PATH: `${NodePath.join(dir, "bin")}:${process.env.PATH ?? ""}`,
       GH_LOG: log,
-      FAKE_RELEASE: release,
+      FAKE_STATE: state,
+      FAKE_TAG_SHA: options.tagSha ?? "",
+      FAKE_PUBLISH_DURING_UPLOAD: options.publishDuringUpload ? "1" : "",
       RELEASE_REPO: "owner/vzn",
       VERSION: "1.2.3",
       SOURCE_SHA: "abcdef0123456789",
@@ -64,6 +88,11 @@ function runPublish(release: "missing" | "draft" | "published") {
   const calls = NodeFS.existsSync(log) ? NodeFS.readFileSync(log, "utf8").trim().split("\n") : [];
   return { status: result.status, stdout: result.stdout, calls };
 }
+
+const runPublish = (
+  release: "missing" | "draft" | "published",
+  options: { readonly tagSha?: string; readonly publishDuringUpload?: boolean } = {},
+) => runStep("Upload to a draft GitHub release", { release, ...options });
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "release-desktop workflow publish step",
@@ -76,19 +105,60 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       expect(result.calls.some((call) => call.startsWith("release create"))).toBe(false);
     });
 
-    it("refills an existing draft", () => {
+    it("adds to an existing draft without overwriting its files", () => {
       const result = runPublish("draft");
       expect(result.status).toBe(0);
       expect(result.calls).toContainEqual(
-        "release upload v1.2.3 release-publish/VZN-1.2.3-arm64.dmg --repo owner/vzn --clobber",
+        "release upload v1.2.3 release-publish/VZN-1.2.3-arm64.dmg --repo owner/vzn",
       );
+      expect(result.calls.some((call) => call.includes("--clobber"))).toBe(false);
     });
 
-    it("creates the release when the tag has none", () => {
+    it("fails loudly when the draft is published during the upload", () => {
+      const result = runPublish("draft", { publishDuringUpload: true });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain("was published during the upload");
+    });
+
+    it("creates a draft, never a public release, when the tag has none", () => {
       const result = runPublish("missing");
       expect(result.status).toBe(0);
-      expect(result.calls.some((call) => call.startsWith("release create v1.2.3"))).toBe(true);
+      const create = result.calls.find((call) => call.startsWith("release create v1.2.3"));
+      expect(create).toContain("--draft");
+      expect(create).toContain("--target abcdef0123456789");
+      expect(create).not.toContain("--latest");
       expect(result.calls.some((call) => call.startsWith("release upload"))).toBe(false);
+    });
+
+    it("accepts an existing tag only when it points at the built commit", () => {
+      expect(runPublish("missing", { tagSha: "abcdef0123456789" }).status).toBe(0);
+      const moved = runPublish("missing", { tagSha: "0000000000000000" });
+      expect(moved.status).not.toBe(0);
+      expect(moved.stdout).toContain("points at 0000000000000000");
+      expect(moved.calls.some((call) => call.startsWith("release create"))).toBe(false);
+    });
+
+    it("refuses to upload unless the Mac build was signed", () => {
+      const unsigned = runStep("Require a signed Mac build");
+      expect(unsigned.status).not.toBe(0);
+      expect(unsigned.stdout).toContain("The Mac build was not signed");
+      expect(runStep("Require a signed Mac build", { macSigned: true }).status).toBe(0);
     });
   },
 );
+
+describe("release-desktop workflow permissions", () => {
+  const workflow = NodeFS.readFileSync(workflowPath, "utf8");
+  const jobBlock = (name: string) => {
+    const start = workflow.indexOf(`\n  ${name}:\n`);
+    const next = workflow.slice(start + 1).search(/\n {2}[a-z_-]+:\n/u);
+    return next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+  };
+
+  it("grants write access only to the publish job", () => {
+    expect(workflow).toMatch(/^permissions:\n {2}contents: read$/mu);
+    expect(jobBlock("build")).toMatch(/permissions:\n {6}contents: read/u);
+    expect(jobBlock("publish")).toMatch(/permissions:\n {6}contents: write/u);
+    expect(workflow.match(/contents: write/gu)).toHaveLength(1);
+  });
+});

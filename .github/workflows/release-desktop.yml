@@ -1,8 +1,9 @@
 name: Release VZN desktop
 
-# Builds VZN for macOS (Apple Silicon) and Windows (x64) and publishes the
+# Builds VZN for macOS (Apple Silicon) and Windows (x64) and uploads the
 # installers plus electron-updater feeds (latest-mac.yml, latest.yml) to a
-# GitHub release. Installed apps check that release repository for updates.
+# draft GitHub release. Installed apps only see it once someone runs
+# `node scripts/vzn-release.ts <version> --publish`.
 #
 # Releases are built on our own machines and uploaded with scripts/vzn-release.ts.
 # This workflow only runs when started by hand, so pushing a tag builds nothing.
@@ -23,12 +24,12 @@ on:
         description: Version to build, like 0.2.0
         required: true
       publish:
-        description: Publish a GitHub release (off builds and uploads workflow artifacts only)
+        description: Upload to a draft GitHub release (off builds and uploads workflow artifacts only)
         type: boolean
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-desktop-${{ github.ref }}
@@ -69,6 +70,8 @@ jobs:
   build:
     name: Build ${{ matrix.platform }}-${{ matrix.arch }}
     needs: version
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +161,23 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dvv "$app" 2>&1 | grep -E 'Authority|Identifier|TeamIdentifier'
 
+      # Matrix jobs cannot report one output reliably, so the verified signature travels as an
+      # artifact of its own; the publish job refuses to upload without it.
+      - name: Record verified Mac signature
+        if: steps.mac_signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          mkdir -p signature
+          echo "signed" > signature/mac-signed
+
+      - name: Upload Mac signature marker
+        if: steps.mac_signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signature-mac
+          path: signature/mac-signed
+          if-no-files-found: error
+
       - name: Collect release assets
         shell: bash
         run: |
@@ -183,11 +203,28 @@ jobs:
         run: security delete-keychain "$RUNNER_TEMP/vzn-signing.keychain-db" || true
 
   publish:
-    name: Publish release
+    name: Upload draft release
     needs: [version, build]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - name: Download Mac signature marker
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: signature-mac
+          path: signature
+
+      - name: Require a signed Mac build
+        run: |
+          # Installed Macs only auto-update to a build signed (and verified) with the VZN identity.
+          if [[ "$(cat signature/mac-signed 2> /dev/null)" != "signed" ]]; then
+            echo "::error::The Mac build was not signed (VZN_MAC_CERT_P12 missing?). Not uploading a release."
+            exit 1
+          fi
+
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -195,7 +232,9 @@ jobs:
           path: release-publish
           merge-multiple: true
 
-      - name: Publish GitHub release
+      # Creates or fills a draft only. Making it public stays a deliberate
+      # `node scripts/vzn-release.ts <version> --publish`.
+      - name: Upload to a draft GitHub release
         env:
           GH_TOKEN: ${{ secrets.VZN_RELEASE_TOKEN || github.token }}
           VERSION: ${{ needs.version.outputs.version }}
@@ -205,16 +244,30 @@ jobs:
           tag="v$VERSION"
           ls -la release-publish
           if is_draft="$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft 2> /dev/null)"; then
-            # A published release is live for installed apps. Never swap its files in place;
-            # only a draft (invisible to the updater) may be refilled.
+            # A published release is live for installed apps. Never touch its files; only a draft
+            # (invisible to the updater) may be filled, and never by overwriting (no --clobber).
             if [[ "$is_draft" != "true" ]]; then
               echo "::error::Release $tag in $RELEASE_REPO is already published; not replacing its files. Bump the version instead."
               exit 1
             fi
-            gh release upload "$tag" release-publish/* --repo "$RELEASE_REPO" --clobber
+            gh release upload "$tag" release-publish/* --repo "$RELEASE_REPO"
           else
+            # A tag without a release must already point at the commit this run built.
+            if tag_sha="$(gh api "repos/$RELEASE_REPO/commits/$tag" --jq .sha 2> /dev/null)"; then
+              if [[ "$tag_sha" != "$SOURCE_SHA" ]]; then
+                echo "::error::Tag $tag in $RELEASE_REPO points at $tag_sha, not $SOURCE_SHA. Not creating a release on it."
+                exit 1
+              fi
+            fi
             gh release create "$tag" release-publish/* --repo "$RELEASE_REPO" \
+              --draft \
+              --target "$SOURCE_SHA" \
               --title "VZN $VERSION" \
-              --notes "VZN $VERSION, built from ${SOURCE_SHA:0:7}." \
-              --latest
+              --notes "VZN $VERSION, built from ${SOURCE_SHA:0:7}."
           fi
+          # Fail loudly if the release went public while this job was uploading.
+          if [[ "$(gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft --jq .isDraft)" != "true" ]]; then
+            echo "::error::Release $tag was published during the upload. Check its files by hand."
+            exit 1
+          fi
+          echo "Draft $tag is ready. Publish it with: node scripts/vzn-release.ts $VERSION --publish"
