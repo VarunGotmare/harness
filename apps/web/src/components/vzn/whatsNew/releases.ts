@@ -70,7 +70,7 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         icon: MonitorIcon,
         title: msg("VZN keeps working with the window closed"),
         body: msg(
-          "Closing the window no longer stops your agents. VZN keeps running in the background and opens at login, waiting in the menu bar or tray. Quit from there or the app menu to stop it. You can turn both off under Settings, Maintenance.",
+          "Closing the window no longer stops your agents. VZN keeps running in the background, waiting in the menu bar or tray. Quit from there or the app menu to stop it. Under Settings, Maintenance you can turn this off, or have VZN open at login.",
         ),
       },
       {

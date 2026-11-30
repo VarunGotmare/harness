@@ -2,7 +2,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { describe, expect, it } from "vite-plus/test";
 
 import { toVznAgent } from "./agents";
-import { trayStatusFor } from "./trayStatus";
+import {
+  MAX_TRAY_ID_LENGTH,
+  MAX_TRAY_TITLE_LENGTH,
+  shortenTrayTitle,
+  trayStatusFor,
+} from "./trayStatus";
 
 const lead = toVznAgent({ name: "kratos", lead: true, filePath: "", prompt: "" } as never);
 const bob = toVznAgent({ name: "bob", filePath: "", prompt: "" } as never);
@@ -70,5 +75,31 @@ describe("trayStatusFor", () => {
     const status = trayStatusFor(threads, agents);
     expect(status.needsYou).toBe(8);
     expect(status.needsYouThreads).toHaveLength(5);
+  });
+});
+
+describe("tray status limits", () => {
+  it("shortens long titles so main never rejects the update", () => {
+    const status = trayStatusFor([thread("a", { asks: true, title: "t".repeat(5_000) })], agents);
+    const title = status.needsYouThreads[0]?.title ?? "";
+    expect(title.length).toBeLessThanOrEqual(MAX_TRAY_TITLE_LENGTH);
+    expect(title.endsWith("…")).toBe(true);
+    expect(shortenTrayTitle("short")).toBe("short");
+  });
+
+  it("never leaves half a surrogate pair", () => {
+    const title = shortenTrayTitle(`${"a".repeat(198)}🚀🚀`);
+    expect(title.length).toBeLessThanOrEqual(MAX_TRAY_TITLE_LENGTH);
+    expect(title).toBe(`${"a".repeat(198)}…`);
+  });
+
+  it("leaves out threads whose IDs are over the limit instead of cutting them", () => {
+    const long = "x".repeat(MAX_TRAY_ID_LENGTH + 1);
+    const status = trayStatusFor(
+      [thread(long, { asks: true }), thread("ok", { asks: true })],
+      agents,
+    );
+    expect(status.needsYou).toBe(2);
+    expect(status.needsYouThreads.map((t) => t.threadId)).toEqual(["ok"]);
   });
 });
