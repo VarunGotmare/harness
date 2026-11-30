@@ -1,0 +1,155 @@
+name: CI
+
+# Checks every pull request into main, and main itself after a merge. Jobs a change cannot
+# affect are skipped; .github/scripts/ci-changes.cjs decides which (vp run check:changed uses
+# the same rules locally).
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      typecheck: ${{ steps.changes.outputs.typecheck }}
+      test: ${{ steps.changes.outputs.test }}
+      test_packages: ${{ steps.changes.outputs.test_packages }}
+      test_web: ${{ steps.changes.outputs.test_web }}
+      test_server: ${{ steps.changes.outputs.test_server }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Decide jobs
+        id: changes
+        uses: ./.github/actions/ci-changes
+
+  checks:
+    name: Format, lint, knip, typecheck
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Format
+        run: vp run fmt:check
+
+      - name: Lint
+        run: vp run lint
+
+      - name: Knip
+        run: vp run knip:check
+
+      - name: Typecheck
+        if: needs.changes.outputs.typecheck == 'true'
+        run: vp run typecheck
+
+  test-packages:
+    name: Test packages
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      # An empty list means every package with tests except the server and web, which have
+      # jobs of their own.
+      - name: Test
+        env:
+          PACKAGES: ${{ needs.changes.outputs.test_packages }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PACKAGES" ]]; then
+            PACKAGES="$(node -e '
+              const { readWorkspace } = require("./.github/scripts/ci-changes.cjs");
+              const own = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
+              const names = readWorkspace().filter((pkg) => pkg.hasTest && !own.has(pkg.name));
+              console.log(names.map((pkg) => pkg.name).join(" "));
+            ')"
+          fi
+          filters=()
+          for name in $PACKAGES; do filters+=(--filter "$name"); done
+          vp run --concurrency-limit 2 "${filters[@]}" test
+
+  test-server:
+    name: Test server (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.test_server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Test
+        working-directory: apps/server
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: vp test run --shard="$SHARD/4"
+
+  test-web:
+    name: Test web
+    needs: changes
+    if: needs.changes.outputs.test_web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Install Chromium for browser tests
+        working-directory: apps/web
+        run: vp exec playwright install --with-deps chromium
+
+      - name: Test
+        run: vp run --filter @t3tools/web test
