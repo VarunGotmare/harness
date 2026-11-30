@@ -1,4 +1,4 @@
-import type { HookCallback, McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback, McpServerConfig, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 
 const SERVER = "vzn-computer";
 const TOOL = `mcp__${SERVER}__computer`;
@@ -26,40 +26,46 @@ function serverConfig(platform: NodeJS.Platform): McpServerConfig {
 }
 
 /**
- * Looking is free; the first click or keystroke in a session asks, whatever the permission mode.
- * A run that went through means the user allowed it, so later actions in the session proceed.
+ * The first click or keystroke in a session asks, whatever the permission mode. The hook never
+ * answers allow: looking, and every action after the user's approval, go through the thread's own
+ * permission mode, so approval-required threads still ask each time.
  */
 function sessionGrantHooks() {
   let granted = false;
+  // Only a call this hook asked about can grant: a PostToolUse for one means the user approved it.
+  const asked = new Set<string>();
   const before: HookCallback = (hookInput) => {
+    if (hookInput.hook_event_name !== "PreToolUse") return Promise.resolve({});
     const action =
-      hookInput.hook_event_name === "PreToolUse" &&
-      typeof hookInput.tool_input === "object" &&
-      hookInput.tool_input !== null
+      typeof hookInput.tool_input === "object" && hookInput.tool_input !== null
         ? (hookInput.tool_input as Record<string, unknown>).action
         : undefined;
-    const allow = granted || OBSERVE_ACTIONS.has(action);
+    if (granted || OBSERVE_ACTIONS.has(action)) return Promise.resolve({});
+    asked.add(hookInput.tool_use_id);
     return Promise.resolve({
       hookSpecificOutput: {
         hookEventName: "PreToolUse" as const,
-        permissionDecision: allow ? ("allow" as const) : ("ask" as const),
-        ...(allow
-          ? {}
-          : {
-              permissionDecisionReason:
-                "Claude wants to control your mouse and keyboard in this session.",
-            }),
+        permissionDecision: "ask" as const,
+        permissionDecisionReason:
+          "Claude wants to control your mouse and keyboard in this session.",
       },
     });
   };
-  const after: HookCallback = () => {
-    granted = true;
+  const after: HookCallback = (hookInput) => {
+    if (hookInput.hook_event_name === "PostToolUse" && asked.delete(hookInput.tool_use_id)) {
+      granted = true;
+    }
     return Promise.resolve({});
   };
   return {
     PreToolUse: [{ matcher: TOOL, hooks: [before] }],
     PostToolUse: [{ matcher: TOOL, hooks: [after] }],
   };
+}
+
+/** Plan mode must not act, and read-only threads (dontAsk) could never be asked. */
+export function computerUseAllowedInPermissionMode(mode: PermissionMode): boolean {
+  return mode !== "plan" && mode !== "dontAsk";
 }
 
 export function claudeComputerUse(platform: NodeJS.Platform) {

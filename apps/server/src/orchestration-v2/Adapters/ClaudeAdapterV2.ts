@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
-import { claudeComputerUse } from "./ClaudeComputerUse.ts";
+import { claudeComputerUse, computerUseAllowedInPermissionMode } from "./ClaudeComputerUse.ts";
 import {
   dynamicToolTitle,
   formatReadToolLabel,
@@ -14319,7 +14319,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onUserDialog,
             onElicitation,
             onStop,
-            ...((yield* computerUseEnabled)
+            ...(computerUseAllowedInPermissionMode(queryPolicy.permissionMode) &&
+            (yield* computerUseEnabled)
               ? { computerUsePlatform: yield* HostProcess.Platform }
               : {}),
             supportedDialogKinds: ["resume_return"],
