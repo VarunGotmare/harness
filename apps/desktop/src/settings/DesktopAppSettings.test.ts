@@ -43,11 +43,15 @@ const DesktopSettingsPatch = Schema.Struct({
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
 const encodeDesktopSettingsPatch = Schema.encodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
 
-function layerEnvironment(baseDir: string, appVersion = "0.0.17") {
+function layerEnvironment(
+  baseDir: string,
+  appVersion = "0.0.17",
+  platform: NodeJS.Platform = "darwin",
+) {
   return DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform,
     processArch: "x64",
     appVersion,
     appPath: "/repo",
@@ -71,7 +75,7 @@ const withSettings = <A, E, R>(
     E,
     R | DesktopAppSettings.DesktopAppSettings | DesktopEnvironment.DesktopEnvironment
   >,
-  options?: { readonly appVersion?: string },
+  options?: { readonly appVersion?: string; readonly platform?: NodeJS.Platform },
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -81,7 +85,7 @@ const withSettings = <A, E, R>(
     return yield* effect.pipe(
       Effect.provide(
         DesktopAppSettings.layer.pipe(
-          Layer.provideMerge(layerEnvironment(baseDir, options?.appVersion)),
+          Layer.provideMerge(layerEnvironment(baseDir, options?.appVersion, options?.platform)),
           Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
@@ -149,39 +153,41 @@ describe("DesktopSettings", () => {
       ),
   );
 
-  it.effect("runs in the background and opens at login by default, and saves only changes", () =>
-    withSettings(
-      Effect.gen(function* () {
-        const environment = yield* DesktopEnvironment.DesktopEnvironment;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const settings = yield* DesktopAppSettings.DesktopAppSettings;
-        const initial = yield* settings.load;
-        assert.isTrue(initial.runInBackground);
-        assert.isTrue(initial.openAtLogin);
+  it.effect(
+    "runs in the background but never opens at login by default, and saves only changes",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          const initial = yield* settings.load;
+          assert.isTrue(initial.runInBackground);
+          assert.isFalse(initial.openAtLogin);
 
-        assert.isFalse((yield* settings.setRunInBackground(true)).changed);
-        assert.isTrue((yield* settings.setRunInBackground(false)).changed);
-        assert.isTrue((yield* settings.setOpenAtLogin(false)).changed);
-        assert.isFalse((yield* settings.setOpenAtLogin(false)).changed);
+          assert.isFalse((yield* settings.setRunInBackground(true)).changed);
+          assert.isTrue((yield* settings.setRunInBackground(false)).changed);
+          assert.isTrue((yield* settings.setOpenAtLogin(true)).changed);
+          assert.isFalse((yield* settings.setOpenAtLogin(true)).changed);
 
-        const persisted = yield* decodeDesktopSettingsPatch(
-          yield* fileSystem.readFileString(environment.desktopSettingsPath),
-        );
-        assert.deepEqual(persisted, { runInBackground: false, openAtLogin: false });
-        const reloaded = yield* settings.load;
-        assert.isFalse(reloaded.runInBackground);
-        assert.isFalse(reloaded.openAtLogin);
-
-        yield* settings.setRunInBackground(true);
-        yield* settings.setOpenAtLogin(true);
-        assert.deepEqual(
-          yield* decodeDesktopSettingsPatch(
+          const persisted = yield* decodeDesktopSettingsPatch(
             yield* fileSystem.readFileString(environment.desktopSettingsPath),
-          ),
-          {},
-        );
-      }),
-    ),
+          );
+          assert.deepEqual(persisted, { runInBackground: false, openAtLogin: true });
+          const reloaded = yield* settings.load;
+          assert.isFalse(reloaded.runInBackground);
+          assert.isTrue(reloaded.openAtLogin);
+
+          yield* settings.setRunInBackground(true);
+          yield* settings.setOpenAtLogin(false);
+          assert.deepEqual(
+            yield* decodeDesktopSettingsPatch(
+              yield* fileSystem.readFileString(environment.desktopSettingsPath),
+            ),
+            {},
+          );
+        }),
+      ),
   );
 
   it.effect("keeps background and login defaults when their saved values are unreadable", () =>
@@ -196,8 +202,40 @@ describe("DesktopSettings", () => {
         );
         const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
         assert.isTrue(settings.runInBackground);
-        assert.isTrue(settings.openAtLogin);
+        assert.isFalse(settings.openAtLogin);
       }),
+    ),
+  );
+
+  it.effect("an update never turns open at login on for a user who did not choose it", () =>
+    withSettings(
+      Effect.gen(function* () {
+        // A settings file from before the setting existed, with other choices in it.
+        yield* writeSettingsPatch({ serverExposureMode: "network-accessible" });
+        const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).load;
+        assert.isFalse(settings.openAtLogin);
+        assert.isTrue(settings.runInBackground);
+      }),
+    ),
+  );
+
+  it.effect("defaults run in background to off on Linux, where a tray may not show", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        assert.isFalse((yield* settings.load).runInBackground);
+        assert.isTrue((yield* settings.setRunInBackground(true)).changed);
+        assert.deepEqual(
+          yield* decodeDesktopSettingsPatch(
+            yield* fileSystem.readFileString(environment.desktopSettingsPath),
+          ),
+          { runInBackground: true },
+        );
+        assert.isTrue((yield* settings.load).runInBackground);
+      }),
+      { platform: "linux" },
     ),
   );
 
@@ -289,7 +327,7 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           runInBackground: true,
-          openAtLogin: true,
+          openAtLogin: false,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
@@ -444,7 +482,7 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           runInBackground: true,
-          openAtLogin: true,
+          openAtLogin: false,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
@@ -475,7 +513,7 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           runInBackground: true,
-          openAtLogin: true,
+          openAtLogin: false,
           wslDistro: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),

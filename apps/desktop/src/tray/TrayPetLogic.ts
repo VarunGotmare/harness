@@ -91,8 +91,27 @@ export function normalizeTrayStatus(status: DesktopTrayStatus): DesktopTrayStatu
   };
 }
 
-/** Menu labels truncate long thread titles so the menu stays narrow. */
+// Control characters, and bidi embeddings, overrides and isolates (U+202A–202E, U+2066–2069)
+// plus the LRM/RLM marks, which could make a thread title read backwards or spoof the menu.
+const UNSAFE_LABEL_CHARACTERS = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/** Menu labels drop unsafe characters and truncate long thread titles so the menu stays narrow. */
 export function trayThreadLabel(title: string): string {
-  const clean = title.replace(/\s+/g, " ").trim();
+  const clean = title.replace(UNSAFE_LABEL_CHARACTERS, " ").replace(/\s+/g, " ").trim();
   return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
+}
+
+/** The largest tray frame accepted, in pixels per side. Anything bigger falls back to the logo. */
+export const MAX_TRAY_FRAME_PX = 64;
+
+export function trayFrameSizeOk(size: {
+  readonly width: number;
+  readonly height: number;
+}): boolean {
+  return (
+    size.width > 0 &&
+    size.height > 0 &&
+    size.width <= MAX_TRAY_FRAME_PX &&
+    size.height <= MAX_TRAY_FRAME_PX
+  );
 }

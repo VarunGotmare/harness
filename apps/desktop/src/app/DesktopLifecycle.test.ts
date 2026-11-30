@@ -233,13 +233,16 @@ describe("DesktopLifecycle", () => {
   );
 
   it.effect.each([
-    { platform: "win32", runInBackground: true, quits: false },
-    { platform: "linux", runInBackground: true, quits: false },
-    { platform: "win32", runInBackground: false, quits: true },
-    { platform: "darwin", runInBackground: false, quits: false },
+    { platform: "win32", runInBackground: true, trayAvailable: true, quits: false },
+    { platform: "linux", runInBackground: true, trayAvailable: true, quits: false },
+    { platform: "win32", runInBackground: false, trayAvailable: true, quits: true },
+    { platform: "darwin", runInBackground: false, trayAvailable: true, quits: false },
+    // Without a tray there is no way back to a background app, so it quits as usual.
+    { platform: "linux", runInBackground: true, trayAvailable: false, quits: true },
+    { platform: "win32", runInBackground: true, trayAvailable: false, quits: true },
   ] as const)(
-    "closing the last window on $platform with runInBackground=$runInBackground quits=$quits",
-    ({ platform, runInBackground, quits }) =>
+    "closing the last window on $platform with runInBackground=$runInBackground trayAvailable=$trayAvailable quits=$quits",
+    ({ platform, runInBackground, trayAvailable, quits }) =>
       Effect.gen(function* () {
         const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
         let quitCount = 0;
@@ -272,6 +275,7 @@ describe("DesktopLifecycle", () => {
         );
         yield* Effect.scoped(
           Effect.gen(function* () {
+            yield* Ref.set((yield* DesktopState.DesktopState).trayAvailable, trayAvailable);
             yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
             appListeners.get("window-all-closed")?.();
             yield* Effect.yieldNow;
@@ -418,4 +422,27 @@ describe("DesktopLifecycle", () => {
       ).pipe(Effect.provide(layer));
     }),
   );
+});
+
+describe("before-quit debug logging", () => {
+  it("records the event, quit phase and the stack that raised it", () => {
+    const stack = new Error("before-quit").stack;
+    const details = DesktopLifecycle.beforeQuitDebugDetails({
+      stack,
+      phase: "running",
+      quitting: false,
+    });
+    assert.equal(details.event, "before-quit");
+    assert.equal(details.phase, "running");
+    assert.equal(details.alreadyQuitting, false);
+    assert.include(String(details.stack), "before-quit");
+    assert.equal(
+      DesktopLifecycle.beforeQuitDebugDetails({
+        stack: undefined,
+        phase: "allowed",
+        quitting: true,
+      }).stack,
+      "(no stack)",
+    );
+  });
 });

@@ -27,13 +27,17 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import {
   launchedFromLoginItem,
+  loginItemQueryFor,
   loginItemSettingsFor,
+  openAtLoginShown,
   openAtLoginSupported,
+  osReportsOpenAtLogin,
   type LoginItemTarget,
 } from "./LoginItem.ts";
 import {
   EMPTY_TRAY_STATUS,
   normalizeTrayStatus,
+  trayFrameSizeOk,
   trayMode,
   trayThreadLabel,
   trayTick,
@@ -93,10 +97,14 @@ interface TrayImages {
   readonly needsYou: ReadonlyArray<Electron.NativeImage>;
 }
 
+/** Throws on an empty or oversized frame, so the caller falls back to the logo icon. */
 function frameImage(frame: DesktopTrayFrame): Electron.NativeImage {
   const image = Electron.nativeImage.createEmpty();
   image.addRepresentation({ scaleFactor: 1, dataURL: frame.x1 });
   image.addRepresentation({ scaleFactor: 2, dataURL: frame.x2 });
+  if (image.isEmpty() || !trayFrameSizeOk(image.getSize(1)) || !trayFrameSizeOk(image.getSize(2))) {
+    throw new Error("tray frame is empty or larger than 64x64 px");
+  }
   return image;
 }
 
@@ -167,16 +175,35 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
       catch: (cause) => new DesktopTrayError({ operation: "set-login-item", cause }),
     }).pipe(Effect.catch((error) => logTrayWarning(error.message, { cause: error.cause })));
   });
+  /** A user's flip of "Open at login": writes the OS login item, then remembers the choice. */
+  const setOpenAtLogin = (enabled: boolean) =>
+    applyLoginItem(enabled).pipe(Effect.andThen(appSettings.setOpenAtLogin(enabled)));
+
+  // The OS owns the login item. Startup only reads it and never re-applies the stored choice,
+  // so a user who removes VZN from their login items keeps it removed.
+  const loginQuery = loginItemQueryFor(loginTarget);
+  const readLoginItem = Effect.try({
+    try: (): Electron.LoginItemSettings | null => {
+      if (loginQuery === null) return null;
+      const options: Electron.LoginItemSettingsOptions = {};
+      if (loginQuery.path !== undefined) options.path = loginQuery.path;
+      if (loginQuery.args !== undefined) options.args = [...loginQuery.args];
+      return Electron.app.getLoginItemSettings(options);
+    },
+    catch: (cause) => new DesktopTrayError({ operation: "read-login-item", cause }),
+  }).pipe(
+    Effect.tapError((error) => logTrayWarning(error.message, { cause: error.cause })),
+    Effect.orElseSucceed(() => null),
+  );
+  const readOpenAtLogin = readLoginItem.pipe(
+    Effect.map((item) =>
+      openAtLoginShown(loginTarget, item === null ? null : osReportsOpenAtLogin(platform, item)),
+    ),
+  );
 
   const settings = yield* appSettings.get;
-  yield* applyLoginItem(settings.openAtLogin);
-  const wasOpenedAtLogin =
-    platform === "darwin" && openAtLoginSupported(loginTarget)
-      ? yield* Effect.try({
-          try: () => Electron.app.getLoginItemSettings().wasOpenedAtLogin === true,
-          catch: (cause) => new DesktopTrayError({ operation: "read-login-item", cause }),
-        }).pipe(Effect.orElseSucceed(() => false))
-      : false;
+  const startupLoginItem = yield* readLoginItem;
+  const wasOpenedAtLogin = platform === "darwin" && startupLoginItem?.wasOpenedAtLogin === true;
   if (
     settings.runInBackground &&
     launchedFromLoginItem({ target: loginTarget, argv, wasOpenedAtLogin })
@@ -203,6 +230,8 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
   );
   if (Option.isNone(created)) return;
   const tray = created.value;
+  // Closing the window may hide it to the tray only now that a tray exists.
+  yield* Ref.set(state.trayAvailable, true);
   tray.setToolTip(appName);
   if (platform === "darwin" && dev) tray.setTitle("DEV");
   else if (platform === "darwin" && fallback.isEmpty()) tray.setTitle("VZN");
@@ -284,6 +313,7 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
   const buildMenu = () => {
     const current = runSync(appSettings.get);
     const supported = openAtLoginSupported(loginTarget);
+    const openAtLogin = runSync(readOpenAtLogin);
     const threads = status.needsYouThreads.map((thread): Electron.MenuItemConstructorOptions => ({
       label: trayThreadLabel(thread.title),
       click: () => openThread(thread),
@@ -308,14 +338,10 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
       {
         label: m(msg("Open at login")),
         type: "checkbox",
-        checked: supported && current.openAtLogin,
+        checked: openAtLogin,
         enabled: supported,
-        click: (item) =>
-          run(
-            appSettings
-              .setOpenAtLogin(item.checked)
-              .pipe(Effect.andThen(applyLoginItem(item.checked)), Effect.ignoreCause),
-          ),
+        // The only path (with the Settings toggle) that writes the OS login item.
+        click: (item) => run(setOpenAtLogin(item.checked).pipe(Effect.ignoreCause)),
       },
       { type: "separator" },
       {
@@ -385,10 +411,10 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
       payload: Schema.Void,
       result: BackgroundSettings,
       handler: () =>
-        appSettings.get.pipe(
-          Effect.map((current): DesktopBackgroundSettings => ({
+        Effect.all([appSettings.get, readOpenAtLogin]).pipe(
+          Effect.map(([current, openAtLogin]): DesktopBackgroundSettings => ({
             runInBackground: current.runInBackground,
-            openAtLogin: current.openAtLogin,
+            openAtLogin,
             openAtLoginSupported: openAtLoginSupported(loginTarget),
           })),
         ),
@@ -412,8 +438,7 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
       payload: Schema.Boolean,
       result: Schema.Void,
       handler: (enabled) =>
-        appSettings.setOpenAtLogin(enabled).pipe(
-          Effect.andThen(applyLoginItem(enabled)),
+        setOpenAtLogin(enabled).pipe(
           Effect.tap(() => Effect.sync(refreshLinuxMenu)),
           Effect.asVoid,
         ),
@@ -421,10 +446,14 @@ export const installDesktopTray = Effect.fn("desktop.tray.install")(function* ()
   );
 
   yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      clearTimeout(timer);
-      if (!tray.isDestroyed()) tray.destroy();
-    }),
+    Ref.set(state.trayAvailable, false).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          clearTimeout(timer);
+          if (!tray.isDestroyed()) tray.destroy();
+        }),
+      ),
+    ),
   );
   yield* logTrayInfo("tray installed", { dev });
 });

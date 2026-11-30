@@ -1,4 +1,5 @@
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -68,6 +69,25 @@ export class DesktopLifecycle extends Context.Service<
 
 const { logInfo: logLifecycleInfo, logError: logLifecycleError } =
   makeComponentLogger("desktop-lifecycle");
+
+/**
+ * T3CODE_DESKTOP_DEBUG_QUIT=1 logs every before-quit with the stack that raised it, to find
+ * out what quits the app after its window hides. Off (and silent) unless set.
+ */
+const DebugQuitConfig = Config.Boolean("T3CODE_DESKTOP_DEBUG_QUIT").pipe(Config.withDefault(false));
+
+export function beforeQuitDebugDetails(input: {
+  readonly stack: string | undefined;
+  readonly phase: string;
+  readonly quitting: boolean;
+}): Record<string, unknown> {
+  return {
+    event: "before-quit",
+    phase: input.phase,
+    alreadyQuitting: input.quitting,
+    stack: input.stack ?? "(no stack)",
+  };
+}
 
 function addScopedListener<Args extends ReadonlyArray<unknown>>(
   target: unknown,
@@ -259,6 +279,7 @@ export const make = DesktopLifecycle.of({
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    const debugQuit = yield* DebugQuitConfig.pipe(Effect.orElseSucceed(() => false));
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -287,7 +308,18 @@ export const make = DesktopLifecycle.of({
       // Synchronous, so a window closed by this quit sees it and does not hide to the tray.
       Effect.runSyncWith(context)(
         Effect.gen(function* () {
-          yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+          const quitting = (yield* DesktopState.DesktopState).quitting;
+          if (debugQuit) {
+            yield* logLifecycleInfo(
+              "debug: before-quit",
+              beforeQuitDebugDetails({
+                stack: new Error("before-quit").stack,
+                phase: quit.phase,
+                quitting: yield* Ref.get(quitting),
+              }),
+            );
+          }
+          yield* Ref.set(quitting, true);
         }),
       );
       handleBeforeQuit(event, runEffect, quit);
@@ -308,7 +340,8 @@ export const make = DesktopLifecycle.of({
           const state = yield* DesktopState.DesktopState;
           const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
           // In background mode the tray is the way back; only an explicit quit ends the app.
-          if (settings.runInBackground) return;
+          // Without a working tray there is no way back, so the app quits as usual.
+          if (settings.runInBackground && (yield* Ref.get(state.trayAvailable))) return;
           if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
             yield* app.quit;
           }

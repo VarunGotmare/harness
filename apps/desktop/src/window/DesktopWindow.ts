@@ -894,7 +894,9 @@ export const make = Effect.gen(function* () {
         sessionEnding ||
         window.isDestroyed() ||
         runSync(Ref.get(desktopState.quitting)) ||
-        !runSync(desktopSettings.get).runInBackground
+        !runSync(desktopSettings.get).runInBackground ||
+        // No tray (or a Linux desktop that cannot show one): hiding would leave no way back.
+        !runSync(Ref.get(desktopState.trayAvailable))
       ) {
         return;
       }

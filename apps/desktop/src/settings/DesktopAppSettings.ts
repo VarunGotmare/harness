@@ -86,7 +86,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslDistro: null,
   wslOnly: false,
   runInBackground: true,
-  openAtLogin: true,
+  // Never on unless the user turns it on; see LoginItem.ts.
+  openAtLogin: false,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -201,10 +202,16 @@ export class DesktopAppSettings extends Context.Service<
   }
 >()("@t3tools/desktop/settings/DesktopAppSettings") {}
 
-export function resolveDefaultDesktopSettings(appVersion: string): DesktopSettings {
+export function resolveDefaultDesktopSettings(
+  appVersion: string,
+  platform?: NodeJS.Platform,
+): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
     updateChannel: desktopUpdateChannelOf(appVersion),
+    // Many Linux desktops (GNOME without AppIndicator) show no tray, so a hidden window
+    // would have no way back. Linux users opt in.
+    runInBackground: platform === "linux" ? false : DEFAULT_DESKTOP_SETTINGS.runInBackground,
   };
 }
 
@@ -225,8 +232,9 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
 function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
   appVersion: string,
+  platform: NodeJS.Platform | undefined,
 ): DesktopSettings {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform);
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
@@ -254,8 +262,9 @@ function normalizeDesktopSettingsDocument(
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
-    runInBackground: parsed.runInBackground !== false,
-    openAtLogin: parsed.openAtLogin !== false,
+    runInBackground: parsed.runInBackground ?? defaultSettings.runInBackground,
+    // Only an explicit choice turns it on; a missing or unreadable value is off.
+    openAtLogin: parsed.openAtLogin === true,
   };
 }
 
@@ -423,8 +432,9 @@ function readSettings(
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
   appVersion: string,
+  platform: NodeJS.Platform | undefined,
 ): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform);
 
   return fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -437,7 +447,7 @@ function readSettings(
         onNone: () => Effect.succeed(defaultSettings),
         onSome: (raw) =>
           decodeDesktopSettingsJson(raw).pipe(
-            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion)),
+            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion, platform)),
             Effect.orElseSucceed(() => defaultSettings),
           ),
       }),
@@ -567,6 +577,7 @@ export const make = Effect.gen(function* () {
         fileSystem,
         environment.desktopSettingsPath,
         environment.appVersion,
+        environment.platform,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning(
@@ -575,7 +586,7 @@ export const make = Effect.gen(function* () {
           ).pipe(
             Effect.annotateLogs({ settingsPath: environment.desktopSettingsPath }),
             Effect.andThen(Ref.set(persistenceEnabled, false)),
-            Effect.as(resolveDefaultDesktopSettings(environment.appVersion)),
+            Effect.as(resolveDefaultDesktopSettings(environment.appVersion, environment.platform)),
           ),
         ),
       );

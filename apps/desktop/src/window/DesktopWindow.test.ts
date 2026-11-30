@@ -1138,12 +1138,14 @@ describe("DesktopWindow", () => {
   );
 
   it.effect.each([
-    { runInBackground: true, quitting: false, hides: true },
-    { runInBackground: false, quitting: false, hides: false },
-    { runInBackground: true, quitting: true, hides: false },
+    { runInBackground: true, quitting: false, trayAvailable: true, hides: true },
+    { runInBackground: false, quitting: false, trayAvailable: true, hides: false },
+    { runInBackground: true, quitting: true, trayAvailable: true, hides: false },
+    // No tray (failed to create, or a Linux desktop without one): hiding would strand the user.
+    { runInBackground: true, quitting: false, trayAvailable: false, hides: false },
   ])(
-    "closing the main window with runInBackground=$runInBackground quitting=$quitting hides=$hides",
-    ({ runInBackground, quitting, hides }) =>
+    "closing the main window with runInBackground=$runInBackground quitting=$quitting trayAvailable=$trayAvailable hides=$hides",
+    ({ runInBackground, quitting, trayAvailable, hides }) =>
       Effect.gen(function* () {
         const fakeWindow = makeFakeBrowserWindow();
         const createCount = yield* Ref.make(0);
@@ -1159,6 +1161,7 @@ describe("DesktopWindow", () => {
           const desktopWindow = yield* DesktopWindow.DesktopWindow;
           yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
           if (quitting) yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+          yield* Ref.set((yield* DesktopState.DesktopState).trayAvailable, trayAvailable);
 
           const close = fakeWindow.windowListeners.get("close");
           if (!close) return yield* Effect.die("window close listener was not registered");

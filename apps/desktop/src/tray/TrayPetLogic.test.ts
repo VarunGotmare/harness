@@ -8,7 +8,9 @@ import {
   TRAY_SLEEP_AFTER_MS,
   TRAY_WORKING_FASTEST_MS,
   TRAY_WORKING_SLOWEST_MS,
+  MAX_TRAY_FRAME_PX,
   normalizeTrayStatus,
+  trayFrameSizeOk,
   trayMode,
   trayThreadLabel,
   trayTick,
@@ -91,5 +93,26 @@ describe("trayThreadLabel", () => {
   it("shortens long titles", () => {
     expect(trayThreadLabel("  short\n title ")).toBe("short title");
     expect(trayThreadLabel("x".repeat(80))).toHaveLength(48);
+  });
+
+  it("strips control and bidi characters", () => {
+    expect(trayThreadLabel("fix\u0000\u0007 the\u001b[31m bug\u007f")).toBe("fix the [31m bug");
+    expect(trayThreadLabel("invoice\u202Egpj.exe")).toBe("invoice gpj.exe");
+    expect(trayThreadLabel("\u2066a\u2067b\u2068c\u2069 \u202Ad\u202Be\u202Cf\u202D")).toBe(
+      "a b c d e f",
+    );
+    expect(trayThreadLabel("\u200Fleft\u200E")).toBe("left");
+    expect(trayThreadLabel("café 🚀 ok")).toBe("café 🚀 ok");
+  });
+});
+
+describe("trayFrameSizeOk", () => {
+  it("rejects empty and oversized frames", () => {
+    expect(trayFrameSizeOk({ width: 18, height: 18 })).toBe(true);
+    expect(trayFrameSizeOk({ width: MAX_TRAY_FRAME_PX, height: MAX_TRAY_FRAME_PX })).toBe(true);
+    expect(trayFrameSizeOk({ width: 0, height: 0 })).toBe(false);
+    expect(trayFrameSizeOk({ width: 18, height: 0 })).toBe(false);
+    expect(trayFrameSizeOk({ width: MAX_TRAY_FRAME_PX + 1, height: 18 })).toBe(false);
+    expect(trayFrameSizeOk({ width: 18, height: 4096 })).toBe(false);
   });
 });
