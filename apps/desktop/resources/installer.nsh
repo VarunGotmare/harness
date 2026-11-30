@@ -63,3 +63,13 @@
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" ""
   ${EndIf}
 !macroend
+
+!macro customUnInstall
+  # "Open at login" writes a per-user Run value named after the AppUserModelId, which for the
+  # packaged app is the appId (${APP_ID}); Task Manager keeps its on/off state under
+  # StartupApproved. Remove both on a real uninstall, not when an update replaces the app.
+  ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+  ${endIf}
+!macroend
