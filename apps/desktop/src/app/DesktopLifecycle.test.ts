@@ -18,6 +18,7 @@ import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -135,6 +136,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
       );
 
       return Effect.scoped(
@@ -207,6 +209,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(layerDesktopShutdown),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
       );
 
       yield* Effect.scoped(
@@ -227,6 +230,60 @@ describe("DesktopLifecycle", () => {
         }),
       ).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect.each([
+    { platform: "win32", runInBackground: true, trayAvailable: true, quits: false },
+    { platform: "linux", runInBackground: true, trayAvailable: true, quits: false },
+    { platform: "win32", runInBackground: false, trayAvailable: true, quits: true },
+    { platform: "darwin", runInBackground: false, trayAvailable: true, quits: false },
+    // Without a tray there is no way back to a background app, so it quits as usual.
+    { platform: "linux", runInBackground: true, trayAvailable: false, quits: true },
+    { platform: "win32", runInBackground: true, trayAvailable: false, quits: true },
+  ] as const)(
+    "closing the last window on $platform with runInBackground=$runInBackground trayAvailable=$trayAvailable quits=$quits",
+    ({ platform, runInBackground, trayAvailable, quits }) =>
+      Effect.gen(function* () {
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        let quitCount = 0;
+        const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          platform,
+          isDevelopment: false,
+          appImagePath: Option.none(),
+        } as DesktopEnvironment.DesktopEnvironment["Service"]);
+        const layer = DesktopLifecycle.layer.pipe(
+          Layer.provideMerge(
+            layerElectronApp(
+              appListeners,
+              Effect.sync(() => {
+                quitCount += 1;
+              }),
+            ),
+          ),
+          Layer.provideMerge(layerElectronTheme),
+          Layer.provideMerge(layerElectronWindow()),
+          Layer.provideMerge(layerDesktopWindow()),
+          Layer.provideMerge(layerEnvironment),
+          Layer.provideMerge(DesktopShutdown.layer),
+          Layer.provideMerge(DesktopState.layer),
+          Layer.provideMerge(
+            DesktopAppSettings.layerTest({
+              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+              runInBackground,
+            }),
+          ),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* Ref.set((yield* DesktopState.DesktopState).trayAvailable, trayAvailable);
+            yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+            appListeners.get("window-all-closed")?.();
+            yield* Effect.yieldNow;
+            yield* Effect.yieldNow;
+            assert.equal(quitCount, quits ? 1 : 0);
+          }),
+        ).pipe(Effect.provide(layer));
+      }),
   );
 
   it.effect("relaunches without the app link that launched it", () =>
@@ -251,6 +308,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
       );
 
       const options = yield* Effect.gen(function* () {
@@ -294,6 +352,7 @@ describe("DesktopLifecycle", () => {
         // Nothing marks this shutdown complete, so it stays pending.
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
       );
 
       yield* Effect.scoped(
@@ -346,6 +405,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
       );
 
       yield* Effect.scoped(
@@ -362,4 +422,27 @@ describe("DesktopLifecycle", () => {
       ).pipe(Effect.provide(layer));
     }),
   );
+});
+
+describe("before-quit debug logging", () => {
+  it("records the event, quit phase and the stack that raised it", () => {
+    const stack = new Error("before-quit").stack;
+    const details = DesktopLifecycle.beforeQuitDebugDetails({
+      stack,
+      phase: "running",
+      quitting: false,
+    });
+    assert.equal(details.event, "before-quit");
+    assert.equal(details.phase, "running");
+    assert.equal(details.alreadyQuitting, false);
+    assert.include(String(details.stack), "before-quit");
+    assert.equal(
+      DesktopLifecycle.beforeQuitDebugDetails({
+        stack: undefined,
+        phase: "allowed",
+        quitting: true,
+      }).stack,
+      "(no stack)",
+    );
+  });
 });

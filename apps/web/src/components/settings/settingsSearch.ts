@@ -769,6 +769,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "crew-motifs",
+    title: msg("Crew motifs"),
+    to: "/settings/general",
+    searchTerms: [msg("sound agent melody chime tune notes vibrate haptics finish start crew")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
@@ -882,6 +888,20 @@ export const SETTINGS_SEARCH_ITEMS = [
         "resume running active interrupted work restart reboot machine crash desktop update automatically",
       ),
     ],
+  },
+  {
+    id: "run-in-background",
+    title: msg("Run in background"),
+    to: "/settings/maintenance",
+    searchTerms: [msg("close window keep running tray menu bar hide quit agents")],
+    desktopOnly: true,
+  },
+  {
+    id: "open-at-login",
+    title: msg("Open at login"),
+    to: "/settings/maintenance",
+    searchTerms: [msg("start login startup boot launch automatically tray hidden")],
+    desktopOnly: true,
   },
   {
     id: "keep-awake-while-agents-work",

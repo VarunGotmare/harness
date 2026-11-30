@@ -165,3 +165,12 @@ export const VOICE_POPUP_UPDATE_CHANNEL = "desktop:voice-popup-update";
 export const VOICE_POPUP_LEVELS_UPDATE_CHANNEL = "desktop:voice-popup-levels-update";
 /** Main process to main renderer: the shortcut fired, or the person acted in the popup. */
 export const VOICE_POPUP_EVENT_CHANNEL = "desktop:voice-popup-event";
+
+export const GET_BACKGROUND_SETTINGS_CHANNEL = "desktop:get-background-settings";
+export const SET_RUN_IN_BACKGROUND_CHANNEL = "desktop:set-run-in-background";
+export const SET_OPEN_AT_LOGIN_CHANNEL = "desktop:set-open-at-login";
+/** Main renderer to main process: the tray pet's frames and the crew's state. */
+export const SET_TRAY_SPRITES_CHANNEL = "desktop:set-tray-sprites";
+export const SET_TRAY_STATUS_CHANNEL = "desktop:set-tray-status";
+/** Main process to main renderer: a thread picked from the tray menu. */
+export const TRAY_OPEN_THREAD_CHANNEL = "desktop:tray-open-thread";

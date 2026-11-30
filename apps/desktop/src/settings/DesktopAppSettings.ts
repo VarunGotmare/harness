@@ -41,6 +41,10 @@ export interface DesktopSettings {
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
   readonly wslOnly: boolean;
+  /** Closing the last window hides it; agents keep running and the tray brings it back. */
+  readonly runInBackground: boolean;
+  /** Registered as a login item in packaged builds; a login launch starts hidden in the tray. */
+  readonly openAtLogin: boolean;
 }
 
 export interface DesktopSettingsChange {
@@ -81,6 +85,9 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
+  runInBackground: true,
+  // Never on unless the user turns it on; see LoginItem.ts.
+  openAtLogin: false,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -109,6 +116,8 @@ const DesktopSettingsDocument = Schema.Struct({
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
   wslOnly: optionalReadableKey(Schema.Boolean),
+  runInBackground: optionalReadableKey(Schema.Boolean),
+  openAtLogin: optionalReadableKey(Schema.Boolean),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -179,6 +188,12 @@ export class DesktopAppSettings extends Context.Service<
     readonly setWslOnly: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setRunInBackground: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setOpenAtLogin: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly applyWslWindowsFallback: Effect.Effect<
       DesktopSettingsChange,
       DesktopSettingsWriteError
@@ -187,10 +202,19 @@ export class DesktopAppSettings extends Context.Service<
   }
 >()("@t3tools/desktop/settings/DesktopAppSettings") {}
 
-export function resolveDefaultDesktopSettings(appVersion: string): DesktopSettings {
+export function resolveDefaultDesktopSettings(
+  appVersion: string,
+  platform?: NodeJS.Platform,
+  isTestBuild = false,
+): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
     updateChannel: desktopUpdateChannelOf(appVersion),
+    // Many Linux desktops (GNOME without AppIndicator) show no tray, so a hidden window
+    // would have no way back. Linux users opt in. A test build is meant to be opened, tried
+    // and quit, so it never lingers in the tray unless someone turns it on.
+    runInBackground:
+      platform === "linux" || isTestBuild ? false : DEFAULT_DESKTOP_SETTINGS.runInBackground,
   };
 }
 
@@ -211,8 +235,10 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
 function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
   appVersion: string,
+  platform: NodeJS.Platform | undefined,
+  isTestBuild: boolean,
 ): DesktopSettings {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform, isTestBuild);
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
   const parsedUpdateChannel = Option.fromNullishOr(parsed.updateChannel);
   const isLegacySettings = parsed.updateChannelConfiguredByUser === undefined;
@@ -240,6 +266,9 @@ function normalizeDesktopSettingsDocument(
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
+    runInBackground: parsed.runInBackground ?? defaultSettings.runInBackground,
+    // Only an explicit choice turns it on; a missing or unreadable value is off.
+    openAtLogin: parsed.openAtLogin === true,
   };
 }
 
@@ -285,6 +314,12 @@ function toDesktopSettingsDocument(
   }
   if (settings.wslOnly !== defaults.wslOnly) {
     document.wslOnly = settings.wslOnly;
+  }
+  if (settings.runInBackground !== defaults.runInBackground) {
+    document.runInBackground = settings.runInBackground;
+  }
+  if (settings.openAtLogin !== defaults.openAtLogin) {
+    document.openAtLogin = settings.openAtLogin;
   }
 
   return document;
@@ -382,6 +417,16 @@ function setLocalEnvironmentEnabled(settings: DesktopSettings, enabled: boolean)
     : { ...settings, localEnvironmentEnabled: enabled };
 }
 
+function setRunInBackground(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.runInBackground === enabled
+    ? settings
+    : { ...settings, runInBackground: enabled };
+}
+
+function setOpenAtLogin(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.openAtLogin === enabled ? settings : { ...settings, openAtLogin: enabled };
+}
+
 function applyWslWindowsFallback(settings: DesktopSettings): DesktopSettings {
   return setWslOnly(setWslBackendEnabled(settings, false), false);
 }
@@ -391,8 +436,10 @@ function readSettings(
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
   appVersion: string,
+  platform: NodeJS.Platform | undefined,
+  isTestBuild: boolean,
 ): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  const defaultSettings = resolveDefaultDesktopSettings(appVersion, platform, isTestBuild);
 
   return fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -405,7 +452,9 @@ function readSettings(
         onNone: () => Effect.succeed(defaultSettings),
         onSome: (raw) =>
           decodeDesktopSettingsJson(raw).pipe(
-            Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion)),
+            Effect.map((parsed) =>
+              normalizeDesktopSettingsDocument(parsed, appVersion, platform, isTestBuild),
+            ),
             Effect.orElseSucceed(() => defaultSettings),
           ),
       }),
@@ -535,6 +584,8 @@ export const make = Effect.gen(function* () {
         fileSystem,
         environment.desktopSettingsPath,
         environment.appVersion,
+        environment.platform,
+        environment.isTestBuild,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning(
@@ -543,7 +594,13 @@ export const make = Effect.gen(function* () {
           ).pipe(
             Effect.annotateLogs({ settingsPath: environment.desktopSettingsPath }),
             Effect.andThen(Ref.set(persistenceEnabled, false)),
-            Effect.as(resolveDefaultDesktopSettings(environment.appVersion)),
+            Effect.as(
+              resolveDefaultDesktopSettings(
+                environment.appVersion,
+                environment.platform,
+                environment.isTestBuild,
+              ),
+            ),
           ),
         ),
       );
@@ -599,6 +656,16 @@ export const make = Effect.gen(function* () {
         return yield* persist((settings) => setLocalEnvironmentEnabled(settings, enabled));
       },
     ),
+    setRunInBackground: Effect.fn("desktop.settings.setRunInBackground")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+
+      return yield* persist((settings) => setRunInBackground(settings, enabled));
+    }),
+    setOpenAtLogin: Effect.fn("desktop.settings.setOpenAtLogin")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+
+      return yield* persist((settings) => setOpenAtLogin(settings, enabled));
+    }),
     applyWslWindowsFallback: persist(applyWslWindowsFallback).pipe(
       Effect.withSpan("desktop.settings.applyWslWindowsFallback"),
     ),
@@ -662,6 +729,12 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));
           },
         ),
+        setRunInBackground: Effect.fn("DesktopAppSettings.setRunInBackground")(function (enabled) {
+          return update((settings) => setRunInBackground(settings, enabled));
+        }),
+        setOpenAtLogin: Effect.fn("DesktopAppSettings.setOpenAtLogin")(function (enabled) {
+          return update((settings) => setOpenAtLogin(settings, enabled));
+        }),
         applyWslWindowsFallback: update(applyWslWindowsFallback),
         applyWslWindowsFallbackInMemory: update(applyWslWindowsFallback),
       });

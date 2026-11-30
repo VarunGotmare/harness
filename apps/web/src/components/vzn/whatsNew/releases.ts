@@ -55,6 +55,36 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.2",
+    steps: [
+      {
+        id: "menu-bar-pet",
+        icon: SmileIcon,
+        title: msg("Your lead lives in the menu bar"),
+        body: msg(
+          "Your lead agent's face now sits in the macOS menu bar or Windows tray. It runs faster the more agents are working, turns orange and waves when something needs you, and naps when all is quiet. Click it to show or hide VZN, or right-click for the threads waiting on you.",
+        ),
+      },
+      {
+        id: "run-in-background",
+        icon: MonitorIcon,
+        title: msg("VZN keeps working with the window closed"),
+        body: msg(
+          "Closing the window no longer stops your agents. VZN keeps running in the background, waiting in the menu bar or tray. Quit from there or the app menu to stop it. Under Settings, Maintenance you can turn this off, or have VZN open at login.",
+        ),
+      },
+      {
+        id: "crew-motifs",
+        icon: BellIcon,
+        title: msg("Hear who finished"),
+        body: msg(
+          "With notification sound on, each agent plays its own short melody when its work starts, finishes or needs you, and they all share one scale so they never clash. Preview them under Settings, Notifications. Phones get a short buzz too.",
+        ),
+        settingsPage: "/settings/general",
+      },
+    ],
+  },
+  {
     version: "0.5.1",
     steps: [
       {

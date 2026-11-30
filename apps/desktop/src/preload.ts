@@ -163,6 +163,22 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setLocalEnvironmentEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
+  getBackgroundSettings: () => ipcRenderer.invoke(IpcChannels.GET_BACKGROUND_SETTINGS_CHANNEL),
+  setRunInBackground: (enabled) =>
+    ipcRenderer.invoke(IpcChannels.SET_RUN_IN_BACKGROUND_CHANNEL, enabled),
+  setOpenAtLogin: (enabled) => ipcRenderer.invoke(IpcChannels.SET_OPEN_AT_LOGIN_CHANNEL, enabled),
+  setTraySprites: (sprites) => ipcRenderer.invoke(IpcChannels.SET_TRAY_SPRITES_CHANNEL, sprites),
+  setTrayStatus: (status) => ipcRenderer.invoke(IpcChannels.SET_TRAY_STATUS_CHANNEL, status),
+  onTrayOpenThread: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, thread: unknown) => {
+      if (typeof thread !== "object" || thread === null) return;
+      const { environmentId, threadId, title } = thread as Record<string, unknown>;
+      if (typeof environmentId !== "string" || typeof threadId !== "string") return;
+      listener({ environmentId, threadId, title: typeof title === "string" ? title : "" });
+    };
+    ipcRenderer.on(IpcChannels.TRAY_OPEN_THREAD_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.TRAY_OPEN_THREAD_CHANNEL, handler);
+  },
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
     ipcRenderer.invoke(IpcChannels.SET_CLIENT_SETTINGS_CHANNEL, settings),

@@ -415,6 +415,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -880,8 +881,35 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    // Windows ends the session without a before-quit; a hidden window must not hold it up.
+    let sessionEnding = false;
+    window.on("session-end", () => {
+      sessionEnding = true;
+    });
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      // In background mode closing hides the window, so agents, sounds and the tray keep running.
+      // The lifecycle marks quitting synchronously on before-quit, before windows get close.
+      if (
+        sessionEnding ||
+        window.isDestroyed() ||
+        runSync(Ref.get(desktopState.quitting)) ||
+        !runSync(desktopSettings.get).runInBackground ||
+        // No tray (or a Linux desktop that cannot show one): hiding would leave no way back.
+        !runSync(Ref.get(desktopState.trayAvailable))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      runFork(logWindowInfo("main window hidden; still running in the background"));
+      if (window.isFullScreen()) {
+        window.once("leave-full-screen", () => {
+          if (!window.isDestroyed()) window.hide();
+        });
+        window.setFullScreen(false);
+        return;
+      }
+      window.hide();
     });
 
     if (environment.platform === "darwin") {
@@ -1047,9 +1075,11 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
+      yield* dismissConnectingSplash;
+      // A login launch stays in the tray; activate shows the window later.
+      if (yield* Ref.get(desktopState.startHidden)) return;
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
-      yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);
     bindFirstRevealTrigger(revealSubscribers, () => {
@@ -1240,6 +1270,7 @@ export const make = Effect.gen(function* () {
     }),
     activate: Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return;
+      yield* Ref.set(desktopState.startHidden, false);
       const existingWindow = yield* currentMainWindow;
       if (Option.isSome(existingWindow)) {
         yield* revealMain(existingWindow.value);

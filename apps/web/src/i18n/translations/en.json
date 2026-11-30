@@ -3283,10 +3283,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3298,10 +3295,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -8442,6 +8436,10 @@
   "2a0148ea9068a814": "HTTPS port",
   "7f4f2ba57d3d1c76": "Enter a port from 1 to 65535.",
   "82af9c66caf2f40c": "HTTPS endpoint",
+  "074953497b07269f": "Each agent plays its own short melody when its work starts, finishes or needs you, instead of the usual alert. Phones also give a short buzz.",
+  "96c87ee1892c02b0": "Turn on a sound option above to hear crew motifs.",
+  "d4d3d7832e60eaf5": "Crew motifs",
+  "fa7abddc6635a0c7": "Preview",
   "0e0007dd7a694472": "value",
   "c9bacc3dea4ba2ba": "Choice value",
   "9f054868dad69700": "Choice label",
@@ -9945,6 +9943,11 @@
   "c259fe13ebe7dd18": "Approval for new devices is off, so a revoked device signed in to your VZN Connect account can connect again on its own.",
   "080160002915c666": "Require approval for new devices",
   "73dd0f86f5363431": "The device has to be approved here before it can connect again.",
+  "ab1ca23d43f5123d": "Closing the window keeps VZN and your agents running. The crew's face in the menu bar or tray brings it back, and Quit there or in the app menu stops it.",
+  "a579fd60e184fd50": "Run in background",
+  "6ffc5db0c42444bd": "Start VZN in the menu bar or tray when you log in, without opening a window.",
+  "f212cee52033a2a9": "Available in the installed app on macOS and Windows.",
+  "3cd7b7e1105b6bcc": "Open at login",
   "6c7762bd72cea808": "Reconnecting: {error}",
   "6cced6a88a19f1f2": "Reconnecting",
   "8cbb63fdff9fde72": "Connection failed: {error}",
@@ -12168,6 +12171,7 @@
   "6fee244945243134": "pull request inactivity auto-settle merge close sidebar",
   "f1122dcb3209f91b": "thread timeout activity sidebar",
   "c62e6427de46783e": "notification sound alert completion input approval desktop",
+  "a45e38c00d065a9c": "sound agent melody chime tune notes vibrate haptics finish start crew",
   "39267ba6064b8fac": "notification toast popup completion input approval failure",
   "21de84cd1bd293cb": "Phone notifications",
   "bded391b8bf54818": "phone mobile iphone android push home screen companion pwa",
@@ -12185,6 +12189,8 @@
   "e5e7f5e1fb1f2e4c": "subagent side chat linked thread click right panel side panel main view command ctrl middle click",
   "5b8b854de7ee6f4d": "installed cli versions newer available codex claude cursor grok fx kiro opencode",
   "64f12530d55d2ad1": "resume running active interrupted work restart reboot machine crash desktop update automatically",
+  "546b98f6bbe645f3": "close window keep running tray menu bar hide quit agents",
+  "258e72db29067d1d": "start login startup boot launch automatically tray hidden",
   "214a98497c4ed05d": "caffeinate sleep prevent stay awake power laptop lid inhibit",
   "00469926c7027e2d": "balanced performance battery saver advanced git fetch provider health refresh host power monitor idle policy",
   "54e33e572cc71746": "default workspace mode draft local worktree",
@@ -13966,7 +13972,6 @@
   "63c0947aa082c066": "This page wants to ask Claude. It runs on your Claude sign-in.",
   "c23c1f8ee3808edb": "Allow",
   "faf72ba37e10a966": "This artifact was deleted, or it is on a computer that isn't connected.",
-  "fa7abddc6635a0c7": "Preview",
   "f1a1d5bbe0c78854": "Code",
   "9b20df3e21a3d401": "Rename",
   "4fc630d6b2bf647f": "Restore",
@@ -14192,6 +14197,12 @@
   "6c6fd432560df3e6": "You're up to date. Here's what this update brings.",
   "11abf926b7c35e41": "Later",
   "4a32724beb684a1b": "Take the tour",
+  "2dffb17f11b17a34": "Your lead lives in the menu bar",
+  "252c7dfa18e5ae66": "Your lead agent's face now sits in the macOS menu bar or Windows tray. It runs faster the more agents are working, turns orange and waves when something needs you, and naps when all is quiet. Click it to show or hide VZN, or right-click for the threads waiting on you.",
+  "096bf8871817f054": "VZN keeps working with the window closed",
+  "bbc53108ee91ece6": "Closing the window no longer stops your agents. VZN keeps running in the background, waiting in the menu bar or tray. Quit from there or the app menu to stop it. Under Settings, Maintenance you can turn this off, or have VZN open at login.",
+  "2c4dfc0e58a456b5": "Hear who finished",
+  "fd96bd7db5b55f54": "With notification sound on, each agent plays its own short melody when its work starts, finishes or needs you, and they all share one scale so they never clash. Preview them under Settings, Notifications. Phones get a short buzz too.",
   "b4780ffbb364d33b": "Repositories stay in sync with GitHub",
   "79f3156bb3ac0ac9": "Repositories in a Space now fetch and fast-forward on their own, so agents always read the latest code. A Space's Context panel shows the branch each one follows and when it last synced, with a Sync button. Local changes are never overwritten.",
   "3af99be97d49cb49": "Artifacts beside the chat",
