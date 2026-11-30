@@ -14251,7 +14251,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ],
               { concurrency: "unbounded" },
             );
-          const agentAppendText = [appendSystemPromptFileText, agentInstructions]
+          const agentAppendText = [agentInstructions, appendSystemPromptFileText]
             .filter((text): text is string => text !== undefined)
             .join("\n\n");
           const closedExistingNativeThreadId = existing !== null ? existing.nativeThreadId : null;

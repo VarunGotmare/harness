@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -33,23 +35,21 @@ describe("applyArtifactUpdate", () => {
 });
 
 describe("artifact versions", () => {
-  const swapHome = (home: string | undefined) => {
-    const previous = process.env.HOME;
-    process.env.HOME = home;
-    return previous;
-  };
-  const withTempHome = Effect.acquireRelease(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      return swapHome(yield* fs.makeTempDirectoryScoped({ prefix: "vzn-artifacts-" }));
-    }),
-    (previous) => Effect.sync(() => swapHome(previous)),
-  );
-
-  effectIt.layer(NodeServices.layer)((it) => {
+  effectIt.layer(
+    Layer.merge(
+      NodeServices.layer,
+      Layer.effect(
+        HostProcess.HomeDirectory,
+        Effect.gen(function* () {
+          return yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+            prefix: "vzn-artifacts-",
+          });
+        }),
+      ).pipe(Layer.provide(NodeServices.layer)),
+    ),
+  )((it) => {
     it.effect("creates, updates, rewrites and restores, keeping every version", () =>
       Effect.gen(function* () {
-        yield* withTempHome;
         const created = yield* publishVznArtifact("project-1", "thread-1", {
           command: "create",
           title: "Launch plan",
@@ -96,20 +96,19 @@ describe("artifact versions", () => {
         const { artifacts } = yield* listVznArtifacts({ projectId: "project-1" });
         expect(artifacts).toHaveLength(1);
         expect(artifacts[0]?.versions.at(-1)).toMatchObject({ by: "user", change: "restore" });
-      }).pipe(Effect.scoped),
+      }),
     );
 
     it.effect("refuses an update whose old_str does not match", () =>
       Effect.gen(function* () {
-        yield* withTempHome;
-        yield* publishVznArtifact("project-1", "thread-1", {
+        yield* publishVznArtifact("project-2", "thread-1", {
           command: "create",
           title: "Page",
           type: "html",
           content: "<p>Hi</p>",
         });
         const error = yield* Effect.flip(
-          publishVznArtifact("project-1", "thread-1", {
+          publishVznArtifact("project-2", "thread-1", {
             command: "update",
             id: "page",
             old_str: "<p>Bye</p>",
@@ -117,7 +116,7 @@ describe("artifact versions", () => {
           }),
         );
         expect(String(error.message)).toMatch(/does not appear/);
-      }).pipe(Effect.scoped),
+      }),
     );
   });
 });
