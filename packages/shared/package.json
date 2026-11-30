@@ -523,6 +523,10 @@
       "types": "./src/codexAuthCallback.ts",
       "import": "./src/codexAuthCallback.ts"
     },
+    "./liveHome": {
+      "types": "./src/liveHome.ts",
+      "import": "./src/liveHome.ts"
+    },
     "./desktopAppScheme": {
       "types": "./src/desktopAppScheme.ts",
       "import": "./src/desktopAppScheme.ts"

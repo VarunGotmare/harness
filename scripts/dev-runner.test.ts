@@ -25,6 +25,7 @@ import { vi } from "vite-plus/test";
 import {
   checkPortAvailabilityOnHosts,
   createDevRunnerEnv,
+  DevRunnerLiveHomeError,
   findFirstAvailableOffset,
   resolveModePortOffsets,
   runDevRunnerWithInput,
@@ -537,24 +538,27 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         }),
     );
 
-    it.effect("ignores an ambient T3CODE_HOME when no home is resolved", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: { T3CODE_HOME: "/home/user/.t3" },
-          serverOffset: 0,
-          webOffset: 0,
-          t3Home: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
+    it.effect(
+      "sets ~/.vzn-dev explicitly, ignoring an ambient T3CODE_HOME, when no home is resolved",
+      () =>
+        Effect.gen(function* () {
+          const env = yield* createDevRunnerEnv({
+            mode: "dev",
+            baseEnv: { T3CODE_HOME: "/home/user/.t3" },
+            serverOffset: 0,
+            webOffset: 0,
+            t3Home: undefined,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/home/dev"));
 
-        assert.equal(env.T3CODE_HOME, undefined);
-      }),
+          const path = yield* Path.Path;
+          assert.equal(env.T3CODE_HOME, path.join("/home/dev", ".vzn-dev"));
+        }),
     );
 
     it.effect("expands a home-relative VZN home the way the server does", () =>
@@ -585,14 +589,59 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("~someone/t3-dev"), path.resolve("~someone/t3-dev"));
         assert.equal(yield* homeFor("relative/t3-dev"), path.resolve("relative/t3-dev"));
         assert.equal(yield* homeFor("/tmp/t3-dev"), path.resolve("/tmp/t3-dev"));
-        // An explicit live home would put state in the installed app's userdata; leaving it
-        // implicit selects ~/.vzn-dev/dev.
-        assert.equal(yield* homeFor("~/.t3"), undefined);
-        assert.equal(yield* homeFor("/home/dev/.t3/"), undefined);
-        assert.equal(yield* homeFor("~/.vzn"), undefined);
-        assert.equal(yield* homeFor("/home/dev/.vzn/"), undefined);
         assert.equal(yield* homeFor("~/.vzn-dev"), path.join("/home/dev", ".vzn-dev"));
+        // A live home, or anything inside one, is refused rather than silently replaced.
+        for (const live of [
+          "~/.t3",
+          "/home/dev/.t3/",
+          "~/.vzn",
+          "/home/dev/.vzn/",
+          "~/.vzn/dev",
+          "/home/dev/.vzn/userdata",
+        ]) {
+          const error = yield* Effect.flip(homeFor(live));
+          assert.instanceOf(error, DevRunnerLiveHomeError, live);
+        }
       }),
+    );
+
+    it.effect("refuses a live home reached through case, a symlink or the macOS data volume", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "dev-live-" }));
+        yield* fs.makeDirectory(path.join(home, ".vzn"));
+        yield* fs.symlink(path.join(home, ".vzn"), path.join(home, "alias"));
+        const homeFor = (t3Home: string, platform: NodeJS.Platform) =>
+          createDevRunnerEnv({
+            mode: "dev",
+            baseEnv: {},
+            serverOffset: 0,
+            webOffset: 0,
+            t3Home,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.Platform, platform),
+          );
+        for (const [candidate, platform] of [
+          [path.join(home, "alias"), "linux"],
+          [path.join(home, "alias", "dev"), "linux"],
+          [path.join(home, ".VZN"), "darwin"],
+          [path.join(home, ".Vzn", "userdata"), "win32"],
+          [`/System/Volumes/Data${path.join(home, ".vzn")}`, "darwin"],
+        ] as const) {
+          const error = yield* Effect.flip(homeFor(candidate, platform));
+          assert.instanceOf(error, DevRunnerLiveHomeError, candidate);
+        }
+        const separate = yield* homeFor(path.join(home, ".vzn-dev"), "darwin");
+        assert.equal(separate.T3CODE_HOME, path.join(home, ".vzn-dev"));
+      }).pipe(Effect.scoped),
     );
 
     it.effect("rejects a specific non-loopback --host for browser dev modes", () => {

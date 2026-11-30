@@ -132,6 +132,13 @@ const layerDesktopEnvironment = Layer.unwrap(
       processArch,
       ...metadata,
       isTestBuild: packagedBuildIdentity._tag === "Verified" && packagedBuildIdentity.isTestBuild,
+      realPath: (candidate) => {
+        try {
+          return NodeFS.realpathSync.native(candidate);
+        } catch {
+          return undefined;
+        }
+      },
     });
   }),
 );
