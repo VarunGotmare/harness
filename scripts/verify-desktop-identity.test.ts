@@ -1,84 +1,93 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds real app.asar fixtures on disk.
 import { createPackage } from "@electron/asar";
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
-import { verifyPackagedAppIdentity } from "./verify-desktop-identity.ts";
-
-const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vzn-identity-"));
-afterAll(() => NodeFS.rmSync(root, { recursive: true, force: true }));
+import { readPackagedAppIdentity, verifyPackagedAppIdentity } from "./verify-desktop-identity.ts";
 
 const plist = (bundleId: string) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n<key>CFBundleIdentifier</key>\n<string>${bundleId}</string>\n</dict></plist>\n`;
 
-let fixtureCount = 0;
-async function fixture(input: {
+const fixture = Effect.fn(function* (input: {
   readonly mac: boolean;
   readonly packageJson: Record<string, unknown>;
   readonly bundleId?: string;
 }) {
-  const appPath = NodePath.join(root, `${String(fixtureCount++)}${input.mac ? "/VZN.app" : ""}`);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "vzn-identity-" });
+  const appPath = input.mac ? path.join(root, "VZN.app") : path.join(root, "win-unpacked");
   const resources = input.mac
-    ? NodePath.join(appPath, "Contents", "Resources")
-    : NodePath.join(appPath, "resources");
-  const source = NodePath.join(root, `src-${String(fixtureCount)}`);
-  NodeFS.mkdirSync(source, { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(source, "package.json"), JSON.stringify(input.packageJson));
-  NodeFS.mkdirSync(resources, { recursive: true });
-  await createPackage(source, NodePath.join(resources, "app.asar"));
+    ? path.join(appPath, "Contents", "Resources")
+    : path.join(appPath, "resources");
+  const source = path.join(root, "source");
+  yield* fs.makeDirectory(source, { recursive: true });
+  yield* fs.writeFileString(path.join(source, "package.json"), JSON.stringify(input.packageJson));
+  yield* fs.makeDirectory(resources, { recursive: true });
+  yield* Effect.promise(() => createPackage(source, path.join(resources, "app.asar")));
   if (input.bundleId !== undefined) {
-    NodeFS.writeFileSync(NodePath.join(appPath, "Contents", "Info.plist"), plist(input.bundleId));
+    yield* fs.writeFileString(path.join(appPath, "Contents", "Info.plist"), plist(input.bundleId));
   }
   return appPath;
-}
+});
 
-describe("verifyPackagedAppIdentity", () => {
-  it("verifies a Mac release bundle and refuses it as a test build", async () => {
-    const appPath = await fixture({
-      mac: true,
-      packageJson: { name: "vzn" },
-      bundleId: "com.pxlvzn.vzn",
-    });
-    expect(verifyPackagedAppIdentity({ appPath, expectTestBuild: false })).toEqual({
-      _tag: "Verified",
-      isTestBuild: false,
-    });
-    expect(verifyPackagedAppIdentity({ appPath, expectTestBuild: true })._tag).toBe("Inconsistent");
-  });
+describe("verify-desktop-identity", () => {
+  it.effect("verifies a Mac release and refuses it as a test build", () =>
+    Effect.gen(function* () {
+      const appPath = yield* fixture({
+        mac: true,
+        packageJson: { name: "vzn" },
+        bundleId: "com.pxlvzn.vzn",
+      });
+      assert.deepStrictEqual(yield* readPackagedAppIdentity({ appPath, expectTestBuild: false }), {
+        _tag: "Verified",
+        isTestBuild: false,
+      });
+      const asTest = yield* Effect.flip(
+        verifyPackagedAppIdentity({ appPath, expectTestBuild: true }),
+      );
+      assert.strictEqual(asTest._tag, "PackagedIdentityError");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
-  it("fails a release whose bundle says test build", async () => {
-    const appPath = await fixture({
-      mac: true,
-      packageJson: { name: "vzn" },
-      bundleId: "com.pxlvzn.vzn.test",
-    });
-    expect(verifyPackagedAppIdentity({ appPath, expectTestBuild: false })._tag).toBe(
-      "Inconsistent",
-    );
-  });
+  it.effect("fails a release whose bundle id says test build", () =>
+    Effect.gen(function* () {
+      const appPath = yield* fixture({
+        mac: true,
+        packageJson: { name: "vzn" },
+        bundleId: "com.pxlvzn.vzn.test",
+      });
+      const identity = yield* readPackagedAppIdentity({ appPath, expectTestBuild: false });
+      assert.strictEqual(identity._tag, "Inconsistent");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
-  it("fails a Mac bundle without a readable Info.plist", async () => {
-    const appPath = await fixture({ mac: true, packageJson: { name: "vzn" } });
-    expect(verifyPackagedAppIdentity({ appPath, expectTestBuild: false })).toEqual({
-      _tag: "Inconsistent",
-      reason: "The app's bundle id could not be read.",
-    });
-  });
+  it.effect("fails a Mac bundle without a readable Info.plist", () =>
+    Effect.gen(function* () {
+      const appPath = yield* fixture({ mac: true, packageJson: { name: "vzn" } });
+      assert.deepStrictEqual(yield* readPackagedAppIdentity({ appPath, expectTestBuild: false }), {
+        _tag: "Inconsistent",
+        reason: "The app's bundle id could not be read.",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
-  it("reads the package.json marker from an unpacked Windows app", async () => {
-    const release = await fixture({ mac: false, packageJson: { name: "vzn" } });
-    const test = await fixture({ mac: false, packageJson: { name: "vzn", vznTestBuild: true } });
-    expect(verifyPackagedAppIdentity({ appPath: release, expectTestBuild: false })._tag).toBe(
-      "Verified",
-    );
-    expect(verifyPackagedAppIdentity({ appPath: test, expectTestBuild: false })._tag).toBe(
-      "Inconsistent",
-    );
-    expect(verifyPackagedAppIdentity({ appPath: test, expectTestBuild: true })).toEqual({
-      _tag: "Verified",
-      isTestBuild: true,
-    });
-  });
+  it.effect("reads the package.json marker from an unpacked Windows app", () =>
+    Effect.gen(function* () {
+      const release = yield* fixture({ mac: false, packageJson: { name: "vzn" } });
+      const test = yield* fixture({
+        mac: false,
+        packageJson: { name: "vzn", vznTestBuild: true },
+      });
+      yield* verifyPackagedAppIdentity({ appPath: release, expectTestBuild: false });
+      yield* verifyPackagedAppIdentity({ appPath: test, expectTestBuild: true });
+      const testAsRelease = yield* readPackagedAppIdentity({
+        appPath: test,
+        expectTestBuild: false,
+      });
+      assert.strictEqual(testAsRelease._tag, "Inconsistent");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
