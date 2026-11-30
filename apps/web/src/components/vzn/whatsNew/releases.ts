@@ -11,11 +11,11 @@ import {
   PanelLeftIcon,
   PlugIcon,
   PanelRightIcon,
+  PanelRightOpenIcon,
   ReceiptIcon,
   RocketIcon,
   SmartphoneIcon,
   SmileIcon,
-  SparklesIcon,
   UsersIcon,
   WifiIcon,
 } from "lucide-react";
@@ -58,7 +58,7 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
     steps: [
       {
         id: "artifacts",
-        icon: SparklesIcon,
+        icon: PanelRightOpenIcon,
         title: msg("Artifacts beside the chat"),
         body: msg(
           "Agents can now make artifacts, like pages, documents and diagrams, that open in a panel next to the chat. A Space's Context panel lists everything its threads have made.",
