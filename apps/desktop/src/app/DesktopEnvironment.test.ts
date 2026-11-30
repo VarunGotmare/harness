@@ -3,9 +3,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { DesktopAppBrandingSchema } from "@t3tools/contracts";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
+
+const decodeBranding = Schema.decodeUnknownSync(DesktopAppBrandingSchema);
 
 const defaultInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -82,6 +86,8 @@ describe("DesktopEnvironment", () => {
       assert.equal(test.displayName, "VZN (Test)");
       assert.equal(test.branding.stageLabel, "Test");
       assert.equal(test.appUserModelId, "com.pxlvzn.vzn.test");
+      // The window IPC sends branding through this schema; a label it rejects never reaches the UI.
+      assert.deepStrictEqual(decodeBranding(test.branding), test.branding);
 
       const release = yield* makeEnvironment({ isPackaged: true });
       assert.isFalse(release.isTestBuild);
