@@ -44,6 +44,16 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it("keeps plugin and connector settings, which can hold API keys, from read-only sessions", () => {
+    for (const method of [
+      WS_METHODS.vznPluginsList,
+      WS_METHODS.vznPluginsMcpStatus,
+      WS_METHODS.vznPluginsOptions,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthProvidersManageScope);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,
