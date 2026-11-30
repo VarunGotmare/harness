@@ -1056,7 +1056,9 @@ describe("ClaudeAdapterV2 crew handoff guard", () => {
       mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
       environment: {},
       ...(input.crew ? { crewAgents: [{ name: "thanos" }] } : {}),
-      ...(input.computerUse ? { computerUsePlatform: "darwin" as const } : {}),
+      ...(input.computerUse
+        ? { computerUseServer: { type: "stdio" as const, command: "node", args: ["main.js"] } }
+        : {}),
     });
 
   it("denies a crew agent run as a native Agent and keeps computer use's own hook", async () => {

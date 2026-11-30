@@ -3,12 +3,16 @@ import { assert, describe, it } from "@effect/vitest";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
-import { claudeComputerUse, computerUseAllowedInPermissionMode } from "./ClaudeComputerUse.ts";
+import {
+  claudeComputerUse,
+  computerUseAllowedInPermissionMode,
+  computerUseServerConfig,
+} from "./ClaudeComputerUse.ts";
 
 const TOOL = "mcp__vzn-computer__computer";
 
 function session() {
-  const { hooks } = claudeComputerUse("darwin");
+  const { hooks } = claudeComputerUse({ type: "stdio", command: "node", args: ["main.js"] });
   const pre = hooks.PreToolUse[0]!.hooks[0]! as HookCallback;
   const post = hooks.PostToolUse[0]!.hooks[0]! as HookCallback;
   const base = { session_id: "s", transcript_path: "/t.jsonl", cwd: "/w" };
@@ -109,5 +113,38 @@ describe("Claude computer use approval", () => {
     ] as const) {
       assert.isTrue(computerUseAllowedInPermissionMode(policy({ runtimeMode })), runtimeMode);
     }
+  });
+});
+
+describe("Claude computer use server", () => {
+  it("runs the locked package with VZN's own Node, never npx", () => {
+    const server = computerUseServerConfig(
+      "/Applications/VZN.app/Contents/MacOS/VZN",
+      (specifier) => {
+        assert.equal(specifier, "computer-use-mcp/package.json");
+        return "/app/node_modules/computer-use-mcp/package.json";
+      },
+    );
+    assert.deepEqual(server, {
+      type: "stdio",
+      command: "/Applications/VZN.app/Contents/MacOS/VZN",
+      args: ["/app/node_modules/computer-use-mcp/dist/main.js"],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    });
+  });
+
+  it("finds the package this build installed", () => {
+    const server = computerUseServerConfig(process.execPath);
+    assert.isDefined(server);
+    assert.include(JSON.stringify(server), "computer-use-mcp");
+    assert.notInclude(JSON.stringify(server), "npx");
+  });
+
+  it("is absent when the build lacks the package", () => {
+    assert.isUndefined(
+      computerUseServerConfig(process.execPath, () => {
+        throw new Error("Cannot find module 'computer-use-mcp/package.json'");
+      }),
+    );
   });
 });

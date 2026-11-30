@@ -6,7 +6,11 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
-import { claudeComputerUse, computerUseAllowedInPermissionMode } from "./ClaudeComputerUse.ts";
+import {
+  claudeComputerUse,
+  computerUseAllowedInPermissionMode,
+  computerUseServerConfig,
+} from "./ClaudeComputerUse.ts";
 import {
   dynamicToolTitle,
   formatReadToolLabel,
@@ -49,6 +53,7 @@ import {
   getSessionMessages,
   getSubagentMessages,
   type HookCallback,
+  type McpServerConfig,
   type McpServerStatus as ClaudeMcpServerStatus,
   query,
   resolveSettings as resolveClaudeSettings,
@@ -2610,8 +2615,8 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
-  /** The host's platform when the agent gets computer use; absent leaves it out. */
-  readonly computerUsePlatform?: NodeJS.Platform;
+  /** The computer-use server when the agent can see and control this computer. */
+  readonly computerUseServer?: McpServerConfig;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2713,9 +2718,7 @@ export function makeClaudeQueryOptions(input: {
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const computerUse =
-    input.computerUsePlatform === undefined
-      ? undefined
-      : claudeComputerUse(input.computerUsePlatform);
+    input.computerUseServer === undefined ? undefined : claudeComputerUse(input.computerUseServer);
   const mcpServers =
     computerUse === undefined
       ? input.mcpServers
@@ -14273,6 +14276,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
+          // A single executable has no Node to run the computer-use server with.
+          const computerUseServer =
+            computerUseAllowedInPermissionMode(queryPolicy.permissionMode) &&
+            !(yield* HostProcess.IsExecutable) &&
+            (yield* computerUseEnabled)
+              ? computerUseServerConfig(yield* HostProcess.ExecutablePath)
+              : undefined;
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -14319,10 +14329,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onUserDialog,
             onElicitation,
             onStop,
-            ...(computerUseAllowedInPermissionMode(queryPolicy.permissionMode) &&
-            (yield* computerUseEnabled)
-              ? { computerUsePlatform: yield* HostProcess.Platform }
-              : {}),
+            ...(computerUseServer === undefined ? {} : { computerUseServer }),
             supportedDialogKinds: ["resume_return"],
             ...(agentAppendText === "" ? {} : { appendSystemPromptFileText: agentAppendText }),
             ...(crew.length === 0 ? {} : { crewAgents: crew }),

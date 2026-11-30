@@ -82,6 +82,8 @@
         "@t3tools/web",
         "ffi-rs",
         "transcribe-cpp",
+        // Computer use runs this package's script as its own process; nothing imports it.
+        "computer-use-mcp",
       ],
     },
     "apps/desktop": {
