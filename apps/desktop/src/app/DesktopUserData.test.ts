@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
+import { isDesktopTestBuildPackageJson } from "./DesktopStatePaths.ts";
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
 it.effect.each(["t3code", "T3 Code (Alpha)"])(
@@ -41,6 +42,33 @@ it.effect.each(["t3code", "T3 Code (Alpha)"])(
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect.each(["darwin", "win32", "linux"] as const)(
+  "gives a %s test build its own profile without adopting VZN's",
+  (platform) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "vzn-test-profile-" });
+      yield* fs.makeDirectory(path.join(directory, "vzn"), { recursive: true });
+      yield* fs.writeFileString(path.join(directory, "vzn", "Local State"), "VZN's keys");
+      const resolved = yield* resolveUserDataPath({
+        appDataDirectory: directory,
+        isDevelopment: false,
+        isTestBuild: true,
+        platform,
+      });
+      assert.equal(resolved, path.join(directory, "vzn-test"));
+      assert.isFalse(yield* fs.exists(path.join(directory, "vzn-test", "Local State")));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("recognises only an explicit test build marker", () => {
+  assert.isTrue(isDesktopTestBuildPackageJson('{"name":"vzn-test","vznTestBuild":true}'));
+  assert.isFalse(isDesktopTestBuildPackageJson('{"name":"vzn"}'));
+  assert.isFalse(isDesktopTestBuildPackageJson('{"vznTestBuild":"true"}'));
+  assert.isFalse(isDesktopTestBuildPackageJson("not json"));
+});
 
 const gpuCacheDirectories = [
   "GPUCache",

@@ -28,6 +28,8 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  /** A local test build (package.json `vznTestBuild`): its own home, profile and name, no updates. */
+  readonly isTestBuild?: boolean;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -39,6 +41,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly processArch: string;
     readonly isPackaged: boolean;
     readonly isDevelopment: boolean;
+    readonly isTestBuild: boolean;
     readonly appVersion: string;
     readonly appPath: string;
     readonly resourcesPath: string;
@@ -90,10 +93,14 @@ const APP_BASE_NAME = "VZN";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
+  readonly isTestBuild?: boolean;
   readonly appVersion: string;
 }): DesktopAppStageLabel {
   if (input.isDevelopment) {
     return "Dev";
+  }
+  if (input.isTestBuild === true) {
+    return "Test";
   }
 
   return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : "Beta";
@@ -101,6 +108,7 @@ function resolveDesktopAppStageLabel(input: {
 
 export function resolveDesktopAppBranding(input: {
   readonly isDevelopment: boolean;
+  readonly isTestBuild?: boolean;
   readonly appVersion: string;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
@@ -149,6 +157,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
+  const isTestBuild = !isDevelopment && input.isTestBuild === true;
   const appDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
@@ -161,6 +170,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    isTestBuild,
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
@@ -170,6 +180,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : appRoot;
   const branding = resolveDesktopAppBranding({
     isDevelopment,
+    isTestBuild,
     appVersion: input.appVersion,
   });
   const displayName = branding.displayName;
@@ -192,6 +203,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     processArch: input.processArch,
     isPackaged: input.isPackaged,
     isDevelopment,
+    isTestBuild,
     appVersion: input.appVersion,
     appPath: input.appPath,
     resourcesPath,
@@ -230,7 +242,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     branding,
     displayName,
     appUserModelId: Option.getOrElse(config.appUserModelIdOverride, () =>
-      isDevelopment ? "com.pxlvzn.vzn.dev" : "com.pxlvzn.vzn",
+      isDevelopment ? "com.pxlvzn.vzn.dev" : isTestBuild ? "com.pxlvzn.vzn.test" : "com.pxlvzn.vzn",
     ),
     linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment),
     linuxApplicationsDir,

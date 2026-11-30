@@ -48,6 +48,7 @@ import * as DesktopBackendPool from "./backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "./backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts";
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
+import * as DesktopStatePaths from "./app/DesktopStatePaths.ts";
 import * as DesktopManagedPolicy from "./app/DesktopManagedPolicy.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
@@ -98,12 +99,22 @@ const layerDesktopEnvironment = Layer.unwrap(
     );
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
+    // Read before anything resolves a path: a test build must never open the real app's data.
+    const isTestBuild =
+      metadata.isPackaged &&
+      (yield* (yield* FileSystem.FileSystem)
+        .readFileString(`${metadata.appPath}/package.json`)
+        .pipe(
+          Effect.map(DesktopStatePaths.isDesktopTestBuildPackageJson),
+          Effect.orElseSucceed(() => false),
+        ));
     return DesktopEnvironment.layer({
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),
       platform,
       processArch,
       ...metadata,
+      isTestBuild,
     });
   }),
 );

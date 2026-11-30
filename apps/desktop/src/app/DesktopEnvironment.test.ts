@@ -72,4 +72,28 @@ describe("DesktopEnvironment", () => {
       assert.equal(production.stateDir, "/Users/alice/.vzn/userdata");
     }),
   );
+
+  it.effect("gives a packaged test build its own home, name and app id", () =>
+    Effect.gen(function* () {
+      const test = yield* makeEnvironment({ isPackaged: true, isTestBuild: true });
+      assert.isTrue(test.isTestBuild);
+      assert.equal(test.baseDir, "/Users/alice/.vzn-test");
+      assert.equal(test.stateDir, "/Users/alice/.vzn-test/userdata");
+      assert.equal(test.displayName, "VZN (Test)");
+      assert.equal(test.branding.stageLabel, "Test");
+      assert.equal(test.appUserModelId, "com.pxlvzn.vzn.test");
+
+      const release = yield* makeEnvironment({ isPackaged: true });
+      assert.isFalse(release.isTestBuild);
+      assert.equal(release.baseDir, "/Users/alice/.vzn");
+      assert.notEqual(release.displayName, "VZN (Test)");
+
+      // An explicit T3CODE_HOME still wins, as it does for every build.
+      const explicit = yield* makeEnvironment(
+        { isPackaged: true, isTestBuild: true },
+        { T3CODE_HOME: "/tmp/elsewhere" },
+      );
+      assert.equal(explicit.baseDir, "/tmp/elsewhere");
+    }),
+  );
 });

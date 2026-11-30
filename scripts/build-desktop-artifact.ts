@@ -64,6 +64,47 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.pxlvzn.vzn";
+
+/**
+ * Who a packaged app is to the OS. A release is "VZN" and updates from GitHub. A test build
+ * (`--test-build`) is a separate app, "VZN Test", that installs and runs next to VZN: its own
+ * bundle id, link scheme and package name, no update feed, and, through `vznTestBuild` in its
+ * package.json, its own home (~/.vzn-test) and Electron profile (see DesktopStatePaths.ts).
+ */
+export interface DesktopBuildIdentity {
+  readonly appId: string;
+  /** Overrides the release/nightly product name; undefined keeps it. */
+  readonly productName: string | undefined;
+  readonly artifactName: string;
+  /** The staged package.json name, which also names electron-updater's cache directory. */
+  readonly packageName: string;
+  /** Link schemes registered with the OS. */
+  readonly urlSchemes: ReadonlyArray<string>;
+  readonly testBuild: boolean;
+}
+
+export const DESKTOP_TEST_BUILD_MARKER = "vznTestBuild";
+
+export function resolveDesktopBuildIdentity(testBuild: boolean): DesktopBuildIdentity {
+  return testBuild
+    ? {
+        appId: `${DESKTOP_APP_ID}.test`,
+        productName: "VZN Test",
+        artifactName: "VZN-Test-${version}-${arch}.${ext}",
+        packageName: "vzn-test",
+        // Not t3code or t3code-dev, so links meant for VZN or the dev app never open this one.
+        urlSchemes: ["vzn-test"],
+        testBuild: true,
+      }
+    : {
+        appId: DESKTOP_APP_ID,
+        productName: undefined,
+        artifactName: "VZN-${version}-${arch}.${ext}",
+        packageName: "vzn",
+        urlSchemes: ["t3code", "t3code-dev"],
+        testBuild: false,
+      };
+}
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -189,6 +230,7 @@ interface BuildCliInput {
   readonly mockUpdates: Option.Option<boolean>;
   readonly mockUpdateServerPort: Option.Option<number>;
   readonly wslRuntime: Option.Option<string>;
+  readonly testBuild?: Option.Option<boolean>;
 }
 
 function detectHostBuildPlatform(hostPlatform: string): typeof BuildPlatform.Type | undefined {
@@ -306,9 +348,22 @@ export function requiresMacUpdateSigning(input: {
   readonly mockUpdates: boolean;
   readonly selfSignIdentity: string | undefined;
   readonly allowUnsigned: boolean;
+  /** Test builds never update, so an ad-hoc signature is all they need. */
+  readonly testBuild?: boolean;
 }): boolean {
-  if (input.platform !== "mac" || input.mockUpdates || input.allowUnsigned) return false;
+  if (input.platform !== "mac" || input.mockUpdates || input.allowUnsigned || input.testBuild) {
+    return false;
+  }
   return !input.signed || input.selfSignIdentity === undefined;
+}
+
+export class DesktopTestBuildConflictError extends Schema.TaggedError<DesktopTestBuildConflictError>()(
+  "DesktopTestBuildConflictError",
+  { flag: Schema.Literals(["--signed", "--mock-updates"]) },
+) {
+  override get message(): string {
+    return `--test-build cannot be combined with ${this.flag}: a test build is unsigned and has no update feed, so it can never be mistaken for a release.`;
+  }
 }
 
 const InvalidMockUpdateServerPortReason = Schema.Literals([
@@ -989,10 +1044,12 @@ interface ResolvedBuildOptions {
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
   readonly wslRuntime: string | undefined;
+  readonly testBuild: boolean;
 }
 
 interface StagePackageJson {
   readonly name: string;
+  readonly vznTestBuild?: true;
   readonly version: string;
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
@@ -1698,6 +1755,7 @@ const BuildEnvConfig = Config.all({
   mockUpdates: Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES").pipe(Config.withDefault(false)),
   mockUpdateServerPort: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
   wslRuntime: Config.String("T3CODE_DESKTOP_WSL_RUNTIME").pipe(Config.option),
+  testBuild: Config.Boolean("T3CODE_DESKTOP_TEST_BUILD").pipe(Config.withDefault(false)),
 });
 
 const MockUpdateServerPortSchema = Schema.NumberFromString.check(
@@ -1763,9 +1821,13 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     });
   }
   const version = mergeOptions(input.buildVersion, env.version, undefined);
-  const releaseDir = resolveBooleanFlag(input.mockUpdates, env.mockUpdates)
-    ? "release-mock"
-    : "release";
+  const testBuild = resolveBooleanFlag(input.testBuild ?? Option.none(), env.testBuild);
+  // Test builds land apart from release/, which scripts/vzn-release.ts uploads from.
+  const releaseDir = testBuild
+    ? "release-test"
+    : resolveBooleanFlag(input.mockUpdates, env.mockUpdates)
+      ? "release-mock"
+      : "release";
   const outputDir = path.resolve(
     repoRoot,
     mergeOptions(input.outputDir, env.outputDir, releaseDir),
@@ -1777,6 +1839,12 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
+  if (testBuild && signed) {
+    return yield* new DesktopTestBuildConflictError({ flag: "--signed" });
+  }
+  if (testBuild && mockUpdates) {
+    return yield* new DesktopTestBuildConflictError({ flag: "--mock-updates" });
+  }
   const configuredMockUpdateServerPort = Option.getOrUndefined(env.mockUpdateServerPort);
   const mockUpdateServerPort =
     Option.getOrUndefined(input.mockUpdateServerPort) ??
@@ -1804,6 +1872,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     mockUpdates,
     mockUpdateServerPort,
     wslRuntime,
+    testBuild,
   } satisfies ResolvedBuildOptions;
 });
 
@@ -2858,12 +2927,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  testBuild = false,
 ) {
+  const identity = resolveDesktopBuildIdentity(testBuild);
+  const productName = identity.productName ?? resolveDesktopProductName(version);
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
-    appId: DESKTOP_APP_ID,
-    productName: resolveDesktopProductName(version),
-    artifactName: "VZN-${version}-${arch}.${ext}",
+    appId: identity.appId,
+    productName,
+    artifactName: identity.artifactName,
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `vzn` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2899,7 +2971,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  // A test build ships no app-update.yml, so its updater has no feed and stays off.
+  if (!testBuild && !isDesktopPreviewVersion(version)) {
     const publishConfig = mockUpdates
       ? undefined
       : yield* resolveGitHubPublishConfig(updateChannel);
@@ -2945,25 +3018,34 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "VZN transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
-        CFBundleDocumentTypes: [
-          {
-            CFBundleTypeName: "Web page",
-            CFBundleTypeRole: "Viewer",
-            LSHandlerRank: "Alternate",
-            LSItemContentTypes: ["public.html", "public.xhtml"],
-          },
-        ],
+        // A test build stays out of that list.
+        ...(testBuild
+          ? {}
+          : {
+              CFBundleDocumentTypes: [
+                {
+                  CFBundleTypeName: "Web page",
+                  CFBundleTypeRole: "Viewer",
+                  LSHandlerRank: "Alternate",
+                  LSItemContentTypes: ["public.html", "public.xhtml"],
+                },
+              ],
+            }),
       },
       protocols: [
         {
-          name: "VZN",
-          schemes: ["t3code", "t3code-dev"],
+          name: testBuild ? "VZN Test" : "VZN",
+          schemes: [...identity.urlSchemes],
         },
-        {
-          name: "Web site URL",
-          schemes: ["http", "https"],
-          role: "Viewer",
-        },
+        ...(testBuild
+          ? []
+          : [
+              {
+                name: "Web site URL",
+                schemes: ["http", "https"],
+                role: "Viewer",
+              },
+            ]),
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
       ...(signed && macSelfSignIdentity !== undefined
@@ -2981,7 +3063,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
       // Finder caches DMG backgrounds by volume name; give each installer its own.
-      title: `${resolveDesktopProductName(version)} ${version} Installer`,
+      title: `${productName} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
       window: {
         width: 640,
@@ -3012,8 +3094,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       maintainer: "PXLVZN <vzn@users.noreply.github.com>",
       protocols: [
         {
-          name: "VZN",
-          schemes: ["t3code", "t3code-dev"],
+          name: testBuild ? "VZN Test" : "VZN",
+          schemes: [...identity.urlSchemes],
         },
       ],
       desktop: {
@@ -3726,6 +3808,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       platform: options.platform,
       signed: options.signed,
       mockUpdates: options.mockUpdates,
+      testBuild: options.testBuild,
       selfSignIdentity: Option.getOrUndefined(yield* MacSelfSignIdentityConfig),
       allowUnsigned: yield* Config.Boolean("VZN_ALLOW_UNSIGNED_MAC").pipe(
         Config.withDefault(false),
@@ -4028,8 +4111,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
+  const stageIdentity = resolveDesktopBuildIdentity(options.testBuild);
   const stagePackageJson: StagePackageJson = {
-    name: "vzn",
+    name: stageIdentity.packageName,
+    // Read at startup by apps/desktop/src/main.ts to pick the test home and profile.
+    ...(stageIdentity.testBuild ? { [DESKTOP_TEST_BUILD_MARKER]: true as const } : {}),
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -4058,6 +4144,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      options.testBuild,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4362,6 +4449,12 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   wslRuntime: Flag.String("wsl-runtime").pipe(
     Flag.withDescription(
       "Path to the Linux CLI release archive (t3-<version>-linux-x64.tar.gz) to embed as the WSL runtime of a Windows build (env: T3CODE_DESKTOP_WSL_RUNTIME).",
+    ),
+    Flag.optional,
+  ),
+  testBuild: Flag.Boolean("test-build").pipe(
+    Flag.withDescription(
+      'Build "VZN Test" (com.pxlvzn.vzn.test) into release-test/: its own home ~/.vzn-test and profile, no update feed, safe to run next to VZN (env: T3CODE_DESKTOP_TEST_BUILD).',
     ),
     Flag.optional,
   ),

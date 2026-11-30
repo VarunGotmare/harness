@@ -29,6 +29,8 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   createBuildConfig,
+  DesktopTestBuildConflictError,
+  resolveDesktopBuildIdentity,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
@@ -1599,7 +1601,130 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.isFalse(requiresMacUpdateSigning({ ...mac, signed: false, allowUnsigned: true }));
     assert.isFalse(requiresMacUpdateSigning({ ...mac, signed: false, mockUpdates: true }));
     assert.isFalse(requiresMacUpdateSigning({ ...mac, platform: "win", signed: false }));
+    assert.isFalse(requiresMacUpdateSigning({ ...mac, signed: false, testBuild: true }));
   });
+
+  it("gives test builds an identity that cannot collide with VZN or the dev app", () => {
+    const release = resolveDesktopBuildIdentity(false);
+    const test = resolveDesktopBuildIdentity(true);
+    assert.deepStrictEqual(test, {
+      appId: "com.pxlvzn.vzn.test",
+      productName: "VZN Test",
+      artifactName: "VZN-Test-${version}-${arch}.${ext}",
+      packageName: "vzn-test",
+      urlSchemes: ["vzn-test"],
+      testBuild: true,
+    });
+    assert.equal(release.appId, "com.pxlvzn.vzn");
+    assert.equal(release.packageName, "vzn");
+    assert.isUndefined(release.productName);
+    for (const scheme of test.urlSchemes) {
+      assert.notInclude(["t3code", "t3code-dev", "http", "https"], scheme);
+    }
+  });
+
+  it.effect("packages a test build as VZN Test without an update feed or web links", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.5.1",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        true,
+      );
+      assert.equal(config.appId, "com.pxlvzn.vzn.test");
+      assert.equal(config.productName, "VZN Test");
+      assert.equal(config.artifactName, "VZN-Test-${version}-${arch}.${ext}");
+      assert.isNull(config.publish);
+      const mac = config.mac as {
+        readonly protocols: ReadonlyArray<{ readonly schemes: ReadonlyArray<string> }>;
+        readonly extendInfo: Record<string, unknown>;
+      };
+      assert.deepStrictEqual(
+        mac.protocols.flatMap((protocol) => protocol.schemes),
+        ["vzn-test"],
+      );
+      assert.notProperty(mac.extendInfo, "CFBundleDocumentTypes");
+      assert.equal((config.dmg as { readonly title: string }).title, "VZN Test 0.5.1 Installer");
+
+      const release = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.5.1",
+        true,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+      );
+      assert.equal(release.appId, "com.pxlvzn.vzn");
+      assert.notEqual(release.productName, "VZN Test");
+      assert.isNotNull(release.publish);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "YuvrajxGarg/vzn" } }),
+        ),
+      ),
+    ),
+  );
+
+  const testBuildInput = {
+    platform: Option.some("mac" as const),
+    target: Option.none(),
+    arch: Option.some("arm64" as const),
+    buildVersion: Option.none(),
+    outputDir: Option.none(),
+    skipBuild: Option.none(),
+    keepStage: Option.none(),
+    signed: Option.none(),
+    verbose: Option.none(),
+    mockUpdates: Option.none(),
+    mockUpdateServerPort: Option.none(),
+    wslRuntime: Option.none(),
+    testBuild: Option.some(true),
+  };
+
+  it.effect("writes test builds to release-test, apart from release uploads", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const resolved = yield* resolveBuildOptions(testBuildInput);
+      assert.isTrue(resolved.testBuild);
+      assert.equal(path.basename(resolved.outputDir), "release-test");
+      const fromEnv = yield* resolveBuildOptions({
+        ...testBuildInput,
+        testBuild: Option.none(),
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_TEST_BUILD: "true" } }),
+          ),
+        ),
+      );
+      assert.isTrue(fromEnv.testBuild);
+    }),
+  );
+
+  it.effect("refuses to sign a test build or give it mock updates", () =>
+    Effect.gen(function* () {
+      const signed = yield* Effect.flip(
+        resolveBuildOptions({ ...testBuildInput, signed: Option.some(true) }),
+      );
+      assert.instanceOf(signed, DesktopTestBuildConflictError);
+      assert.equal(signed.flag, "--signed");
+      const mock = yield* Effect.flip(
+        resolveBuildOptions({ ...testBuildInput, mockUpdates: Option.some(true) }),
+      );
+      assert.instanceOf(mock, DesktopTestBuildConflictError);
+      assert.equal(mock.flag, "--mock-updates");
+    }),
+  );
 
   it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
     const configuration = resolveMacPasskeySigningConfiguration({
