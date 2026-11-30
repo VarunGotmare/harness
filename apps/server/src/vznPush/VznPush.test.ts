@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { pushAlertFor, threadPushMessage } from "./VznPush.ts";
+import { onePerDevice, pushAlertFor, threadPushMessage } from "./VznPush.ts";
 
 describe("pushAlertFor", () => {
   it("alerts each time a thread starts waiting on the user", () => {
@@ -35,5 +35,24 @@ describe("threadPushMessage", () => {
       url: "/env-1/thread%3Aa%20b",
       tag: "thread:thread:a b",
     });
+  });
+});
+
+describe("onePerDevice", () => {
+  it("keeps only the newest subscription from the same phone", () => {
+    const device = (endpoint: string, label: string) => ({ endpoint, label });
+    expect(
+      onePerDevice([
+        device("https://web.push.apple.com/new", "iPhone"),
+        device("https://web.push.apple.com/older", "iPhone"),
+        device("https://fcm.googleapis.com/fcm/send/a", "Android"),
+        device("https://web.push.apple.com/oldest", "iPhone"),
+        device("https://web.push.apple.com/ipad", "iPad"),
+      ]).map((kept) => kept.endpoint),
+    ).toEqual([
+      "https://web.push.apple.com/new",
+      "https://fcm.googleapis.com/fcm/send/a",
+      "https://web.push.apple.com/ipad",
+    ]);
   });
 });

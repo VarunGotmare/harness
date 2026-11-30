@@ -40,11 +40,36 @@ const SUBSCRIPTIONS_SECRET = "vzn-push-subscriptions";
 // Push services want a contact; Apple rejects mailto addresses on localhost.
 const VAPID_SUBJECT = "https://github.com/YuvrajxGarg/vzn";
 const MAX_DEVICES = 20;
+/** A thread that flickers between states inside this window buzzes once, not once per flicker. */
+const REPEAT_ALERT_MS = 60_000;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 interface StoredDevice extends VznPushSubscription {
   readonly label: string;
   readonly createdAt: string;
+}
+
+/**
+ * Each home-screen install and browser on a phone gets its own push subscription, and re-pairing
+ * or re-adding VZN to the home screen leaves the old one behind, so one phone can collect several
+ * and buzz once per copy. Keeps only the newest subscription per platform and push service.
+ */
+export function onePerDevice<D extends { readonly endpoint: string; readonly label: string }>(
+  devicesNewestFirst: ReadonlyArray<D>,
+): ReadonlyArray<D> {
+  const seen = new Set<string>();
+  return devicesNewestFirst.filter((device) => {
+    let service: string;
+    try {
+      service = new URL(device.endpoint).host;
+    } catch {
+      service = device.endpoint;
+    }
+    const key = `${device.label}\n${service}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 type AlertPhase = "waiting_for_approval" | "waiting_for_input" | "completed" | "failed";
@@ -113,6 +138,13 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const lock = yield* Semaphore.make(1);
   const phaseByThread = new Map<ThreadId, string>();
+  // Child threads waiting on the user, kept apart so the parent's own events don't flip the
+  // phase back and re-send the same approval alert each time.
+  const waitingChildren = new Map<
+    ThreadId,
+    { readonly parentId: ThreadId; readonly phase: string }
+  >();
+  const lastAlertByThread = new Map<ThreadId, { readonly body: string; readonly atMs: number }>();
 
   const fail = (message: string) => (cause: unknown) =>
     new VznPushError({
@@ -141,7 +173,7 @@ const make = Effect.gen(function* () {
     }),
   );
   const readDevices = readJson<ReadonlyArray<StoredDevice>>(SUBSCRIPTIONS_SECRET).pipe(
-    Effect.map((devices) => devices ?? []),
+    Effect.map((devices) => onePerDevice(devices ?? [])),
   );
   const updateDevices = (
     change: (devices: ReadonlyArray<StoredDevice>) => ReadonlyArray<StoredDevice>,
@@ -237,17 +269,27 @@ const make = Effect.gen(function* () {
     const shell = yield* readThread(threadId);
     if (shell === null || shell.archivedAt !== null) {
       phaseByThread.delete(threadId);
+      waitingChildren.delete(threadId);
       return;
     }
     const thread = yield* topLevelThread(shell);
     if (thread === null) return;
     // A subagent asking for approval surfaces on the thread the user started.
+    if (thread.id !== shell.id) {
+      if (shell.pendingRuntimeRequest != null) {
+        waitingChildren.set(shell.id, {
+          parentId: thread.id,
+          phase:
+            shell.pendingRuntimeRequest.kind === "user_input"
+              ? "waiting_for_input"
+              : "waiting_for_approval",
+        });
+      } else {
+        waitingChildren.delete(shell.id);
+      }
+    }
     const childWaits =
-      thread.id !== shell.id && shell.pendingRuntimeRequest != null
-        ? shell.pendingRuntimeRequest.kind === "user_input"
-          ? "waiting_for_input"
-          : "waiting_for_approval"
-        : null;
+      [...waitingChildren.values()].find((child) => child.parentId === thread.id)?.phase ?? null;
     const project = yield* projects.getById(thread.projectId);
     if (Option.isNone(project)) return;
     const environmentId = yield* serverEnvironment.getEnvironmentId;
@@ -258,16 +300,19 @@ const make = Effect.gen(function* () {
     else phaseByThread.set(thread.id, phase);
     const alert = pushAlertFor(previous, phase);
     if (alert === null) return;
-    if (alert === "completed" && isSnoozed(thread, (yield* DateTime.now).epochMilliseconds)) return;
-    yield* broadcast(
-      threadPushMessage({
-        environmentId,
-        threadId: thread.id,
-        threadTitle: thread.title,
-        projectTitle: project.value.title,
-        phase: alert,
-      }),
-    );
+    const nowMs = (yield* DateTime.now).epochMilliseconds;
+    if (alert === "completed" && isSnoozed(thread, nowMs)) return;
+    const message = threadPushMessage({
+      environmentId,
+      threadId: thread.id,
+      threadTitle: thread.title,
+      projectTitle: project.value.title,
+      phase: alert,
+    });
+    const last = lastAlertByThread.get(thread.id);
+    if (last && last.body === message.body && nowMs - last.atMs < REPEAT_ALERT_MS) return;
+    lastAlertByThread.set(thread.id, { body: message.body, atMs: nowMs });
+    yield* broadcast(message);
   });
 
   return VznPush.of({
