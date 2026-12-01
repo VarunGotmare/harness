@@ -60,6 +60,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  isTypedInChatByUser,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -659,6 +660,11 @@ type MessagesTimelineRowContent =
       continuesSteer?: boolean;
       /** The thread an assistant reply answers for, shown as a chip above it. */
       replyThreadId?: ThreadId;
+      /**
+       * The person typed the message that started this reply's turn, so a delegated child shows
+       * the reply as its answer instead of folding it as a report to the coordinator.
+       */
+      answersUser?: true;
     }
   | {
       kind: "assistant-meta";
@@ -979,6 +985,26 @@ function timelineEntryFoldRunId(entry: TimelineEntry, runlessKey: RunId | null):
     return entry.projectedItem.item.runId ?? runlessKey;
   }
   return null;
+}
+
+/**
+ * Runs whose opening message the person typed in this chat. A steer joins a run someone else
+ * started, so only the first message of a run that is not a steer names who started it.
+ */
+function deriveUserStartedRunIds(entries: ReadonlyArray<TimelineEntry>): Set<RunId> {
+  const seen = new Set<RunId>();
+  const userStarted = new Set<RunId>();
+  for (const entry of entries) {
+    if (entry.kind !== "message" || entry.message.role !== "user") continue;
+    const runId = entry.message.runId;
+    if (runId === null || seen.has(runId) || timelineEntryIsSteer(entry)) continue;
+    seen.add(runId);
+    // Resume sends an empty message, which the composer never does, and carries on the task.
+    const resume =
+      entry.message.text.trim() === "" && (entry.message.attachments?.length ?? 0) === 0;
+    if (isTypedInChatByUser(entry.message) && !resume) userStarted.add(runId);
+  }
+  return userStarted;
 }
 
 function timelineEntryIsSteer(entry: TimelineEntry): boolean {
@@ -1797,6 +1823,7 @@ export function deriveMessagesTimelineRows(
     input.usageLimitRunId ?? null,
   );
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
+  const userStartedRunIds = deriveUserStartedRunIds(timelineEntries);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
     timelineEntries,
@@ -2529,6 +2556,11 @@ export function deriveMessagesTimelineRows(
         timelineEntry.message.role === "user"
           ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
           : undefined,
+      ...(timelineEntry.message.role === "assistant" &&
+      timelineEntry.message.runId !== null &&
+      userStartedRunIds.has(timelineEntry.message.runId)
+        ? { answersUser: true as const }
+        : {}),
     });
   }
 
@@ -3147,7 +3179,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer &&
-        a.replyThreadId === bm.replyThreadId
+        a.replyThreadId === bm.replyThreadId &&
+        a.answersUser === bm.answersUser
       );
     }
   }

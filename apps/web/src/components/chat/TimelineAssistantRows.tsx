@@ -54,9 +54,16 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     (row.message.streaming || row.suppressEmptyResponse || status !== null || cards.length > 0
       ? ""
       : gt("(empty response)"));
-  // A delegated child's final reply is the report its lead reads, so it folds like one.
+  // A delegated child's final reply is the report its lead reads, so it folds like one. A reply
+  // to a message the person typed here answers them, so it reads like any other reply.
   const lead = useReportsToLead();
-  if (lead !== null && row.showAssistantMeta && !row.message.streaming && rawText.trim() !== "") {
+  if (
+    lead !== null &&
+    row.answersUser !== true &&
+    row.showAssistantMeta &&
+    !row.message.streaming &&
+    rawText.trim() !== ""
+  ) {
     return (
       <div className="min-w-0">
         <VznSentToThreadRow recipientThreadId={lead} text={rawText} />
