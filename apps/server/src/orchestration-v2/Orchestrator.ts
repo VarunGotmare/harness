@@ -31,6 +31,7 @@ import {
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  isTypedInChatByUser,
   MessageId,
   type NodeId,
   type ModelSelection,
@@ -10583,6 +10584,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const owner = followUpOwnerRun(parent.runs);
     if (owner === null || owner.rootNodeId === null) return;
+    // A question the person types in the child is answered there. A coordinator still at work
+    // tracks it so its result stays current; one that has finished or waits is not woken for it.
+    // Resume and usage-limit continuations carry on the coordinator's task, so they still report.
+    if (
+      isTypedInChatByUser(command) &&
+      command.manualContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      !isLiveRun(owner)
+    )
+      return;
     const ownerRecords = yield* projectionStore
       .getRunProviderRecords(parentThreadId, owner.id, owner.rootNodeId)
       .pipe(mapDispatchError(command));

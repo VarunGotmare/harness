@@ -1,4 +1,4 @@
-import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
+import { ScheduledTaskId, ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   CheckpointRef,
   NodeId,
@@ -75,6 +75,118 @@ describe("resolveAssistantMessageCopyState", () => {
 });
 
 describe("deriveMessagesTimelineRows", () => {
+  describe("who started a reply's turn", () => {
+    const at = "2026-12-02T00:00:00Z";
+    const lead = ThreadId.make("thread-lead");
+    const userMessage = (
+      id: string,
+      run: string,
+      fields: Partial<Extract<TimelineEntry, { kind: "message" }>["message"]>,
+    ): TimelineEntry => ({
+      kind: "message",
+      id,
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role: "user",
+        runId: RunId.make(run),
+        text: id,
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+        ...fields,
+      },
+    });
+    const reply = (id: string, run: string): TimelineEntry => ({
+      kind: "message",
+      id,
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role: "assistant",
+        runId: RunId.make(run),
+        text: `${id} text`,
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    const answersUser = (entries: TimelineEntry[]) =>
+      Object.fromEntries(
+        deriveMessagesTimelineRows({
+          timelineEntries: entries,
+          latestRun: null,
+          isWorking: false,
+          activeTurnStartedAt: null,
+          turnDiffSummaries: [],
+          supportsConversationRollback: false,
+        }).flatMap((row) =>
+          row.kind === "message" && row.message.role === "assistant"
+            ? [[row.id, row.answersUser === true]]
+            : [],
+        ),
+      );
+
+    it("marks replies to messages the person typed, not to the coordinator's", () => {
+      expect(
+        answersUser([
+          userMessage("task", "run-task", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: lead,
+          }),
+          reply("task-reply", "run-task"),
+          userMessage("ask", "run-ask", { createdBy: "user", creationSource: "web" }),
+          reply("ask-reply", "run-ask"),
+          userMessage("phone", "run-phone", { createdBy: "user", creationSource: "mobile" }),
+          reply("phone-reply", "run-phone"),
+        ]),
+      ).toEqual({ "task-reply": false, "ask-reply": true, "phone-reply": true });
+    });
+
+    it("leaves server-sent, scheduled, legacy and resume messages to the coordinator", () => {
+      expect(
+        answersUser([
+          userMessage("answer", "run-answer", { createdBy: "user", creationSource: "server" }),
+          reply("answer-reply", "run-answer"),
+          userMessage("scheduled", "run-scheduled", {
+            createdBy: "user",
+            creationSource: "web",
+            scheduledTaskId: ScheduledTaskId.make("task"),
+          }),
+          reply("scheduled-reply", "run-scheduled"),
+          userMessage("legacy", "run-legacy", {}),
+          reply("legacy-reply", "run-legacy"),
+          userMessage("resume", "run-resume", {
+            createdBy: "user",
+            creationSource: "web",
+            text: "",
+          }),
+          reply("resume-reply", "run-resume"),
+        ]),
+      ).toEqual({
+        "answer-reply": false,
+        "scheduled-reply": false,
+        "legacy-reply": false,
+        "resume-reply": false,
+      });
+    });
+
+    it("keeps a turn the coordinator started when the person steers it", () => {
+      expect(
+        answersUser([
+          userMessage("task", "run-task", { createdBy: "agent", creationSource: "mcp" }),
+          userMessage("steer", "run-task", {
+            createdBy: "user",
+            creationSource: "web",
+            inputIntent: "steer",
+          }),
+          reply("task-reply", "run-task"),
+        ]),
+      ).toEqual({ "task-reply": false });
+    });
+  });
+
   it.each([
     ["html-render", "reply-run", true],
     ["mcp-app", "reply-run", true],

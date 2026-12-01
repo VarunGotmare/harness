@@ -3662,6 +3662,84 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       }),
     );
 
+    it.effect("does not wake a finished coordinator for a question the person types", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const parentThreadId = ThreadId.make("thread:typed-question-parent");
+        const projectId = ProjectId.make("project:typed-question");
+        const parentRunId = RunId.make("run:typed-question-parent");
+        const rootNodeId = NodeId.make("node:typed-question-parent");
+        yield* seedParentWithTerminalTask({
+          threadId: parentThreadId,
+          projectId,
+          runId: parentRunId,
+          rootNodeId,
+          taskId: NodeId.make("node:typed-question-seed"),
+          deliveryState: "acknowledged",
+          now,
+        });
+        const child = yield* seedRestartCancelledChild({
+          parentThreadId,
+          projectId,
+          parentRunId,
+          rootNodeId,
+          name: "typed-question-child",
+          completionWake: "always",
+          continuationPending: false,
+          runStatus: "completed",
+          now,
+        });
+        yield* orchestrator.recoverDelegatedTasks;
+        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+          (run) => run.id === parentRunId,
+        )!;
+        yield* eventSink.write({
+          commandId: reconcileCommandId("typed-question-parent-finished"),
+          events: [
+            {
+              id: EventId.make("event:typed-question-parent-finished"),
+              type: "run.updated",
+              threadId: parentThreadId,
+              runId: parentRunId,
+              occurredAt: now,
+              payload: { ...parentRun, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        const tasksBefore = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents
+          .length;
+
+        for (const creationSource of ["web", "mobile"] as const) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource,
+            commandId: CommandId.make(`command:typed-question-${creationSource}`),
+            threadId: child.childThreadId,
+            messageId: MessageId.make(`message:typed-question-${creationSource}`),
+            text: "status?",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        }
+
+        const runs = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs;
+        for (const creationSource of ["web", "mobile"]) {
+          const run = runs.find(
+            (row) => row.userMessageId === `message:typed-question-${creationSource}`,
+          );
+          assert.isDefined(run);
+          assert.isUndefined(run?.delegatedTaskId);
+        }
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.length,
+          tasksBefore,
+        );
+      }),
+    );
+
     it.effect("settles a follow-up when its own work ends while another's still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -4057,8 +4135,10 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           const messageId = MessageId.make(`message:followup-${outcome}`);
           yield* orchestrator.dispatch({
             type: "message.dispatch",
-            createdBy: outcome === "failed" ? "user" : "agent",
-            creationSource: outcome === "failed" ? "web" : "mcp",
+            // The coordinator has finished, so a question the person types would not reopen it;
+            // see "does not wake a finished coordinator for a question the person types".
+            createdBy: "agent",
+            creationSource: "mcp",
             commandId: CommandId.make(`command:followup-send-${outcome}`),
             threadId: child.childThreadId,
             // `vzn thread send` and unscoped MCP sessions carry no sender thread.
