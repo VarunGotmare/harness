@@ -243,6 +243,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    // VZN groups threads in folders by default; the badges under test are on card rows.
+    boringSidebarEnabled: false,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
@@ -1015,7 +1017,9 @@ it("selecting a side-chat tab focuses that side chat's composer", async () => {
   await userEvent.click(mainEditor);
   await userEvent.keyboard("main draft");
 
-  await userEvent.click(screen.getByRole("button", { name: otherSide.title, exact: true }));
+  // The thread details panel lists side chats too; pick the tab.
+  const tabs = screen.getByRole("region", { name: "Workspace panel: Thread" });
+  await userEvent.click(tabs.getByRole("button", { name: otherSide.title, exact: true }));
   const otherEditor = screen.getByRole("textbox", {
     name: `Message ${otherSide.title}`,
     exact: true,
@@ -1024,7 +1028,7 @@ it("selecting a side-chat tab focuses that side chat's composer", async () => {
   await userEvent.keyboard("other draft");
   await expect.element(otherEditor).toHaveTextContent("other draft");
 
-  await userEvent.click(screen.getByRole("button", { name: side.title, exact: true }));
+  await userEvent.click(tabs.getByRole("button", { name: side.title, exact: true }));
   await expect.element(sideEditor).toHaveFocus();
   await expect.element(mainEditor).toHaveTextContent("main draft");
 });

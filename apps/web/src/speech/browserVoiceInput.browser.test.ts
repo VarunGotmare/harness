@@ -40,6 +40,9 @@ function capture() {
         createMediaStreamSource() {
           return { connect() {} };
         }
+        createAnalyser() {
+          return {};
+        }
         resume = async () => {};
         close = async () => {};
       },

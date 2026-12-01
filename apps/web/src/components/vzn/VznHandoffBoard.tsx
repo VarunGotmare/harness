@@ -296,11 +296,8 @@ function HandoffActions({
 
   const run = async (work: () => Promise<boolean>, failure: string) => {
     setBusy(true);
-    try {
-      if (!(await work())) toastManager.add({ type: "error", title: failure });
-    } finally {
-      setBusy(false);
-    }
+    const ok = await work().finally(() => setBusy(false));
+    if (!ok) toastManager.add({ type: "error", title: failure });
   };
   const tag = (resolved: boolean) =>
     run(() => resolve(thread, resolved), gt("Could not update the task"));

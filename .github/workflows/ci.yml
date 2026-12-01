@@ -84,6 +84,10 @@ jobs:
         with:
           save-pnpm-store: "false"
 
+      # The desktop tests compile the Linux libsecret helper.
+      - name: Install libsecret headers
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev
+
       # An empty list means every package with tests except the server and web, which have
       # jobs of their own.
       - name: Test
@@ -123,6 +127,10 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           save-pnpm-store: "false"
+
+      - name: Install Chromium for server browser tests
+        working-directory: apps/server
+        run: vp exec playwright-core install --with-deps chromium-headless-shell
 
       - name: Test
         working-directory: apps/server

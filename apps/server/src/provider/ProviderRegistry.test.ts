@@ -112,8 +112,11 @@ const disabledDefaultSlots = (
   );
 
 const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
-const decodeCodexSettings = Schema.decodeSync(CodexSettings);
-const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
+// VZN ships with Codex off; these probes run an enabled Codex.
+const decodeCodexSettingsSync = Schema.decodeSync(CodexSettings);
+const decodeCodexSettings = (input: Partial<typeof CodexSettings.Encoded>) =>
+  decodeCodexSettingsSync({ enabled: true, ...input });
+const defaultCodexSettings: CodexSettings = decodeCodexSettings({});
 
 process.env.T3CODE_CURSOR_ENABLED = "1";
 

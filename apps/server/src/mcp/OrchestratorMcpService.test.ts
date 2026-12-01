@@ -75,6 +75,7 @@ import { buildUnavailableProviderSnapshot } from "../provider/unavailableProvide
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { layerTestWithCodex } from "../serverSettings.testkit.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -210,7 +211,7 @@ describe("OrchestratorMcpService", () => {
               ),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -334,7 +335,7 @@ describe("OrchestratorMcpService", () => {
               : Effect.succeed(awaitsRestart),
           dispatch: () => Ref.update(dispatched, (count) => count + 1).pipe(Effect.as({} as never)),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -480,7 +481,7 @@ describe("OrchestratorMcpService", () => {
           getThreadRecords: (threadId) =>
             Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection()),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -579,7 +580,7 @@ describe("OrchestratorMcpService", () => {
           delegatedTaskResultPending: () => Effect.succeed(false),
           dispatch: () => Effect.succeed({} as never),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -704,7 +705,7 @@ describe("OrchestratorMcpService", () => {
             delegatedTaskResultPending: () => Effect.succeed(false),
             dispatch: () => Effect.succeed({} as never),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
@@ -846,7 +847,7 @@ describe("OrchestratorMcpService", () => {
             }),
           dispatch: () => Effect.succeed({} as never),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -957,7 +958,7 @@ describe("OrchestratorMcpService", () => {
               Effect.as({} as never),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -1059,7 +1060,7 @@ describe("OrchestratorMcpService", () => {
                 Effect.as({} as never),
               ),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
@@ -1168,7 +1169,7 @@ describe("OrchestratorMcpService", () => {
               ),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -1265,7 +1266,7 @@ describe("OrchestratorMcpService", () => {
               Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -1359,7 +1360,7 @@ describe("OrchestratorMcpService", () => {
                   )
                 : Effect.succeed({} as never),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
@@ -1451,7 +1452,7 @@ describe("OrchestratorMcpService", () => {
               Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -1641,7 +1642,7 @@ describe("OrchestratorMcpService", () => {
               yield* Ref.set(stoppedBelow, true);
             }),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -1917,7 +1918,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               storedEvents: [{ event: { type: "subagent.updated", payload: task() } }],
             } as never),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -2047,7 +2048,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -2179,7 +2180,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 } as never),
               ),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           providerRegistryLayer([
             providerSnapshot({
               instanceId: codexInstanceId,
@@ -2309,7 +2310,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never),
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -2364,7 +2365,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             );
           },
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([]),
         adapterRegistryLayer([]),
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
@@ -2430,7 +2431,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             ).pipe(Effect.as({} as never));
           },
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([]),
         adapterRegistryLayer([]),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -2530,7 +2531,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: () => Effect.succeed(parentProjection([])),
           }),
-          ServerSettings.layerTest({
+          layerTestWithCodex({
             providerInstances: {
               [ProviderInstanceId.make("pi")]: {
                 driver: ProviderDriverKind.make("pi"),
@@ -2737,7 +2738,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                       parentProjection([], { instanceId: codexInstanceId, model: "gpt-3" }),
                     ),
                 }),
-                ServerSettings.layerTest({
+                layerTestWithCodex({
                   favorites: [
                     { provider: codexInstanceId, model: "gpt-4" },
                     { provider: opencodeInstanceId, model: "oc/m10" },
@@ -2894,7 +2895,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 } as never;
               }),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([
               provider(availability === "already advertised" ? model : "muse-spark-1.3"),
@@ -2998,7 +2999,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never;
             }),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([opencode]),
           refreshInstance: () => Effect.succeed([opencode]),
@@ -3077,7 +3078,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never;
             }),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -3190,7 +3191,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never;
             }),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -3302,7 +3303,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 } as never;
               }),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           providerRegistryLayer([
             providerSnapshot({
               instanceId: codexInstanceId,
@@ -3372,7 +3373,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           hasReceipt: () => Effect.succeed(false),
           getThreadRecords: () => Effect.succeed(parentProjection([])),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -3434,7 +3435,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               }) as never,
             ),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           providerSnapshot({
             instanceId: codexInstanceId,
@@ -3502,7 +3503,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   )
                 : Effect.succeed({ storedEvents: [] } as never),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           providerRegistryLayer([
             providerSnapshot({
               instanceId: codexInstanceId,
@@ -3543,7 +3544,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           hasReceipt: () => Effect.succeed(false),
           getThreadRecords: () => Effect.succeed(parentProjection([])),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           {
             ...codex,
@@ -3684,7 +3685,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
       );
 
       yield* Effect.gen(function* () {
@@ -3785,7 +3786,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
         );
         const layerService = OrchestratorMcpService.layer.pipe(
           Layer.provide(
@@ -3905,7 +3906,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
         );
 
         yield* Effect.gen(function* () {
@@ -3964,7 +3965,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           layerRegistry,
           { databaseLayer: layerDatabase, runEffectWorker: false },
         );
-        const layerSettings = ServerSettings.layerTest({
+        const layerSettings = layerTestWithCodex({
           providerInstances: {
             [codexInstanceId]: { driver: "codex", enabled: true },
             [altInstanceId]: { driver: "codex", enabled: true },
@@ -4153,7 +4154,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           layerRegistry,
           { databaseLayer: layerDatabase, runEffectWorker: false },
         );
-        const layerSettings = ServerSettings.layerTest({
+        const layerSettings = layerTestWithCodex({
           providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
         });
         const layerThreads = ThreadManagementService.layer.pipe(
@@ -4419,7 +4420,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   } as never),
                 ),
             }),
-            ServerSettings.layerTest(),
+            layerTestWithCodex(),
             providerRegistryLayer([
               providerSnapshot({
                 instanceId: codexInstanceId,
@@ -4611,7 +4612,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               getThreadShell: (threadId) =>
                 Effect.succeed(threadId === boundThreadId ? boundThread : null),
             }),
-            ServerSettings.layerTest(),
+            layerTestWithCodex(),
             Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
             Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
               list: () => Effect.succeed([]),
@@ -4799,7 +4800,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                         ),
                       ),
                   }),
-                  ServerSettings.layerTest(),
+                  layerTestWithCodex(),
                   Layer.mock(ProviderRegistry.ProviderRegistry)({
                     getProviders: Effect.succeed([]),
                   }),
@@ -4887,7 +4888,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: () => Effect.succeed(null),
             }),
-            ServerSettings.layerTest(
+            layerTestWithCodex(
               defaults.environment === undefined
                 ? {}
                 : { defaultModelSelection: defaults.environment },
@@ -5257,7 +5258,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                     } as unknown as OrchestrationV2ThreadProjection),
               ),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           providerRegistryLayer([]),
           adapterRegistryLayer([]),
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
@@ -5411,7 +5412,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   } as never;
                 }),
             }),
-            ServerSettings.layerTest(),
+            layerTestWithCodex(),
             providerRegistryLayer([
               {
                 ...providerSnapshot({
@@ -5549,7 +5550,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 } as never;
               }),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           providerRegistryLayer([
             {
               ...providerSnapshot({
@@ -5662,7 +5663,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               } as never;
             }),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           {
             ...providerSnapshot({
@@ -5722,7 +5723,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Effect.succeed(threadId === parentThreadId ? parentProjection([]) : childProjection),
           dispatch: () => Effect.die("an invalid target must not dispatch"),
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         providerRegistryLayer([
           {
             ...providerSnapshot({
@@ -5781,7 +5782,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 }) as never,
               ),
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
@@ -5862,7 +5863,7 @@ describe("OrchestratorMcpService thread lookup", () => {
             sendToThread: () => Ref.update(sent, (count) => count + 1).pipe(Effect.as({} as never)),
             ...overrides,
           }),
-          ServerSettings.layerTest(),
+          layerTestWithCodex(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
@@ -6167,7 +6168,7 @@ describe("OrchestratorMcpService thread list", () => {
             } as never);
           },
         }),
-        ServerSettings.layerTest(),
+        layerTestWithCodex(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
@@ -6414,7 +6415,7 @@ describe("OrchestratorMcpService thread stop", () => {
       );
       const layerThreads = ThreadManagementService.layer.pipe(
         Layer.provideMerge(layerOrchestrator),
-        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(layerTestWithCodex()),
         Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
       );
       const layerTest = layerOrchestratorService.pipe(
@@ -6424,7 +6425,7 @@ describe("OrchestratorMcpService thread stop", () => {
             NodeServices.layer,
             NodeCrypto.layer,
             layerAdapters,
-            ServerSettings.layerTest(),
+            layerTestWithCodex(),
             Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
             Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
             Layer.mock(SecretRequests.SecretRequests)({}),

@@ -93,7 +93,16 @@ function setup() {
   state.tasks = [task];
   state.secondary = false;
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([]);
-  state.settings = DEFAULT_UNIFIED_SETTINGS;
+  // VZN turns on only Claude by default; these tasks run on Codex.
+  state.settings = {
+    ...DEFAULT_UNIFIED_SETTINGS,
+    providerInstances: {
+      [ProviderInstanceId.make("codex")]: {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+      },
+    },
+  };
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   permissions.clear();
   taskLists.clear();
@@ -207,7 +216,7 @@ function setupEffortTask() {
     options: [{ id: "reasoningEffort", value: "high" }],
   };
   state.tasks = [{ ...task, threadId: null, modelSelection: selection }];
-  state.settings = { ...DEFAULT_UNIFIED_SETTINGS, defaultModelSelection: selection };
+  state.settings = { ...state.settings, defaultModelSelection: selection };
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([
     {
       instanceId: selection.instanceId,

@@ -193,9 +193,8 @@ export function VoiceGlowSettings() {
         title: gt("Couldn’t make that visualizer"),
         description: thrownErrorMessage(error),
       });
-    } finally {
-      setGenerating(false);
     }
+    setGenerating(false);
   };
 
   const share = async () => {
