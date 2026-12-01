@@ -403,7 +403,7 @@ export function ProjectSettingsDialog({
         {stat(<T>Threads</T>, threads.length)}
         {stat(<T>Working</T>, (counts.get("running") ?? 0) + (counts.get("queued") ?? 0))}
         {stat(<T>Need you</T>, counts.get("needs-you") ?? 0)}
-        {stat(<T>Done</T>, counts.get("completed") ?? 0)}
+        {stat(<T>In review</T>, (counts.get("review") ?? 0) + (counts.get("failed") ?? 0))}
       </div>
       <Field title={<T>Threads by model</T>}>
         {byModel.size === 0 ? (

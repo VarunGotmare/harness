@@ -17,30 +17,37 @@ import {
   agentState,
   taskNumber,
   taskRouteParams,
-  taskState,
   taskTitle,
-  type TaskState,
   type VznAgent,
 } from "./agents";
+import { taskState, threadLane, type TaskState, type ThreadLane } from "./lanes";
 import { addDays, routineAgent, routineName, routineRunsBetween, whenLabel } from "./routines";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { useRoutines } from "./useRoutines";
-import { NewTaskDialog, TaskViewSwitch, VznPage } from "./VznParts";
+import { BackgroundHintLabel, NewTaskDialog, TaskViewSwitch, VznPage } from "./VznParts";
 
-const DONE_SHOWN = 20;
+const FINISHED_SHOWN = 20;
 
-type Column = "scheduled" | TaskState;
+type Column = "scheduled" | ThreadLane;
 
 const COLUMN_TONE: Record<Column, string> = {
   scheduled: "#6aa6ff",
-  queued: "#9a9aa0",
-  running: "#f5c84c",
-  "needs-you": "#f0a33a",
-  failed: "#f2667f",
-  completed: "#3ecf8e",
+  working: "#f5c84c",
+  waiting: "#f0a33a",
+  review: "#a78bfa",
+  finished: "#3ecf8e",
 };
 
-/** Every agent task as a card, in a column for where it stands, with the next routine runs first. */
+const STATE_TONE: Record<TaskState, string> = {
+  queued: COLUMN_TONE.working,
+  running: COLUMN_TONE.working,
+  "needs-you": COLUMN_TONE.waiting,
+  failed: "#f2667f",
+  review: COLUMN_TONE.review,
+  finished: COLUMN_TONE.finished,
+};
+
+/** Every agent task as a card, in a lane for where it stands, with the next routine runs first. */
 export function VznBoardPage() {
   const gt = useGT();
   const { agents, byAgent, threads, projects, startTask } = useAgentWorkspace();
@@ -59,13 +66,39 @@ export function VznBoardPage() {
     .toSorted((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, 12);
   const open = threads.filter((thread) => thread.archivedAt === null);
-  // Queued work is about to run, so it shares the running column.
-  const byState = (state: TaskState) =>
-    open.filter((thread) => {
-      const current = taskState(thread);
-      return current === state || (state === "running" && current === "queued");
-    });
-  const done = byState("completed");
+  const inLane = (lane: ThreadLane) => open.filter((thread) => threadLane(thread) === lane);
+  const card = (thread: EnvironmentThreadShell) => (
+    <TaskCard
+      key={`${thread.environmentId}:${thread.id}`}
+      thread={thread}
+      threads={threads}
+      agents={agents}
+      state={taskState(thread)}
+    />
+  );
+  const laneLabel: Record<ThreadLane, string> = {
+    working: gt("Working"),
+    waiting: gt("Waiting for you"),
+    review: gt("In review"),
+    finished: gt("Finished"),
+  };
+  const finished = inLane("finished").toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const activeLanes = (["working", "waiting", "review"] as const).map((lane) => {
+    const list = inLane(lane).toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return {
+      id: lane,
+      label: laneLabel[lane],
+      count: list.length,
+      body:
+        list.length === 0 ? (
+          <EmptyColumn>
+            <T>Nothing here</T>
+          </EmptyColumn>
+        ) : (
+          list.map(card)
+        ),
+    };
+  });
 
   const columns: ReadonlyArray<{ id: Column; label: string; count: number; body: ReactNode }> = [
     {
@@ -88,55 +121,20 @@ export function VznBoardPage() {
           ))
         ),
     },
-    ...(["running", "needs-you", "failed"] as const).map((state) => {
-      const list = byState(state);
-      return {
-        id: state,
-        label: {
-          running: gt("Running"),
-          "needs-you": gt("Needs you"),
-          failed: gt("Failed"),
-        }[state],
-        count: list.length,
-        body:
-          list.length === 0 ? (
-            <EmptyColumn>
-              <T>Nothing here</T>
-            </EmptyColumn>
-          ) : (
-            list.map((thread) => (
-              <TaskCard
-                key={`${thread.environmentId}:${thread.id}`}
-                thread={thread}
-                threads={threads}
-                agents={agents}
-                state={taskState(thread)}
-              />
-            ))
-          ),
-      };
-    }),
+    ...activeLanes,
     {
-      id: "completed",
-      label: gt("Done"),
-      count: done.length,
+      id: "finished",
+      label: laneLabel.finished,
+      count: finished.length,
       body: (
         <>
-          {done.slice(0, DONE_SHOWN).map((thread) => (
-            <TaskCard
-              key={`${thread.environmentId}:${thread.id}`}
-              thread={thread}
-              threads={threads}
-              agents={agents}
-              state="completed"
-            />
-          ))}
-          {done.length > DONE_SHOWN ? (
+          {finished.slice(0, FINISHED_SHOWN).map(card)}
+          {finished.length > FINISHED_SHOWN ? (
             <Link to="/tasks" className="px-1 text-muted-foreground text-xs hover:underline">
-              {gt("{count} more in the list", { count: done.length - DONE_SHOWN })}
+              {gt("{count} more in the list", { count: finished.length - FINISHED_SHOWN })}
             </Link>
           ) : null}
-          {done.length === 0 ? (
+          {finished.length === 0 ? (
             <EmptyColumn>
               <T>Nothing here</T>
             </EmptyColumn>
@@ -151,7 +149,8 @@ export function VznBoardPage() {
       title={gt("Board")}
       subtitle={
         <T>
-          <Var>{open.length}</Var> open tasks · <Var>{upcoming.length}</Var> routines due this week
+          <Var>{open.length - finished.length}</Var> open tasks · <Var>{upcoming.length}</Var>{" "}
+          routines due this week
         </T>
       }
       actions={
@@ -229,12 +228,13 @@ function TaskCard({
         void navigate({ to: "/task/$taskEnvironmentId/$taskId", params: taskRouteParams(thread) })
       }
       className="flex cursor-pointer flex-col gap-2 rounded-lg border bg-card p-3 text-left shadow-xs transition-colors hover:border-foreground/20"
-      style={{ borderLeft: `2px solid ${COLUMN_TONE[state]}` }}
+      style={{ borderLeft: `2px solid ${STATE_TONE[state]}` }}
     >
       <span className="font-mono text-3xs text-muted-foreground">
         {gt("TASK-{number}", { number: taskNumber(thread, threads) })}
       </span>
       <span className="line-clamp-2 text-sm leading-snug">{taskTitle(thread)}</span>
+      <BackgroundHintLabel thread={thread} />
       <span className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
         {agent ? (
           <span className="inline-flex min-w-0 items-center gap-1.5">

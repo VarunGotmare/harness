@@ -94,8 +94,8 @@ describe("shipEvents", () => {
     });
   });
 
-  it("counts a task marked done without a pull request", () => {
-    expect(shipEvents([thread({ source: { tags: ["vzn:done"] } })], [BOB])).toMatchObject([
+  it("counts a task resolved without a pull request", () => {
+    expect(shipEvents([thread({ settledOverride: "settled" })], [BOB])).toMatchObject([
       { key: "e1:t1:done", scale: "small", pullRequestNumber: null },
     ]);
   });
@@ -113,9 +113,9 @@ describe("shipEvents", () => {
       ],
     });
     expect(shipEvents([open], [BOB])).toEqual([]);
-    expect(
-      shipEvents([thread({ title: "Untagged", source: { tags: ["vzn:done"] } })], [BOB]),
-    ).toEqual([]);
+    expect(shipEvents([thread({ title: "Untagged", settledOverride: "settled" })], [BOB])).toEqual(
+      [],
+    );
   });
 });
 

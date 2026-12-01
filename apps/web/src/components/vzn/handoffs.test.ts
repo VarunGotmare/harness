@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { toVznAgent } from "./agents";
 import { handoffAction, handoffStage, listHandoffs } from "./handoffs";
-import { SPACE_DONE_TAG } from "./spaces";
 
 const lead = toVznAgent({ name: "homelander", lead: true, filePath: "", prompt: "" } as never);
 const batman = toVznAgent({ name: "batman", filePath: "", prompt: "" } as never);
@@ -31,6 +30,7 @@ const thread = (
     readonly asks?: boolean;
     readonly branch?: string | null;
     readonly pullRequests?: ReadonlyArray<unknown>;
+    readonly settled?: boolean;
   } = {},
 ) =>
   ({
@@ -43,6 +43,7 @@ const thread = (
     source: { tags: options.tags ?? [] },
     archivedAt: null,
     deletedAt: null,
+    settledOverride: options.settled ? "settled" : null,
     hasPendingApprovals: false,
     hasPendingUserInput: options.asks === true,
     runtime: options.runtime ?? null,
@@ -68,7 +69,9 @@ describe("handoffs", () => {
       stuck: true,
     });
     expect(stage(thread("fin")).stage).toBe("review");
-    expect(stage(thread("tag", { tags: [SPACE_DONE_TAG] })).stage).toBe("shipped");
+    // Resolving settles the thread; the old done tag alone no longer finishes it.
+    expect(stage(thread("resolved", { settled: true })).stage).toBe("shipped");
+    expect(stage(thread("tag", { tags: ["vzn:done"] })).stage).toBe("review");
     expect(stage(thread("merged", { pullRequests: [pr("merged")] })).stage).toBe("shipped");
   });
 
@@ -96,7 +99,7 @@ describe("handoffs", () => {
     expect(action(thread("draft", { pullRequests: [pr("open", { isDraft: true })] }))).toBe(null);
     expect(action(thread("branch", { branch: "vzn/dig" }))).toBe("open-pr");
     expect(action(thread("plain"))).toBe("done");
-    expect(action(thread("tag", { tags: [SPACE_DONE_TAG] }))).toBe("reopen");
+    expect(action(thread("resolved", { settled: true }))).toBe("reopen");
     expect(action(thread("merged", { pullRequests: [pr("merged")] }))).toBe(null);
   });
 });

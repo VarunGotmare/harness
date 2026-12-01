@@ -13,9 +13,7 @@ import { useState } from "react";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { pullRequestEnvironment } from "../../state/pullRequests";
-import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
@@ -32,7 +30,7 @@ import {
   type Handoff,
   type HandoffStage,
 } from "./handoffs";
-import { SPACE_DONE_TAG } from "./spaces";
+import { useResolveThread } from "./useResolveThread";
 import { useLiveVerbLabel, useTaskLive } from "./useTaskLive";
 import { ApproveButton } from "./VznApprovals";
 
@@ -44,9 +42,9 @@ function useHandoffStageLabel() {
     ({
       handed: gt("Handed off"),
       working: gt("Working"),
-      "needs-you": gt("Needs you"),
-      review: gt("Review"),
-      shipped: gt("Shipped"),
+      "needs-you": gt("Waiting for you"),
+      review: gt("In review"),
+      shipped: gt("Finished"),
     })[stage];
 }
 
@@ -220,7 +218,7 @@ function HandoffCard({
                 })
               : stage === "review"
                 ? gt("Finished · ready for review")
-                : gt("Done");
+                : gt("Finished");
   const open = () =>
     void navigate({ to: "/task/$taskEnvironmentId/$taskId", params: taskRouteParams(thread) });
 
@@ -289,7 +287,7 @@ function HandoffActions({
 }) {
   const gt = useGT();
   const openLink = useOpenLink(null);
-  const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+  const resolve = useResolveThread();
   const runAction = useAtomCommand(pullRequestEnvironment.runAction, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -304,14 +302,8 @@ function HandoffActions({
       setBusy(false);
     }
   };
-  const tag = (tagged: boolean) =>
-    run(async () => {
-      const result = await setTag({
-        environmentId: thread.environmentId,
-        input: { threadId: thread.id, tag: SPACE_DONE_TAG, tagged },
-      });
-      return result._tag === "Success";
-    }, gt("Could not update the task"));
+  const tag = (resolved: boolean) =>
+    run(() => resolve(thread, resolved), gt("Could not update the task"));
   const send = (text: string) =>
     run(
       async () => (agent ? onSend(thread, agent, text) : false),

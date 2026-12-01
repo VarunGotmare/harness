@@ -78,9 +78,9 @@ export function shipEvents(
         scale: shipScale(lines, true),
       });
     }
-    if (merged.length > 0) continue;
-    // A task closed without a pull request ships when it reaches the board's Shipped column.
-    if (handoffStage(thread, null).stage !== "shipped") continue;
+    // A task with no pull request ships when you resolve it; a closed, unmerged one never does.
+    if (visibleThreadPullRequests(thread.pullRequests).length > 0) continue;
+    if (handoffStage(thread).stage !== "shipped") continue;
     const at = parseMs(thread.updatedAt);
     if (at === null) continue;
     events.push({

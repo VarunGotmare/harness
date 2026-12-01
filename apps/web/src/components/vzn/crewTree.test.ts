@@ -163,7 +163,7 @@ describe("buildCrewTree", () => {
     expect(tree[0]!.children.map((node) => [node.name, crewNodeState(node.thread)])).toEqual([
       ["Robin", "running"],
       ["Alfred", "running"],
-      ["Batman · 1", "completed"],
+      ["Batman · 1", "review"],
     ]);
   });
 

@@ -70,7 +70,7 @@ const DOT_TONE: Record<SpaceThreadState, string> = {
   // The ring has a gap (transparent top border) so it reads as a spinner; it must also spin.
   working:
     "border-2 border-info border-t-transparent bg-transparent motion-safe:visible-animate-spin",
-  idle: "border border-muted-foreground/60 bg-transparent",
+  review: "border border-violet-500 bg-transparent",
   done: "bg-success",
 };
 

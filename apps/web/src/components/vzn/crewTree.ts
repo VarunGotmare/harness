@@ -75,10 +75,11 @@ export function crewNodeState(
   native?: NativeSubagentStatus,
 ): TaskState {
   const state = taskState(thread);
-  if (state !== "completed" || !isNative(thread)) return state;
+  const ended = state === "review" || state === "finished";
+  if (!ended || !isNative(thread)) return state;
   if (native) {
     if (ACTIVE_RUN.has(native.status)) return "running";
-    return native.status === "failed" ? "failed" : "completed";
+    return native.status === "failed" ? "failed" : state;
   }
   const { activityRunStatus, status } = thread.source;
   const live =
@@ -90,7 +91,7 @@ export function crewNodeState(
 
 function endedAt(thread: EnvironmentThreadShell, native?: NativeSubagentStatus): string | null {
   const state = crewNodeState(thread, native);
-  if (state !== "completed" && state !== "failed") return null;
+  if (state !== "review" && state !== "finished" && state !== "failed") return null;
   return native?.completedAt ?? thread.latestRun?.completedAt ?? thread.updatedAt;
 }
 

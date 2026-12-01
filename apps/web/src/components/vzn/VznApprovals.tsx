@@ -85,13 +85,15 @@ export function VznAgentToasts({
       });
     }
     const run = thread.latestRun;
-    if (run?.completedAt && (state === "completed" || state === "failed")) {
+    if (run?.completedAt && state !== "needs-you" && state !== "running" && state !== "queued") {
       list.push({
         key: `end:${thread.id}:${run.runId}`,
         title:
           state === "failed"
             ? gt("{name} hit a problem", { name: agent.label })
-            : gt("{name} finished", { name: agent.label }),
+            : state === "review"
+              ? gt("{name} has something to review", { name: agent.label })
+              : gt("{name} finished", { name: agent.label }),
         visual: state === "failed" ? "failed" : "session",
         thread,
       });
