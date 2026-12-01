@@ -90,7 +90,10 @@ import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  DELEGATED_CHILD_RESULT_INSTRUCTIONS,
+  T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -953,6 +956,23 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
+  });
+
+  it("tells only delegated children how to report back to a parent", () => {
+    const append = (delegated: boolean) =>
+      (
+        ClaudeAdapterV2.makeClaudeQueryOptions({
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          nativeThreadId: "native-thread-claude-report-back",
+          resume: false,
+          cwd: "/workspace",
+          mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+          delegated,
+        }).systemPrompt as { readonly append?: string }
+      ).append ?? "";
+    assert.notInclude(append(false), DELEGATED_CHILD_RESULT_INSTRUCTIONS);
+    assert.include(append(false), "## VZN orchestration");
+    assert.include(append(true), DELEGATED_CHILD_RESULT_INSTRUCTIONS);
   });
 
   it("logs --settings key names without their values", () => {

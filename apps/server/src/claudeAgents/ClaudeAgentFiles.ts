@@ -510,6 +510,23 @@ function projectNotesInstructions(notes: {
     .join("\n\n");
 }
 
+/** Everything VZN appends to a Claude thread's system prompt, in order. Pure so the prompt budget can measure it. */
+export function threadInstructions(input: {
+  readonly agents: ReadonlyArray<ClaudeAgentFile>;
+  readonly thread: Parameters<typeof claudeAgentInstructions>[1] & {
+    readonly projectId?: string | undefined;
+  };
+  readonly notes: Parameters<typeof projectNotesInstructions>[0] | null;
+  readonly modsGuidePath: string;
+}): string {
+  const notes = input.notes === null ? null : projectNotesInstructions(input.notes);
+  const mods = vznModsInstructions(input.modsGuidePath);
+  const artifacts = input.thread.projectId === undefined ? null : vznArtifactsInstructions();
+  return [claudeAgentInstructions(input.agents, input.thread), notes, mods, artifacts]
+    .filter((part): part is string => part !== undefined && part !== null)
+    .join("\n\n");
+}
+
 export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
   function* (thread: {
     readonly title: string;
@@ -521,15 +538,15 @@ export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.inst
     const notes =
       thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
         ? null
-        : projectNotesInstructions({
+        : {
             ...(yield* readProjectNotes(thread.projectId)),
             memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
-          });
-    const mods = vznModsInstructions(yield* ensureVznModsGuide());
-    const artifacts = thread.projectId === undefined ? null : vznArtifactsInstructions();
-    const parts = [claudeAgentInstructions(agents, thread), notes, mods, artifacts].filter(
-      (part): part is string => part !== undefined && part !== null,
-    );
-    return parts.join("\n\n");
+          };
+    return threadInstructions({
+      agents,
+      thread,
+      notes,
+      modsGuidePath: yield* ensureVznModsGuide(),
+    });
   },
 );
