@@ -63,7 +63,12 @@ function makeHarness(
     layerRegistry,
     { databaseLayer: layerDatabase, runEffectWorker: false },
   );
-  const layerServerSettings = ServerSettings.layerTest({});
+  // VZN enables only Claude by default; these tests run on a Codex instance.
+  const layerServerSettings = ServerSettings.layerTest({
+    providerInstances: {
+      [modelSelection.instanceId]: { driver: adapter.driver, enabled: true },
+    },
+  });
   const layerThreadManagement = ThreadManagement.layer.pipe(
     Layer.provide(layerOrchestrator),
     Layer.provide(layerServerSettings),
