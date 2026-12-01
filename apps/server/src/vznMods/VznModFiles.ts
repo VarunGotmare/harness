@@ -171,7 +171,10 @@ target, timer, trending-up, trophy, waves, zap.
 ## Panels: index.html
 
 A panel is one self-contained HTML page in \`index.html\` (under 512 KB). VZN shows it in a sandbox:
-no network, no external scripts, styles or fonts, no access to VZN's page. Inline all CSS and JS and
+no network requests, no external scripts, styles or fonts, no forms or nested frames, no access to
+VZN's page. In the desktop app the page also cannot navigate away from itself; in a browser it
+still can (an accepted risk), so never rely on the sandbox to keep data a panel reads private. Inline
+all CSS and JS and
 draw charts with inline SVG or canvas. Use VZN's colours so it fits the app: CSS variables
 --vzn-bg, --vzn-card, --vzn-fg, --vzn-muted, --vzn-border, --vzn-accent, --vzn-success, --vzn-warning,
 --vzn-danger and --vzn-font are set on :root, and the page background is already --vzn-bg.
@@ -198,6 +201,9 @@ Data can change; refresh on an interval of 30 seconds or more if the panel shows
 kind "theme", with config.tokens mapping VZN's CSS variables to colours, for example
 { "--background": "#0b0b0c", "--foreground": "#ededed", "--card": "#161617", "--primary": "#6aa6ff",
 "--muted-foreground": "#a1a1a6", "--border": "#262628", "--accent": "#202022" }.
+Values must be colours; font tokens may also be font lists, radius and spacing tokens lengths
+(px, rem, em, %, numbers), and shadow tokens plain shadows of lengths and colours. Anything else,
+including url() and image-set(), is ignored with a warning in the console.
 One theme is on at a time; turning one on in Settings > Mods turns the others off.
 
 ## Visualizers

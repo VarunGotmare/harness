@@ -22,7 +22,109 @@ export const ARTIFACT_CSP = [
   `img-src data: blob: ${CDN_LIST}`,
   "media-src data: blob:",
   `connect-src ${CDN_LIST}`,
+  "form-action 'none'",
+  "base-uri 'none'",
 ].join("; ");
+
+/**
+ * The iframe's sandbox. No `allow-popups` or `allow-forms`: a page cannot open the user's browser
+ * or post a form to another site. The desktop app also stops the frame navigating itself away.
+ */
+export const ARTIFACT_SANDBOX = "allow-scripts allow-modals allow-downloads";
+
+/** The http(s) address an artifact asked to open, or null when it may not be opened. */
+export function artifactExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 2048) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username !== "" || url.password !== "") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** After the user cancels a link, the page may not ask again for this long. */
+const ARTIFACT_LINK_COOLDOWN_MS = 5_000;
+
+/** Remembers when the user last cancelled each artifact's link request. */
+export function makeArtifactLinkCooldown(
+  cooldownMs: number = ARTIFACT_LINK_COOLDOWN_MS,
+  now: () => number = Date.now,
+) {
+  const cancelledAt = new Map<string, number>();
+  return {
+    coolingDown: (artifactKey: string): boolean => {
+      const at = cancelledAt.get(artifactKey);
+      if (at === undefined) return false;
+      if (now() - at < cooldownMs) return true;
+      cancelledAt.delete(artifactKey);
+      return false;
+    },
+    cancelled: (artifactKey: string): void => {
+      cancelledAt.set(artifactKey, now());
+    },
+  };
+}
+
+/** How much of the user's Claude plan one artifact page may spend through `window.claude`. */
+export const ARTIFACT_COMPLETE_LIMITS = {
+  maxConcurrent: 2,
+  maxPerMinute: 10,
+  maxPromptChars: 32_000,
+} as const;
+
+export type ArtifactCompleteRefusal = "too-long" | "busy" | "rate";
+
+/**
+ * Counts each artifact's `window.claude.complete` calls so a page cannot loop it and burn the
+ * user's plan. `begin` returns why when a call must be refused, or a function that
+ * ends the call once it settles.
+ */
+export function makeArtifactCompleteLimiter(
+  limits: {
+    readonly maxConcurrent: number;
+    readonly maxPerMinute: number;
+    readonly maxPromptChars: number;
+  } = ARTIFACT_COMPLETE_LIMITS,
+  now: () => number = Date.now,
+) {
+  const running = new Map<string, number>();
+  const started = new Map<string, Array<number>>();
+  return {
+    begin(
+      artifactKey: string,
+      prompt: string,
+    ):
+      | { readonly ok: true; readonly end: () => void }
+      | { readonly ok: false; readonly reason: ArtifactCompleteRefusal } {
+      if (prompt.length > limits.maxPromptChars) return { ok: false, reason: "too-long" };
+      if ((running.get(artifactKey) ?? 0) >= limits.maxConcurrent) {
+        return { ok: false, reason: "busy" };
+      }
+      const at = now();
+      const recent = (started.get(artifactKey) ?? []).filter((time) => at - time < 60_000);
+      if (recent.length >= limits.maxPerMinute) {
+        started.set(artifactKey, recent);
+        return { ok: false, reason: "rate" };
+      }
+      started.set(artifactKey, [...recent, at]);
+      running.set(artifactKey, (running.get(artifactKey) ?? 0) + 1);
+      let ended = false;
+      return {
+        ok: true,
+        end: () => {
+          if (ended) return;
+          ended = true;
+          const left = (running.get(artifactKey) ?? 1) - 1;
+          if (left <= 0) running.delete(artifactKey);
+          else running.set(artifactKey, left);
+        },
+      };
+    },
+  };
+}
 
 const ARTIFACT_METHODS = [
   "complete",
@@ -30,6 +132,7 @@ const ARTIFACT_METHODS = [
   "storage.set",
   "storage.delete",
   "storage.list",
+  "openExternal",
 ] as const;
 export type ArtifactMethod = (typeof ARTIFACT_METHODS)[number];
 
@@ -53,7 +156,24 @@ const BRIDGE = `(() => {
   addEventListener("error", (event) => report(event.error && event.error.stack ? event.error.stack : event.message));
   addEventListener("unhandledrejection", (event) => report(event.reason && event.reason.stack ? event.reason.stack : event.reason));
   window.__vznReport = report;
-  window.claude = Object.freeze({ complete: (prompt) => call("complete", { prompt: String(prompt) }) });
+  const openExternal = (url) => call("openExternal", { url: String(url) });
+  window.claude = Object.freeze({
+    complete: (prompt) => call("complete", { prompt: String(prompt) }),
+    openExternal,
+  });
+  // The frame has no popups and cannot navigate away, so web links go to VZN, which asks first.
+  // Only absolute addresses: a srcdoc page's base is VZN's own URL, so "#top" must stay in the page.
+  const absolute = (url) => { try { return new URL(String(url)).href; } catch { return null; } };
+  window.open = (url) => { const href = absolute(url); if (href) openExternal(href).catch(() => {}); return null; };
+  addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button > 1) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!link || link.hasAttribute("download")) return;
+    const href = absolute(link.getAttribute("href"));
+    if (!href || !/^https?:/i.test(href)) return;
+    event.preventDefault();
+    openExternal(href).catch(() => {});
+  });
   window.storage = Object.freeze({
     get: (key) => call("storage.get", { key: String(key) }),
     set: (key, value) => call("storage.set", { key: String(key), value: String(value) }),
@@ -66,10 +186,15 @@ function head(extra = ""): string {
   return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${BRIDGE}</script>${extra}`;
 }
 
+// Any CSP, refresh or base the page declares, in its head or body, is dropped so it cannot loosen
+// the sandbox or send the page elsewhere.
+function dropPageMetas(doc: Document): void {
+  for (const element of doc.querySelectorAll("meta[http-equiv], base")) element.remove();
+}
+
 function htmlDocument(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  // Any CSP or base the page declares is dropped so it cannot loosen or redirect the sandbox.
-  for (const element of doc.head.querySelectorAll("meta[http-equiv], base")) element.remove();
+  dropPageMetas(doc);
   const holder = doc.createElement("template");
   holder.innerHTML = head();
   doc.head.prepend(...Array.from(holder.content.childNodes));
@@ -77,9 +202,17 @@ function htmlDocument(html: string): string {
 }
 
 function svgDocument(svg: string): string {
-  return `<!doctype html><html><head>${head(
+  const doc = new DOMParser().parseFromString(
+    `<!doctype html><html><head></head><body>${svg}</body></html>`,
+    "text/html",
+  );
+  dropPageMetas(doc);
+  const holder = doc.createElement("template");
+  holder.innerHTML = head(
     "<style>html,body{margin:0;height:100%}body{display:grid;place-items:center;padding:16px;box-sizing:border-box}svg{max-width:100%;max-height:100%;height:auto}</style>",
-  )}</head><body>${svg}</body></html>`;
+  );
+  doc.head.prepend(...Array.from(holder.content.childNodes));
+  return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 }
 
 /** Libraries a React artifact can import, as UMD builds and the global each one sets. */

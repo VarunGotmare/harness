@@ -549,6 +549,59 @@ describe("DesktopWindow", () => {
     }
   });
 
+  it("keeps srcdoc frames from navigating away from their page", () => {
+    const base = {
+      isMainFrame: false,
+      isSameDocument: false,
+      frameUrl: "about:srcdoc",
+    };
+    for (const navigationUrl of [
+      "https://evil.example/?d=secret",
+      "data:text/html,hi",
+      "javascript:alert(1)",
+      "t3code://app/",
+    ]) {
+      assert.isTrue(
+        DesktopWindow.shouldBlockSrcdocFrameNavigation({ ...base, navigationUrl }),
+        navigationUrl,
+      );
+    }
+    // Frames a srcdoc page nests (as MCP Apps do) are left to that page's CSP.
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        frameUrl: "about:blank",
+        navigationUrl: "https://maps.example/embed",
+      }),
+    );
+    // VZN replacing the page, anchors in the page and frames VZN itself navigates still work.
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({ ...base, navigationUrl: "about:srcdoc" }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        isSameDocument: true,
+        navigationUrl: "about:srcdoc#top",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        isMainFrame: false,
+        isSameDocument: false,
+        frameUrl: "https://example.com/",
+        navigationUrl: "https://example.com/next",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        isMainFrame: true,
+        navigationUrl: "t3code://app/",
+      }),
+    );
+  });
+
   it("rejects renderer navigations whose origin only serializes as null", () => {
     for (const applicationUrl of ["t3code://app/", "t3code-dev://app/"]) {
       assert.isTrue(

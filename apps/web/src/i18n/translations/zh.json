@@ -13967,6 +13967,21 @@
   "9e8b7675aab946c3": "Show",
   "f6054e945c774ad9": "Pages, documents and diagrams agents make here show up in this list.",
   "844f77d03183fa25": "This chat",
+  "93667d3d992b78ce": "This prompt is too long for window.claude.complete (over {count} characters).",
+  "e18c00415acd87dd": "This page already has {count} window.claude.complete calls running. Wait for one to finish.",
+  "20101d6b35c755d7": "This page called window.claude.complete {count} times in the last minute, the most VZN allows. Try again in a minute.",
+  "2c7256d3147e97a7": "Artifacts can only open http and https links.",
+  "e620970180c31e6e": "This page is already waiting to open a link.",
+  "218b69b2751d288f": [
+    "This page wants to open ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " in your browser."
+  ],
+  "c69b41a5e6b69d11": "You cancelled a link from this page. Wait a few seconds before it can ask again.",
   "89a25af7805ba6c2": "Claude couldn't answer. Check that Claude is signed in on this computer.",
   "addea434377b5f46": "Couldn't copy",
   "3831c9cbdedcf9e9": "Restored version {n} as version {m}",
