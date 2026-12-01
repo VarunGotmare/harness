@@ -174,7 +174,7 @@ export function makeStreamingTimelineFixture(text = "") {
       ...base("history-work", historyRunId, 1),
       type: "command_execution",
       status: "failed",
-      input: "vp test",
+      input: "vp check",
       output: "Test failed",
       exitCode: 1,
     },

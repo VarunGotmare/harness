@@ -1457,7 +1457,7 @@ describe("HTML renders in the timeline", () => {
   const command = (id: string, second: number): OrchestrationV2TurnItem => ({
     ...base(id, second),
     type: "command_execution",
-    input: "vp test run",
+    input: "ls src",
   });
   const turn = (render: OrchestrationV2TurnItem) => {
     const items: OrchestrationV2TurnItem[] = [

@@ -239,9 +239,8 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
         title: gt("Could not send your choice"),
         description: error instanceof Error ? error.message : undefined,
       });
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
   return (
     <div className="mt-2 grid gap-2 rounded-lg bg-muted/40 px-3 py-2" data-delegate-choices="">

@@ -124,6 +124,10 @@ jobs:
         with:
           save-pnpm-store: "false"
 
+      - name: Install Chromium for server browser tests
+        working-directory: apps/server
+        run: vp exec playwright-core install --with-deps chromium-headless-shell
+
       - name: Test
         working-directory: apps/server
         env:
