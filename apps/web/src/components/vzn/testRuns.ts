@@ -1,6 +1,12 @@
 import type { OrchestrationV2PlanStep, OrchestrationV2TurnItem } from "@t3tools/contracts";
 
-import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
+import {
+  actionCardFor,
+  SETUP_SEGMENT,
+  TEST_COMMAND,
+  type ActionCard,
+  type ActionStatus,
+} from "./actionCards";
 import { commandPhrase, type CommandPhrase, type LiveTranslate } from "./liveStatus";
 
 export type TestRunCard = Extract<ActionCard, { kind: "tests" }>;
@@ -51,6 +57,94 @@ export function summarizeTestRuns(cards: ReadonlyArray<TestRunCard>): TestRunsSu
   if (latest === undefined) return null;
   const running = cards.some((card) => card.status === "running");
   return { runs: cards.length, latest, status: running ? "running" : latest.status };
+}
+
+/** Flags whose value narrows a run to some tests: a name pattern or a test project. */
+const TARGET_FLAG =
+  /^(?:-t|-k|-g|--grep|--testNamePattern|--test-name-pattern|--project|--filter)$/;
+
+/**
+ * What a run narrowed itself to: the files, filters and name patterns after its test command, in
+ * order, or "" for a whole-suite run. `--project unit`, `foo.test.ts` and `-t "name"` all count.
+ */
+export function testRunTarget(command: string): string {
+  const segment = command
+    .split(/&&|\|\||;|\n|\|/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0 && !SETUP_SEGMENT.test(part) && TEST_COMMAND.test(` ${part}`));
+  if (segment === undefined) return "";
+  const match = TEST_COMMAND.exec(` ${segment}`)!;
+  const rest = ` ${segment}`.slice(match.index + match[0].length);
+  const tokens = rest.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  const targets: string[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
+    if (/[<>]/.test(token) || token === "run" || token === "--") continue;
+    const [flag, inline] = token.split(/=(.*)/s);
+    if (TARGET_FLAG.test(flag!)) {
+      const value = inline ?? tokens[++index];
+      if (value !== undefined) targets.push(`${flag} ${value.replace(/^["']|["']$/g, "")}`);
+      continue;
+    }
+    if (token.startsWith("-")) continue;
+    // After another flag a bare word is likely its value (`--reporter dot`); a path is still a target.
+    const previous = tokens[index - 1];
+    if (previous?.startsWith("-") && !previous.includes("=") && !/[/.]/.test(token)) continue;
+    targets.push(token.replace(/^["']|["']$/g, ""));
+  }
+  return targets.join(" ");
+}
+
+/**
+ * Runs of the same suite share a key: where they ran ("Server") and what they narrowed to, so a
+ * one-file re-run gets its own row instead of hiding a failed full run.
+ */
+function testRunSuiteKey(card: TestRunCard): string {
+  return `${card.area ?? ""}\u0000${testRunTarget(card.command)}`;
+}
+
+/** A short label for a narrowed run: file names without their folders. */
+export function testRunTargetLabel(card: TestRunCard): string | null {
+  const target = testRunTarget(card.command);
+  if (target === "") return null;
+  return target
+    .split(" ")
+    .map((part) => part.split("/").at(-1)!)
+    .join(" ");
+}
+
+export interface TestRunSuite<T> {
+  readonly key: string;
+  /** Every run of this suite, oldest first; the last one is the suite's result. */
+  readonly runs: ReadonlyArray<T>;
+}
+
+/**
+ * A turn's test runs, one entry per suite in the order each suite first ran, so re-running the
+ * same tests updates one row instead of adding another.
+ */
+export function groupTestRunsBySuite<T>(
+  entries: ReadonlyArray<T>,
+  cardOf: (entry: T) => TestRunCard | null,
+): ReadonlyArray<TestRunSuite<T>> {
+  const suites = new Map<string, T[]>();
+  for (const entry of entries) {
+    const card = cardOf(entry);
+    if (card === null) continue;
+    const key = testRunSuiteKey(card);
+    const runs = suites.get(key);
+    if (runs === undefined) suites.set(key, [entry]);
+    else runs.push(entry);
+  }
+  return [...suites].map(([key, runs]) => ({ key, runs }));
+}
+
+/** How a set of suites stands, from each one's newest run: any running, else any failed. */
+export function checksStatus(latest: ReadonlyArray<TestRunCard>): ActionStatus | null {
+  if (latest.length === 0) return null;
+  if (latest.some((card) => card.status === "running")) return "running";
+  if (latest.some((card) => card.status === "failed" || (card.failed ?? 0) > 0)) return "failed";
+  return "done";
 }
 
 export interface LiveActivityItem {

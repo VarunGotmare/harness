@@ -3,8 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { testRunArea } from "./actionCards";
 import {
+  checksStatus,
   deriveLiveActivity,
+  groupTestRunsBySuite,
   summarizeTestRuns,
+  testRunTarget,
+  testRunTargetLabel,
   testRunCard,
   testRunCounts,
   testRunTitle,
@@ -133,6 +137,69 @@ describe("summarizeTestRuns", () => {
     expect(
       summarizeTestRuns([card("pnpm test", "", "running"), card("pnpm test", "4 passed")])?.status,
     ).toBe("running");
+  });
+});
+
+describe("groupTestRunsBySuite", () => {
+  it("folds repeated runs of a suite into one entry, in the order suites first ran", () => {
+    const runs = [
+      { id: "s1", input: "cd apps/server && pnpm test", output: "21 passed" },
+      { id: "w1", input: "cd apps/web && pnpm test", output: "8 passed" },
+      { id: "s2", input: "cd apps/server && pnpm test", output: "0 passed | 1 failed" },
+      { id: "ls", input: "ls apps/server", output: "" },
+      { id: "s3", input: "cd apps/server && pnpm test", output: "", status: "running" },
+    ];
+    const suites = groupTestRunsBySuite(runs, (run) =>
+      testRunCard(command(run.input, run.output, run.status)),
+    );
+    expect(suites.map((suite) => [suite.key, suite.runs.map((run) => run.id)])).toEqual([
+      ["Server\u0000", ["s1", "s2", "s3"]],
+      ["Web\u0000", ["w1"]],
+    ]);
+  });
+
+  it("gives a narrower re-run its own row, so it cannot hide a failed full run", () => {
+    const runs = [
+      { id: "full", input: "cd apps/server && pnpm test", output: "20 passed | 1 failed" },
+      { id: "one", input: "cd apps/server && pnpm test src/a.test.ts", output: "3 passed" },
+      { id: "one-again", input: "cd apps/server && pnpm test src/a.test.ts", output: "3 passed" },
+    ];
+    const suites = groupTestRunsBySuite(runs, (run) => testRunCard(command(run.input, run.output)));
+    expect(suites.map((suite) => suite.runs.map((run) => run.id))).toEqual([
+      ["full"],
+      ["one", "one-again"],
+    ]);
+  });
+});
+
+describe("testRunTarget", () => {
+  it("reads files, name patterns and projects after the test command, never setup or pipes", () => {
+    expect(testRunTarget(`${SETUP}; cd apps/server && pnpm test 2>&1 | tail -20`)).toBe("");
+    expect(testRunTarget("cd apps/web && pnpm test -- src/a/foo.test.ts --reporter dot")).toBe(
+      "src/a/foo.test.ts",
+    );
+    expect(testRunTarget('vp test run --project browser foo.browser.test.tsx -t "folds"')).toBe(
+      "--project browser foo.browser.test.tsx -t folds",
+    );
+    expect(testRunTarget("pytest -q tests/test_api.py -k=login")).toBe(
+      "tests/test_api.py -k login",
+    );
+    expect(testRunTargetLabel(card("cd apps/web && pnpm test src/a/foo.test.ts"))).toBe(
+      "foo.test.ts",
+    );
+    expect(testRunTargetLabel(card("cd apps/web && pnpm test"))).toBeNull();
+  });
+});
+
+describe("checksStatus", () => {
+  it("runs while any suite runs, else fails on any failing suite", () => {
+    const passed = card("pnpm test", "4 passed");
+    const failed = card("pnpm test", "3 passed | 1 failed");
+    const running = card("pnpm test", "", "running");
+    expect(checksStatus([passed, failed, running])).toBe("running");
+    expect(checksStatus([passed, failed])).toBe("failed");
+    expect(checksStatus([passed])).toBe("done");
+    expect(checksStatus([])).toBeNull();
   });
 });
 

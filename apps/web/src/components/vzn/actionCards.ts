@@ -106,10 +106,10 @@ function toolStatus(
   return "done";
 }
 
-const TEST_COMMAND =
+export const TEST_COMMAND =
   /(^|[\s;&|])((npx|bunx|pnpm|yarn|npm|bun|vp)\s+(run\s+)?(test|vitest|jest)\b|vitest\b|jest\b|pytest\b|cargo\s+test\b|go\s+test\b|bun\s+test\b|vp\s+test\b|playwright\s+test\b)/;
 
-const SETUP_SEGMENT =
+export const SETUP_SEGMENT =
   /^(?:cd|export|source|\.|nvm|set|unset|eval|corepack|fnm|asdf|mise|true|echo)\b|^[A-Za-z_][A-Za-z0-9_]*=/;
 
 const titleCase = (word: string) =>

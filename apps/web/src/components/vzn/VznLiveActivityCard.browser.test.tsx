@@ -5,12 +5,15 @@ import {
   type OrchestrationV2PlanStep,
   type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts";
+import { DateTime } from "effect";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { initializeI18n } from "~/i18n/initializeI18n";
 import { render } from "../../../test/render";
+import type { TurnItemSource } from "../chat/timelineRowContext";
 import { progressChecklistSteps } from "./progressChecklist";
 import { VznLiveActivityCard } from "./VznTestRuns";
 
@@ -30,6 +33,18 @@ const taskList = {
   },
 } as unknown as OrchestrationV2ProjectedTurnItem;
 
+let runId = 0;
+const testRun = (input: string, output: string, status = "completed") =>
+  ({
+    position: 0,
+    visibility: "local",
+    sourceThreadId: "thread-1",
+    sourceItemId: `run-${++runId}`,
+    item: { type: "command_execution", status, input, output, exitCode: 0 },
+  }) as unknown as OrchestrationV2ProjectedTurnItem;
+
+const serverTests = "cd apps/server && pnpm test";
+
 const progressLines = [
   "Tracing where the banner reads its state.",
   "Writing the server guards.",
@@ -42,6 +57,7 @@ async function renderCard(
     items?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
     fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
     finished?: boolean;
+    source?: TurnItemSource;
   },
   keepStored = false,
 ) {
@@ -57,6 +73,7 @@ async function renderCard(
           finished={props.finished ?? false}
           startedAt={null}
           environmentId={EnvironmentId.make("environment-1")}
+          source={props.source}
         />
       </div>
     </GTProvider>,
@@ -145,5 +162,123 @@ describe("VznLiveActivityCard checklist", () => {
       true,
     );
     expect(rows(again.container)).toHaveLength(3);
+  });
+});
+
+describe("VznLiveActivityCard checks", () => {
+  const serverRuns = [
+    testRun(serverTests, "21 passed"),
+    testRun(serverTests, "0 passed | 1 failed"),
+    testRun("cd apps/web && pnpm test", "8 passed"),
+    testRun(serverTests, "3659 passed | 5 failed"),
+    testRun(serverTests, "", "running"),
+  ];
+  const stepRows = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLLIElement>("[data-step-state]"),
+  ];
+  const suites = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLLIElement>("[data-check-suite]"),
+  ];
+
+  it("keeps test runs out of the steps, one row per suite with its newest run", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns] });
+    await open(screen.container);
+    expect(stepRows(screen.container)).toHaveLength(3);
+    const checks = screen.container.querySelector<HTMLElement>("[data-checks]")!;
+    expect(checks.dataset.checks).toBe("running");
+    expect(checks.compareDocumentPosition(stepRows(screen.container).at(-1)!)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    expect(
+      suites(screen.container).map((row) => [row.dataset.checkSuite, row.dataset.checkRuns]),
+    ).toEqual([
+      ["running", "4"],
+      ["done", "1"],
+    ]);
+    expect(suites(screen.container)[0]!.textContent).toContain("×4");
+    await page.screenshot({
+      path: "__screenshots__/checklist-with-checks.png",
+      element: card(screen.container)!,
+    });
+  });
+
+  it("opens a repeated suite to its runs, newest first", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns.slice(0, 4)] });
+    await open(screen.container);
+    const server = suites(screen.container)[0]!;
+    expect(server.dataset.checkSuite).toBe("failed");
+    expect(server.textContent).toContain("3659 passed · 5 failed");
+    server.querySelector<HTMLButtonElement>("button")!.click();
+    await expect.poll(() => server.querySelectorAll("[data-check-run]").length).toBe(3);
+    expect(
+      [...server.querySelectorAll<HTMLElement>("[data-check-run]")].map((run) =>
+        run.textContent?.slice(0, 5),
+      ),
+    ).toEqual(["Run 3", "Run 2", "Run 1"]);
+  });
+
+  it("folds the checks on their own and says how they stand", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns.slice(0, 4)] });
+    await open(screen.container);
+    screen.container.querySelector<HTMLButtonElement>("[data-checks-toggle]")!.click();
+    await expect.poll(() => suites(screen.container)).toHaveLength(0);
+    expect(stepRows(screen.container)).toHaveLength(3);
+    expect(screen.container.querySelector("[data-checks]")?.textContent).toContain("1 failing");
+  });
+
+  it("judges the header by each row's loaded result, not the trimmed wire item", async () => {
+    // The wire leaves the output out; only the loaded detail shows the failure.
+    const wire = {
+      type: "command_execution",
+      status: "completed",
+      input: serverTests,
+      output: "",
+      outputOmitted: true,
+      exitCode: 0,
+      updatedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+    };
+    const projected = {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: "thread-1",
+      sourceItemId: "run-omitted",
+      item: wire,
+    } as unknown as OrchestrationV2ProjectedTurnItem;
+    const source = {
+      detail: () =>
+        Atom.make(
+          AsyncResult.success({
+            item: { ...wire, output: "40 passed | 2 failed", outputOmitted: false },
+          }),
+        ),
+    } as unknown as TurnItemSource;
+    await using screen = await renderCard({ items: [taskList, projected], source });
+    await open(screen.container);
+    const checks = () => screen.container.querySelector<HTMLElement>("[data-checks]")!;
+    await expect.poll(() => suites(screen.container)[0]?.dataset.checkSuite).toBe("failed");
+    await expect.poll(() => checks().dataset.checks).toBe("failed");
+    checks().querySelector<HTMLButtonElement>("[data-checks-toggle]")!.click();
+    await expect.poll(() => checks().textContent).toContain("1 failing");
+  });
+
+  it("shows a one-file re-run as its own row, next to the failed full run", async () => {
+    await using screen = await renderCard({
+      items: [
+        taskList,
+        testRun(serverTests, "20 passed | 1 failed"),
+        testRun(`${serverTests} src/a.test.ts`, "3 passed"),
+      ],
+    });
+    await open(screen.container);
+    expect(suites(screen.container).map((row) => row.dataset.checkSuite)).toEqual([
+      "failed",
+      "done",
+    ]);
+    expect(suites(screen.container)[1]!.querySelector("[data-check-target]")?.textContent).toBe(
+      " · a.test.ts",
+    );
+    expect(screen.container.querySelector<HTMLElement>("[data-checks]")?.dataset.checks).toBe(
+      "failed",
+    );
   });
 });

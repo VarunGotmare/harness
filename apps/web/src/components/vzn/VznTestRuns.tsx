@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "lucide-react";
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { tickTextContent } from "../../lib/tickTextContent";
@@ -21,13 +21,17 @@ import { Spinner } from "../ui/spinner";
 import type { ActionStatus } from "./actionCards";
 import { commandPhraseText } from "./liveStatus";
 import {
+  checksStatus,
   deriveLiveActivity,
+  groupTestRunsBySuite,
   summarizeTestRuns,
   testRunCard,
   testRunCounts,
   testRunName,
+  testRunTargetLabel,
   testRunTitle,
   type TestRunCard,
+  type TestRunSuite,
 } from "./testRuns";
 
 interface DetailScope {
@@ -293,10 +297,271 @@ export function VznLiveActivityCard({
           {activity.steps.length > 0 ? (
             <ChecklistSteps steps={activity.steps} active={!finished} />
           ) : null}
-          {testItems.length > 0 ? <TestRunList items={testItems} scope={scope} /> : null}
+          {testItems.length > 0 ? <ChecksSection items={testItems} scope={scope} /> : null}
         </div>
       )}
     </section>
+  );
+}
+
+interface LoadedSuite {
+  readonly suite: TestRunSuite<OrchestrationV2ProjectedTurnItem>;
+  /** The suite's newest run, from its full output once it settles. */
+  readonly card: TestRunCard;
+}
+
+type RenderLoadedSuites = (loaded: ReadonlyArray<LoadedSuite>) => ReactNode;
+
+/** Loads each suite's newest result in turn, one hook per suite, then renders them together. */
+function LoadedSuites({
+  suites,
+  index,
+  loaded,
+  scope,
+  render,
+}: {
+  readonly suites: ReadonlyArray<TestRunSuite<OrchestrationV2ProjectedTurnItem>>;
+  /** The next suite to load. */
+  readonly index: number;
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+  readonly render: RenderLoadedSuites;
+}) {
+  const suite = suites[index];
+  if (suite === undefined) return render(loaded);
+  return (
+    <LoadSuite
+      key={suite.key}
+      suite={suite}
+      suites={suites}
+      index={index}
+      loaded={loaded}
+      scope={scope}
+      render={render}
+    />
+  );
+}
+
+function LoadSuite({
+  suite,
+  suites,
+  index,
+  loaded,
+  scope,
+  render,
+}: {
+  readonly suite: TestRunSuite<OrchestrationV2ProjectedTurnItem>;
+  readonly suites: ReadonlyArray<TestRunSuite<OrchestrationV2ProjectedTurnItem>>;
+  readonly index: number;
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+  readonly render: RenderLoadedSuites;
+}) {
+  const card = useTestRunCard(suite.runs.at(-1)!, scope);
+  return (
+    <LoadedSuites
+      suites={suites}
+      index={index + 1}
+      loaded={card === null ? loaded : [...loaded, { suite, card }]}
+      scope={scope}
+      render={render}
+    />
+  );
+}
+
+/**
+ * The turn's test runs, apart from the steps: one row per suite with its newest result and how
+ * many times it ran. It folds on its own and scrolls past a few suites, so runs never push the
+ * steps out of view. The header and the rows read the same loaded results, so they never disagree.
+ */
+function ChecksSection({
+  items,
+  scope,
+}: {
+  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly scope: DetailScope;
+}) {
+  const suites = groupTestRunsBySuite(items, (projected) => testRunCard(projected.item));
+  return (
+    <LoadedSuites
+      suites={suites}
+      index={0}
+      loaded={[]}
+      scope={scope}
+      render={(loaded) => <ChecksBody loaded={loaded} scope={scope} />}
+    />
+  );
+}
+
+function ChecksBody({
+  loaded,
+  scope,
+}: {
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const [collapsed, setCollapsed] = useCardCollapsed("live-checks", false);
+  const latest = loaded.map((entry) => entry.card);
+  const status = checksStatus(latest);
+  if (status === null) return null;
+  const failing = latest.filter(
+    (card) => card.status === "failed" || (card.failed ?? 0) > 0,
+  ).length;
+  return (
+    <section
+      aria-label={gt("Checks")}
+      className="mx-1 border-border/60 border-t pt-1"
+      data-checks={status}
+      data-collapsed={collapsed ? "" : undefined}
+    >
+      <button
+        type="button"
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 text-left hover:bg-accent/50"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed(!collapsed)}
+        data-checks-toggle
+      >
+        <span className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+          {gt("Checks")}
+        </span>
+        <span className="min-w-0 flex-1" />
+        {collapsed ? (
+          <span
+            className={cn(
+              "shrink-0 text-xs tabular-nums",
+              status === "failed" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {status === "running"
+              ? gt("Running")
+              : failing > 0
+                ? gt("{count} failing", { count: failing })
+                : gt("All passing")}
+          </span>
+        ) : null}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground transition-transform",
+            collapsed && "-rotate-90",
+          )}
+        />
+      </button>
+      {collapsed ? null : (
+        <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
+          {loaded.map(({ suite, card }) => (
+            <CheckSuiteRow key={suite.key} runs={suite.runs} card={card} scope={scope} />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** One suite: its newest run's result, ×N when it ran more than once; opens to every run. */
+function CheckSuiteRow({
+  runs,
+  card,
+  scope,
+}: {
+  readonly runs: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly card: TestRunCard;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const target = testRunTargetLabel(card);
+  const repeated = runs.length > 1;
+  const row = (
+    <>
+      <StatusIcon status={card.status} />
+      <span className="min-w-0 flex-1 truncate text-foreground/90">
+        {testRunName(card, gt)}
+        {target === null ? null : (
+          <span className="text-muted-foreground" data-check-target>
+            {" · "}
+            {target}
+          </span>
+        )}
+      </span>
+      <Counts card={card} />
+      {repeated ? (
+        <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums">
+          <span aria-hidden>×{runs.length}</span>
+          <span className="sr-only">
+            {gt("{count, plural, one {{count} run} other {{count} runs}}", {
+              count: runs.length,
+            })}
+          </span>
+        </span>
+      ) : null}
+    </>
+  );
+  return (
+    <li data-check-suite={card.status} data-check-runs={runs.length}>
+      {repeated ? (
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm hover:bg-accent/50"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {row}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              !open && "-rotate-90",
+            )}
+          />
+        </button>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2.5 px-2 py-1 text-sm">{row}</div>
+      )}
+      {open ? (
+        <ol className="ml-4 grid gap-0.5 border-border/60 border-l pl-1" data-check-history>
+          {runs
+            .map((projected, index) => ({ projected, index }))
+            .toReversed()
+            .map(({ projected, index }) => (
+              <CheckRunLine
+                key={projected.sourceItemId}
+                projected={projected}
+                number={index + 1}
+                scope={scope}
+              />
+            ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
+/** One earlier run of a suite, newest first: "Run 3" and its counts. */
+function CheckRunLine({
+  projected,
+  number,
+  scope,
+}: {
+  readonly projected: OrchestrationV2ProjectedTurnItem;
+  readonly number: number;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const card = useTestRunCard(projected, scope);
+  if (card === null) return null;
+  return (
+    <li
+      className="flex min-w-0 items-center gap-2 px-2 py-0.5 text-xs"
+      data-check-run={card.status}
+    >
+      <StatusIcon status={card.status} />
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        {gt("Run {number}", { number })}
+      </span>
+      <Counts card={card} />
+    </li>
   );
 }
 
