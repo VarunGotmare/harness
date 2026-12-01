@@ -256,14 +256,17 @@ function ArtifactFrame({
           </Button>
         </div>
       ) : null}
-      <iframe
-        ref={frameRef}
-        title={artifact.title}
-        sandbox={ARTIFACT_SANDBOX}
-        srcDoc={srcDoc}
-        className="min-h-0 w-full flex-1 border-0 bg-white"
-      />
-      {overlay}
+      {/* The overlay covers the page only, so the bars above it never shift a pinned spot. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <iframe
+          ref={frameRef}
+          title={artifact.title}
+          sandbox={ARTIFACT_SANDBOX}
+          srcDoc={srcDoc}
+          className="min-h-0 w-full flex-1 border-0 bg-white"
+        />
+        {overlay}
+      </div>
     </div>
   );
 }

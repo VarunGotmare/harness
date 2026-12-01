@@ -45,7 +45,7 @@ describe("probeArtifactFrame", () => {
 
   it("draws the host's pins inside the page, out of the reader's way", async () => {
     // A page script that reports the pins the pin script drew, after it handled each message.
-    const report = `addEventListener("message",function(){setTimeout(function(){var d=document.body.lastElementChild;parent.postMessage({pins:d&&d.getAttribute("aria-hidden")==="true"?d.children.length:0,blocks:d?getComputedStyle(d).pointerEvents:""},"*");});});`;
+    const report = `addEventListener("message",function(){setTimeout(function(){var d=document.documentElement.lastElementChild;parent.postMessage({pins:d&&d.getAttribute("aria-hidden")==="true"?d.children.length:0,blocks:d?getComputedStyle(d).pointerEvents:""},"*");});});`;
     using frame = await sandboxedPage(
       `<div style="height:600px"></div>`,
       ARTIFACT_PIN_SCRIPT + report,

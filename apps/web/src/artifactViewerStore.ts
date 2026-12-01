@@ -107,6 +107,9 @@ export interface ArtifactPin {
   /** Fractions of the page or image, 0..1. */
   readonly x: number;
   readonly y: number;
+  /** Page coordinates in CSS pixels, when the page reported them. */
+  readonly pageX?: number | undefined;
+  readonly pageY?: number | undefined;
   readonly comment: string;
   /** The revision the comment was made on. Any other revision resolves it. */
   readonly revision: string | null;

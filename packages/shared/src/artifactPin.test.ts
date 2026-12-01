@@ -7,6 +7,7 @@ import {
   ARTIFACT_PIN_SCRIPT,
   artifactPinImageRegion,
   artifactPinsMessage,
+  artifactPinViewportRegion,
   buildArtifactPinMessage,
   cleanPinText,
   readArtifactPinProbe,
@@ -103,6 +104,18 @@ describe("artifactPinsMessage", () => {
     const pins = Array.from({ length: 40 }, () => ({ x: 0.1, y: 0.2, state: "pending" as const }));
     expect(artifactPinsMessage(pins).params.pins).toHaveLength(ARTIFACT_PIN_MAX_SHOWN);
   });
+
+  it("sends page pixels as clamped whole numbers, and only when known", () => {
+    expect(
+      artifactPinsMessage([
+        { x: 0.1, y: 0.2, pageX: 40.4, pageY: -3, state: "pending" },
+        { x: 0.1, y: 0.2, state: "resolved" },
+      ]).params.pins,
+    ).toEqual([
+      { x: 0.1, y: 0.2, px: 40, py: 0, state: "pending" },
+      { x: 0.1, y: 0.2, state: "resolved" },
+    ]);
+  });
 });
 
 describe("artifactPinImageRegion", () => {
@@ -155,6 +168,32 @@ describe("buildArtifactPinMessage", () => {
     });
     expect(message).toContain("Spot: 50% across, 12.5% down the visible part of the page.");
     expect(message).not.toContain("Element");
+    expect(message).not.toContain("Region");
+  });
+
+  it("gives a pixel region of the visible frame when the page cannot answer", () => {
+    const message = buildArtifactPinMessage({
+      subject,
+      comment: "Too dark",
+      target: {
+        kind: "page",
+        viewport: { x: 1, y: 0.5 },
+        viewportSize: { width: 800, height: 600 },
+        probe: null,
+      },
+    });
+    expect(message).toContain(
+      "Region: x 640, y 240, 160×120 px of the visible 800×600 px frame (the page did not say what is there).",
+    );
+    // A size the frame could not have is left out rather than guessed.
+    expect(
+      artifactPinViewportRegion({
+        kind: "page",
+        viewport: { x: 0.5, y: 0.5 },
+        viewportSize: { width: Number.NaN, height: 600 },
+        probe: null,
+      }),
+    ).toBeNull();
   });
 
   it("gives an image region in pixels", () => {

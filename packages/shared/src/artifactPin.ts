@@ -17,6 +17,9 @@ export interface ArtifactPinMarker {
   /** Fractions of the page's scroll size, 0..1. */
   readonly x: number;
   readonly y: number;
+  /** Page coordinates in CSS pixels, when the page reported them; they hold while the page grows. */
+  readonly pageX?: number | undefined;
+  readonly pageY?: number | undefined;
   readonly state: "pending" | "resolved";
 }
 
@@ -39,14 +42,20 @@ export interface ArtifactPinProbe {
  * asks what is at that viewport point. The page also draws the host's pins in document
  * coordinates, so they scroll with the content.
  */
-export const ARTIFACT_PIN_SCRIPT = `(function(){var p=window.parent,box=null;if(p===window)return;function sel(el){var parts=[],n=el,d=0;while(n&&n.nodeType===1&&n!==document.documentElement&&n!==document.body&&d<6){var s=n.tagName.toLowerCase();if(n.id&&/^[A-Za-z][\\w-]{0,40}$/.test(n.id)){parts.unshift(s+"#"+n.id);break;}var i=1,q=n;while((q=q.previousElementSibling))if(q.tagName===n.tagName)i++;parts.unshift(s+":nth-of-type("+i+")");n=n.parentElement;d++;}return parts.join(" > ").slice(0,${ARTIFACT_PIN_MAX_SELECTOR_LENGTH});}function size(){var r=document.documentElement;return{w:Math.max(r.scrollWidth,1),h:Math.max(r.scrollHeight,1)};}function draw(list){if(box&&box.parentNode)box.parentNode.removeChild(box);box=null;if(!list.length)return;var z=size();box=document.createElement("div");box.setAttribute("aria-hidden","true");box.style.cssText="position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none";list.forEach(function(m){var d=document.createElement("div");d.style.cssText="position:absolute;width:18px;height:18px;margin:-18px 0 0 0;box-sizing:border-box;border-radius:9px 9px 9px 0;box-shadow:0 1px 4px rgba(0,0,0,.35);border:2px solid #fff;background:"+(m.state==="resolved"?"#10b981":"#3b82f6");d.style.left=Math.round(m.x*z.w)+"px";d.style.top=Math.round(m.y*z.h)+"px";box.appendChild(d);});(document.body||document.documentElement).appendChild(box);}addEventListener("message",function(e){var d=e.data,q=d&&d.params;if(e.source!==p||!d||d.jsonrpc!=="2.0"||!q)return;if(d.method===${JSON.stringify(PINS_METHOD)}){draw(Array.isArray(q.pins)?q.pins.slice(0,${ARTIFACT_PIN_MAX_SHOWN}).filter(function(m){return m&&typeof m.x==="number"&&typeof m.y==="number"&&m.x>=0&&m.x<=1&&m.y>=0&&m.y<=1;}):[]);return;}if(d.method!==${JSON.stringify(PIN_PROBE_METHOD)}||typeof q.id!=="string"||typeof q.vx!=="number"||typeof q.vy!=="number")return;var t=document.elementFromPoint(q.vx,q.vy),z=size(),px=q.vx+window.scrollX,py=q.vy+window.scrollY,txt=t?(t.innerText||t.textContent||""):"";p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(PIN_PROBE_RESULT_METHOD)},params:{id:q.id,x:px/z.w,y:py/z.h,px:px,py:py,selector:t?sel(t):"",tag:t?t.tagName.toLowerCase():"",text:txt.replace(/\\s+/g," ").trim().slice(0,${ARTIFACT_PIN_MAX_TEXT_LENGTH})}},"*");});})();`;
+export const ARTIFACT_PIN_SCRIPT = `(function(){var p=window.parent,box=null,last=[];if(p===window)return;var TAG=/^[a-z][a-z0-9-]{0,31}$/,ID=/^[A-Za-z][\\w-]{0,40}$/;function sel(el){var parts=[],n=el,d=0,s,i,q;while(n&&n.nodeType===1&&n!==document.documentElement&&n!==document.body&&d<6){s=n.tagName.toLowerCase();if(!TAG.test(s)){if(n===el)return"";break;}if(n.id&&ID.test(n.id)){parts.unshift(s+"#"+n.id);break;}i=1;q=n;while((q=q.previousElementSibling))if(q.tagName===n.tagName)i++;parts.unshift(s+":nth-of-type("+i+")");n=n.parentElement;d++;}while(parts.length>1&&parts.join(" > ").length>${ARTIFACT_PIN_MAX_SELECTOR_LENGTH})parts.shift();var out=parts.join(" > ");return out.length>${ARTIFACT_PIN_MAX_SELECTOR_LENGTH}?"":out;}function size(){var r=document.documentElement;return{w:Math.max(r.scrollWidth,1),h:Math.max(r.scrollHeight,1)};}function px(v,f,s){return typeof v==="number"&&isFinite(v)&&v>=0?Math.round(v):Math.round(f*s);}function draw(list){last=list;if(box&&box.parentNode)box.parentNode.removeChild(box);box=null;if(!list.length)return;var z=size();box=document.createElement("div");box.setAttribute("aria-hidden","true");box.style.cssText="position:absolute;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;z-index:2147483647;pointer-events:none";list.forEach(function(m){var d=document.createElement("div");d.style.cssText="position:absolute;width:18px;height:18px;margin:-18px 0 0 0;box-sizing:border-box;border-radius:9px 9px 9px 0;box-shadow:0 1px 4px rgba(0,0,0,.35);border:2px solid #fff;background:"+(m.state==="resolved"?"#10b981":"#3b82f6");d.setAttribute("data-pin",m.state==="resolved"?"resolved":"pending");d.style.left=px(m.px,m.x,z.w)+"px";d.style.top=px(m.py,m.y,z.h)+"px";box.appendChild(d);});document.documentElement.appendChild(box);}if(window.MutationObserver)new MutationObserver(function(){if(box&&!box.isConnected)draw(last);}).observe(document.documentElement,{childList:true});addEventListener("message",function(e){var d=e.data,q=d&&d.params;if(e.source!==p||!d||d.jsonrpc!=="2.0"||!q)return;if(d.method===${JSON.stringify(PINS_METHOD)}){draw(Array.isArray(q.pins)?q.pins.slice(0,${ARTIFACT_PIN_MAX_SHOWN}).filter(function(m){return m&&typeof m.x==="number"&&typeof m.y==="number"&&m.x>=0&&m.x<=1&&m.y>=0&&m.y<=1;}):[]);return;}if(d.method!==${JSON.stringify(PIN_PROBE_METHOD)}||typeof q.id!=="string"||typeof q.vx!=="number"||typeof q.vy!=="number")return;var t=null,z={w:1,h:1},sx=0,sy=0,s="",txt="";try{z=size();sx=window.scrollX;sy=window.scrollY;}catch(x){}try{t=document.elementFromPoint(q.vx,q.vy);if(t&&t.nodeType!==1)t=null;}catch(x){t=null;}try{s=t?sel(t):"";}catch(x){s="";}try{txt=t?String(t.innerText||t.textContent||""):"";}catch(x){txt="";}var gx=q.vx+sx,gy=q.vy+sy;p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(PIN_PROBE_RESULT_METHOD)},params:{id:q.id,x:gx/z.w,y:gy/z.h,px:gx,py:gy,selector:s,tag:t?String(t.tagName).toLowerCase():"",text:txt.replace(/\\s+/g," ").trim().slice(0,${ARTIFACT_PIN_MAX_TEXT_LENGTH})}},"*");});})();`;
 
 export function artifactPinsMessage(pins: ReadonlyArray<ArtifactPinMarker>) {
   return {
     jsonrpc: "2.0",
     method: PINS_METHOD,
     params: {
-      pins: pins.slice(0, ARTIFACT_PIN_MAX_SHOWN).map(({ x, y, state }) => ({ x, y, state })),
+      pins: pins.slice(0, ARTIFACT_PIN_MAX_SHOWN).map(({ x, y, pageX, pageY, state }) => ({
+        x,
+        y,
+        ...(pageX === undefined ? {} : { px: clampPixels(pageX) }),
+        ...(pageY === undefined ? {} : { py: clampPixels(pageY) }),
+        state,
+      })),
     },
   } as const;
 }
@@ -125,6 +134,8 @@ export type ArtifactPinTarget =
       readonly kind: "page";
       /** Fractions of the frame's viewport, when the page could not say more. */
       readonly viewport: { readonly x: number; readonly y: number };
+      /** The frame's visible size in CSS pixels, for the region sent when the page did not answer. */
+      readonly viewportSize?: { readonly width: number; readonly height: number } | undefined;
       readonly probe: ArtifactPinProbe | null;
     }
   | {
@@ -146,22 +157,52 @@ export interface ArtifactPinSubject {
 
 const percent = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`;
 
+/** A box around a spot, a tenth of the surface each way, in its pixels. */
+function regionAround(
+  fx: number,
+  fy: number,
+  surfaceWidth: number | undefined,
+  surfaceHeight: number | undefined,
+): { x: number; y: number; width: number; height: number } | null {
+  const total = (value: number | undefined) =>
+    value !== undefined && Number.isFinite(value) && value >= 1
+      ? Math.round(Math.min(value, 1_000_000))
+      : null;
+  const fullWidth = total(surfaceWidth);
+  const fullHeight = total(surfaceHeight);
+  if (fullWidth === null || fullHeight === null) return null;
+  const fraction = (value: number) =>
+    Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  const width = Math.max(1, Math.round(fullWidth * 0.2));
+  const height = Math.max(1, Math.round(fullHeight * 0.2));
+  const x = Math.min(
+    fullWidth - width,
+    Math.max(0, Math.round(fraction(fx) * fullWidth - width / 2)),
+  );
+  const y = Math.min(
+    fullHeight - height,
+    Math.max(0, Math.round(fraction(fy) * fullHeight - height / 2)),
+  );
+  return { x, y, width, height };
+}
+
 /** A box around the click, a tenth of the image each way, in image pixels. */
 export function artifactPinImageRegion(
   target: Extract<ArtifactPinTarget, { kind: "image" }>,
 ): { x: number; y: number; width: number; height: number } | null {
-  if (!target.width || !target.height) return null;
-  const width = Math.max(1, Math.round(target.width * 0.2));
-  const height = Math.max(1, Math.round(target.height * 0.2));
-  const x = Math.min(
-    target.width - width,
-    Math.max(0, Math.round(target.x * target.width - width / 2)),
-  );
-  const y = Math.min(
-    target.height - height,
-    Math.max(0, Math.round(target.y * target.height - height / 2)),
-  );
-  return { x, y, width, height };
+  return regionAround(target.x, target.y, target.width, target.height);
+}
+
+/**
+ * When the page did not answer, a box around the click in CSS pixels of the visible frame. The
+ * page's scroll is unknown then, so it is a box on what the reader saw, not on the document.
+ */
+export function artifactPinViewportRegion(
+  target: Extract<ArtifactPinTarget, { kind: "page" }>,
+): { x: number; y: number; width: number; height: number } | null {
+  const size = target.viewportSize;
+  if (size === undefined) return null;
+  return regionAround(target.viewport.x, target.viewport.y, size.width, size.height);
 }
 
 /**
@@ -187,6 +228,12 @@ export function buildArtifactPinMessage(input: {
       lines.push(
         `Spot: ${percent(target.viewport.x)} across, ${percent(target.viewport.y)} down the visible part of the page.`,
       );
+      const region = artifactPinViewportRegion(target);
+      if (region && target.viewportSize) {
+        lines.push(
+          `Region: x ${region.x}, y ${region.y}, ${region.width}×${region.height} px of the visible ${Math.round(target.viewportSize.width)}×${Math.round(target.viewportSize.height)} px frame (the page did not say what is there).`,
+        );
+      }
     } else {
       lines.push(
         `Spot: ${percent(probe.x)} across, ${percent(probe.y)} down the page (page pixel ${probe.pageX}, ${probe.pageY}).`,
