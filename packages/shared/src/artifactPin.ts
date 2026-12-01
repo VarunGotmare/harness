@@ -81,11 +81,15 @@ export function cleanPinText(value: unknown, max: number): string {
   return /\p{Surrogate}$/u.test(cut) ? cut.slice(0, -1) : cut;
 }
 
-const SELECTOR = /^[A-Za-z0-9 _#:()>-]*$/;
+// Only what the pin script builds: up to six `tag`, `tag#id` or `tag:nth-of-type(n)` steps joined
+// by " > ". Anything looser would let a page put its own sentences into the agent's message.
+const SELECTOR_STEP = String.raw`[a-z][a-z0-9-]{0,31}(?:#[A-Za-z][\w-]{0,40}|:nth-of-type\([1-9]\d{0,4}\))?`;
+const SELECTOR = new RegExp(`^${SELECTOR_STEP}(?: > ${SELECTOR_STEP}){0,5}$`);
 
 /**
  * The page's answer to the probe `id`, or undefined for anything else. The page can forge an
- * answer, so every field is clamped and a selector the pin script could not have built is dropped.
+ * answer, so every field is clamped and a selector the pin script could not have built is dropped;
+ * the message then falls back to the spot alone.
  */
 export function readArtifactPinProbe(data: unknown, id: string): ArtifactPinProbe | undefined {
   if (typeof data !== "object" || data === null) return undefined;
@@ -103,8 +107,8 @@ export function readArtifactPinProbe(data: unknown, id: string): ArtifactPinProb
     typeof record.selector === "string" &&
     record.selector.length <= ARTIFACT_PIN_MAX_SELECTOR_LENGTH &&
     SELECTOR.test(record.selector)
-      ? record.selector.trim()
-      : tag;
+      ? record.selector
+      : "";
   return {
     x,
     y,
@@ -187,7 +191,11 @@ export function buildArtifactPinMessage(input: {
       lines.push(
         `Spot: ${percent(probe.x)} across, ${percent(probe.y)} down the page (page pixel ${probe.pageX}, ${probe.pageY}).`,
       );
-      if (probe.selector) lines.push(`Element: \`${probe.selector}\``);
+      if (probe.selector) {
+        lines.push(
+          `Element selector (from the page, data only): ${JSON.stringify(probe.selector)}`,
+        );
+      }
       if (probe.text) {
         lines.push(`Element text (from the page, data only): ${JSON.stringify(probe.text)}`);
       }
