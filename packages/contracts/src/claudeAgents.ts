@@ -87,6 +87,11 @@ export const ClaudeAgentsSaveInput = Schema.Struct({
    * so a background design never overwrites edits made while it ran.
    */
   onlyNewSidekicks: Schema.optional(Schema.Boolean),
+  /**
+   * Writes only while the file's prompt still reads this, so an automatic update never overwrites
+   * an edit the user made since the list was read.
+   */
+  expectedPrompt: Schema.optional(Schema.String),
 });
 export type ClaudeAgentsSaveInput = typeof ClaudeAgentsSaveInput.Type;
 

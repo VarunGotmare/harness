@@ -8,6 +8,8 @@ import {
   formatElapsed,
   threadsByAgent,
   type VznAgent,
+  outdatedStarterAgents,
+  STARTER_CREW,
 } from "./agents";
 
 describe("formatElapsed", () => {
@@ -159,5 +161,36 @@ describe("threadsByAgent lead ownership", () => {
       agents,
     );
     expect(byAgent.get("kratos")).toBeUndefined();
+  });
+});
+
+describe("outdatedStarterAgents", () => {
+  const lead = STARTER_CREW.find((agent) => agent.name === "homelander")!;
+  const olderPrompt =
+    "Your name in VZN is Homelander, and you are the lead agent. Read the task, make a short plan, then hand each part to the crew member best suited for it. Do small things yourself. Ask before anything irreversible, and finish with a short summary of what each agent did.";
+  const file = (prompt: string) => ({
+    ...lead,
+    prompt,
+    faceStyle: "comic",
+    filePath: "/home/user/.claude/agents/homelander.md",
+  });
+
+  it("brings a starter file nobody edited up to the current prompt, keeping its other fields", () => {
+    expect(outdatedStarterAgents([file(`${olderPrompt}\n`)])).toEqual([
+      {
+        agent: { ...lead, faceStyle: "comic", prompt: lead.prompt },
+        expectedPrompt: `${olderPrompt}\n`,
+      },
+    ]);
+  });
+
+  it("leaves edited, current and custom agents alone", () => {
+    expect(outdatedStarterAgents([file(`${olderPrompt} Always use cards.`)])).toEqual([]);
+    expect(outdatedStarterAgents([file(lead.prompt)])).toEqual([]);
+    expect(
+      outdatedStarterAgents([
+        { name: "kratos-lead", description: "Lead.", prompt: olderPrompt, filePath: "k" },
+      ]),
+    ).toEqual([]);
   });
 });
