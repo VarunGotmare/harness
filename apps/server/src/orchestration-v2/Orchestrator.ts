@@ -94,6 +94,7 @@ import {
   isScheduledFreshRun,
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
+import { isSpaceOrchestrator } from "./spaceUpdates.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
@@ -7621,6 +7622,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !hasTitleSetBeforeFirstMessage(projection.thread, command.titleSeed);
     if (
       !isNativeMaintenanceCommand(command) &&
+      // A Space's main chat is named after the Space, never after its first message.
+      !isSpaceOrchestrator(projection.thread) &&
       (seedsUntitledThread ||
         (command.createdBy === "user" &&
           // A draft opened by `/compact` is titled after it, so only a chosen title stays here.

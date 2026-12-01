@@ -23,8 +23,11 @@ type ShellFields = Pick<
   | "archivedAt"
 >;
 
-export const isSpaceOrchestrator = (shell: Pick<ShellFields, "lineage" | "tags">) =>
-  shell.lineage.parentThreadId === null && (shell.tags ?? []).includes(SPACE_ORCHESTRATOR_TAG);
+/** A Space's main chat: the top-level chat the Space's threads report to, never a thread itself. */
+export const isSpaceOrchestrator = (shell: {
+  readonly lineage: { readonly parentThreadId: string | null };
+  readonly tags?: ReadonlyArray<string> | undefined;
+}) => shell.lineage.parentThreadId === null && (shell.tags ?? []).includes(SPACE_ORCHESTRATOR_TAG);
 
 /** True when a project is a Space's own folder, which VZN makes under `<projects>/spaces/`. */
 export function isSpaceFolder(workspaceRoot: string, namedProjectsRoot: string) {
@@ -142,11 +145,7 @@ function groupedSections(updates: ReadonlyArray<SpaceThreadUpdate>): string {
 
 /** What the orchestrator reads on the wake that carries the card. */
 export function spaceUpdateWakeText(updates: ReadonlyArray<SpaceThreadUpdate>): string {
-  return [
-    "Threads in this Space changed. The user already sees this update as a card in this chat, grouped the same way, with links to each thread:",
-    groupedSections(updates),
-    "Do not repeat the card. Read a thread with t3_thread_read when you need its details. If a thread asked a question you can answer from the task or the user's instructions, read and answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan, or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
-  ].join("\n\n");
+  return ["Space update (shown to the user as a card):", groupedSections(updates)].join("\n\n");
 }
 
 /** The quiet row the person sees when the orchestrator is caught up after compacting. */
@@ -163,8 +162,7 @@ export function spaceRosterNotification(
 /** Compaction keeps only a summary, so the orchestrator hears where every thread stands again. */
 export function spaceRosterWakeText(updates: ReadonlyArray<SpaceThreadUpdate>): string {
   return [
-    "Your context was just compacted. These are the threads in this Space and where each stands now:",
+    "Your context was just compacted. Where every thread in this Space stands now (no reply needed unless you had planned an action):",
     groupedSections(updates),
-    "Use this list to keep track of them; read one with t3_thread_read when you need its details. The user does not need a reply: end your turn without any text unless something here needs action that you had planned.",
   ].join("\n\n");
 }

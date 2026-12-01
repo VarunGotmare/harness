@@ -958,6 +958,24 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
   });
 
+  it("compacts a Space main chat sooner unless the user chose a smaller window", () => {
+    const cap = String(ClaudeAdapterV2.SPACE_MAIN_CHAT_COMPACT_WINDOW);
+    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", true), cap);
+    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("800000", true), cap);
+    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("150000", true), "150000");
+    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", false), "");
+    const env = (
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-space-main-chat",
+        resume: false,
+        cwd: "/workspace",
+        autoCompactWindow: cap,
+      }).settings as { readonly env?: Record<string, string> }
+    ).env;
+    assert.strictEqual(env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, cap);
+  });
+
   it("tells only delegated children how to report back to a parent", () => {
     const append = (delegated: boolean) =>
       (
