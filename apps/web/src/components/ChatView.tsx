@@ -380,6 +380,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
+import { VznLiveActivityCard } from "./vzn/VznTestRuns";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -2181,6 +2182,17 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
+  // The running turn's checklist and commands, for the activity card pinned above the composer.
+  const liveActivityItems =
+    isWorking && activeRunningTurnId !== null
+      ? timelineEntries.flatMap((entry) =>
+          entry.kind === "work" &&
+          entry.entry.runId === activeRunningTurnId &&
+          entry.entry.projectedItem !== undefined
+            ? [entry.entry.projectedItem]
+            : [],
+        )
+      : [];
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
@@ -3880,6 +3892,13 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {liveActivityItems.length > 0 ? (
+                      <VznLiveActivityCard
+                        items={liveActivityItems}
+                        startedAt={activeWorkStartedAt ?? null}
+                        environmentId={environmentId}
+                      />
+                    ) : null}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

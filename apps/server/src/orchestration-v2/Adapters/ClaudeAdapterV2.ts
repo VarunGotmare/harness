@@ -2646,9 +2646,10 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
 `;
 
-// VZN shows Claude Code's task list as a progress card above the composer.
+// VZN shows Claude Code's task list as a checklist card in the thread. Claude Code defers
+// TaskCreate/TaskUpdate behind tool search, so models that are only told to use them never load them.
 export const CLAUDE_TASK_LIST_INSTRUCTIONS =
-  "For work with 3 or more steps, keep a task list with TaskCreate and mark each task with TaskUpdate as it starts and finishes. VZN shows it to the user as a progress card.";
+  'Before work that takes several tool calls, load ToolSearch "select:TaskCreate,TaskUpdate" and add 3-6 short steps; mark each in progress, then done. The user sees it.';
 
 // Only a delegated child reports back to a parent, so top-level threads skip that section.
 const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = `

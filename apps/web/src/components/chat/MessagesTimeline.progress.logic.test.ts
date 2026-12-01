@@ -5,10 +5,11 @@ import {
   countFoldSteps,
   deriveMessagesTimelineRows,
   deriveTaskProgressPlacements,
+  deriveTestRunPlacements,
   timelineTurnFoldRunIdsByEntryId,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
-import { taskProgressSummary } from "./TaskProgressCard.logic";
+import { taskChecklistStates, taskProgressSummary } from "./TaskProgressCard.logic";
 
 const runId = RunId.make("turn-1");
 const at = (seconds: number) => `2026-01-01T00:00:${String(seconds).padStart(2, "0")}Z`;
@@ -298,7 +299,7 @@ describe("task progress card", () => {
     ]);
   });
 
-  it("keeps the newest card out of the fold while older runs fold theirs", () => {
+  it("keeps every run's card out of its fold as the record of its steps", () => {
     const olderRun = RunId.make("turn-0");
     const rows = deriveMessagesTimelineRows({
       ...running,
@@ -316,10 +317,48 @@ describe("task progress card", () => {
       collapseAgentWork: true,
     });
     const shown = ids(rows);
-    expect(shown).not.toContain("task-progress:turn-0");
+    expect(shown).toContain("task-progress:turn-0");
     expect(shown).toContain("task-progress:turn-1");
+    expect(shown).not.toContain("old-tool");
     expect(shown).not.toContain("note");
     expect(find(rows, "working")?.fold?.stepCount).toBe(1);
+  });
+
+  it("sits after the agent's first line and above its final summary once the run ends", () => {
+    const rows = deriveMessagesTimelineRows({
+      ...settled,
+      timelineEntries: [
+        user("prompt", 0),
+        assistant("first-line", 1),
+        todo("todo-1", 2, [step("1", "running"), step("2", "pending"), step("3", "pending")]),
+        tool("a", 3),
+        todo("todo-2", 4, [step("1", "completed"), step("2", "running"), step("3", "pending")]),
+        tool("b", 5),
+        todo("todo-3", 6, [step("1", "completed"), step("2", "completed"), step("3", "completed")]),
+        assistant("summary", 20),
+      ],
+      collapseAgentWork: true,
+    });
+    expect(ids(rows)).toEqual(["prompt", "turn-fold:turn-1", "task-progress:turn-1", "summary"]);
+    expect(find(rows, "task-progress")).toMatchObject({
+      active: false,
+      steps: [step("1", "completed"), step("2", "completed"), step("3", "completed")],
+    });
+  });
+
+  it("stays in a thread that shows only final answers", () => {
+    const rows = deriveMessagesTimelineRows({
+      ...settled,
+      timelineEntries: [
+        user("prompt", 0),
+        assistant("first-line", 1),
+        todo("todo", 2, [step("1", "completed"), step("2", "completed")]),
+        tool("a", 3),
+        assistant("summary", 20),
+      ],
+      toolCallVisibility: "zen",
+    });
+    expect(ids(rows)).toEqual(["prompt", "task-progress:turn-1", "summary"]);
   });
 
   it("stops spinning once the run settles", () => {
@@ -343,7 +382,7 @@ describe("task progress card", () => {
     expect(ids(rows)).not.toContain("todo-2");
   });
 
-  it("folds the card of a finished turn once a newer turn is the latest", () => {
+  it("keeps a finished turn's card after a newer turn becomes the latest", () => {
     const nextRun = RunId.make("turn-2");
     const rows = deriveMessagesTimelineRows({
       ...settled,
@@ -359,8 +398,8 @@ describe("task progress card", () => {
         assistant("next-answer", 13, { run: nextRun }),
       ],
     });
-    expect(ids(rows)).not.toContain("task-progress:turn-1");
-    expect(ids(rows)).toContain("turn-fold:turn-1");
+    expect(ids(rows).slice(0, 3)).toEqual(["prompt", "turn-fold:turn-1", "task-progress:turn-1"]);
+    expect(ids(rows)).not.toContain("read");
   });
 
   it("keeps the latest run's card visible after it settles", () => {
@@ -388,5 +427,95 @@ describe("task progress card", () => {
       step("2", "pending"),
     );
     expect(taskProgressSummary([]).current).toBeUndefined();
+  });
+
+  it("marks done steps, the step the agent is on, and the rest", () => {
+    expect(
+      taskChecklistStates([
+        step("1", "completed"),
+        step("2", "running"),
+        step("3", "pending"),
+        step("4", "pending"),
+      ]),
+    ).toEqual(["done", "current", "pending", "pending"]);
+    // With nothing running, the next pending step is the current one.
+    expect(
+      taskChecklistStates([step("1", "completed"), step("2", "pending"), step("3", "pending")]),
+    ).toEqual(["done", "current", "pending"]);
+    expect(taskChecklistStates([step("1", "completed")])).toEqual(["done"]);
+  });
+});
+
+function testRun(
+  id: string,
+  seconds: number,
+  output: string,
+  options: { running?: boolean; run?: RunId } = {},
+): TimelineEntry {
+  const base = tool(id, seconds, options) as Extract<TimelineEntry, { kind: "work" }>;
+  return {
+    ...base,
+    entry: {
+      ...base.entry,
+      itemType: "command_execution",
+      // Only the command fields the test card reads.
+      projectedItem: {
+        sourceItemId: id,
+        item: {
+          type: "command_execution",
+          status: options.running ? "running" : "completed",
+          input: "export PATH=$HOME/bin:$PATH; cd apps/server && npx vp test run | tail -3",
+          output,
+          exitCode: 0,
+        },
+      } as never,
+    },
+  };
+}
+
+describe("test runs", () => {
+  it("shows one row per turn for every test run, never a card per command", () => {
+    const entries = [
+      user("prompt", 0),
+      assistant("first-line", 1),
+      testRun("t1", 2, "19 passed | 2 failed"),
+      tool("edit", 3),
+      testRun("t2", 4, "20 passed | 1 failed"),
+      testRun("t3", 5, "21 passed"),
+      assistant("summary", 20),
+    ];
+    const rows = deriveMessagesTimelineRows({
+      ...settled,
+      timelineEntries: entries,
+      collapseAgentWork: true,
+    });
+    const runs = rows.filter((row) => row.kind === "test-runs");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ id: "test-runs:turn-1", active: false });
+    expect(runs[0]?.kind === "test-runs" && runs[0].items.map((item) => item.sourceItemId)).toEqual(
+      ["t1", "t2", "t3"],
+    );
+    expect(ids(rows)).not.toContain("t2");
+    expect(ids(rows)).not.toContain("t3");
+    expect(ids(rows)).toEqual(["prompt", "turn-fold:turn-1", "test-runs:turn-1", "summary"]);
+  });
+
+  it("keeps each turn's runs apart and updates the live one in place", () => {
+    const olderRun = RunId.make("turn-0");
+    const entries = [
+      user("old-prompt", 0, olderRun),
+      testRun("old", 1, "5 passed", { run: olderRun }),
+      assistant("old-answer", 2, { run: olderRun }),
+      user("prompt", 10),
+      testRun("t1", 11, "1 failed"),
+      testRun("t2", 12, "", { running: true }),
+    ];
+    expect([...deriveTestRunPlacements(entries).keys()]).toEqual(["old", "t1"]);
+    const rows = deriveMessagesTimelineRows({ ...running, timelineEntries: entries });
+    expect(find(rows, "test-runs")).toMatchObject({ id: "test-runs:turn-0", active: false });
+    expect(rows.filter((row) => row.kind === "test-runs").at(-1)).toMatchObject({
+      id: "test-runs:turn-1",
+      active: true,
+    });
   });
 });

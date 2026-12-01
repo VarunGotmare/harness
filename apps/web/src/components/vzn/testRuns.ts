@@ -1,0 +1,102 @@
+import type { OrchestrationV2PlanStep, OrchestrationV2TurnItem } from "@t3tools/contracts";
+
+import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
+import { commandPhrase, type CommandPhrase, type LiveTranslate } from "./liveStatus";
+
+export type TestRunCard = Extract<ActionCard, { kind: "tests" }>;
+
+/** The test card a command deserves, or null for any other command or tool. */
+export function testRunCard(item: OrchestrationV2TurnItem | undefined): TestRunCard | null {
+  const card = actionCardFor(item);
+  return card?.kind === "tests" ? card : null;
+}
+
+/** "Server tests passed", or "1 failed" whenever the counts show a failure, whatever the exit code. */
+export function testRunTitle(card: TestRunCard, gt: LiveTranslate): string {
+  if (card.status === "running") {
+    return card.area ? gt("Running {area} tests", { area: card.area }) : gt("Running tests");
+  }
+  if ((card.failed ?? 0) > 0) return gt("{failed} failed", { failed: card.failed ?? 0 });
+  if (card.status === "failed") {
+    return card.area ? gt("{area} tests failed", { area: card.area }) : gt("Tests failed");
+  }
+  return card.area ? gt("{area} tests passed", { area: card.area }) : gt("Tests passed");
+}
+
+/** Where a run ran, in words, for a row that lists several runs. */
+export function testRunName(card: TestRunCard, gt: LiveTranslate): string {
+  return card.area ? gt("{area} tests", { area: card.area }) : gt("Tests");
+}
+
+/** "524 passed · 1 failed", or null before the run reports counts. */
+export function testRunCounts(card: TestRunCard, gt: LiveTranslate): string | null {
+  if (card.passed === null && card.failed === null) return null;
+  if (!card.failed) return gt("{passed} passed", { passed: card.passed ?? 0 });
+  return gt("{passed} passed · {failed} failed", {
+    passed: card.passed ?? 0,
+    failed: card.failed,
+  });
+}
+
+export interface TestRunsSummary {
+  readonly runs: number;
+  /** The newest run, whose counts are the headline: it says where the work ended up. */
+  readonly latest: TestRunCard;
+  readonly status: ActionStatus;
+}
+
+/** One line for a turn's test runs: how many ran, and how the newest one went. */
+export function summarizeTestRuns(cards: ReadonlyArray<TestRunCard>): TestRunsSummary | null {
+  const latest = cards.at(-1);
+  if (latest === undefined) return null;
+  const running = cards.some((card) => card.status === "running");
+  return { runs: cards.length, latest, status: running ? "running" : latest.status };
+}
+
+export interface LiveActivityItem {
+  readonly id: string;
+  readonly item: OrchestrationV2TurnItem;
+}
+
+export interface LiveActivity {
+  /** The run's checklist, when the agent keeps one. */
+  readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
+  /** The step the agent is on: the running one, else the next pending one. */
+  readonly step: { readonly index: number; readonly text: string } | null;
+  /** The newest command, judged by what it does; never its raw text. */
+  readonly command: { readonly phrase: CommandPhrase; readonly running: boolean } | null;
+  /** Each test run of the turn, oldest first. */
+  readonly tests: ReadonlyArray<LiveActivityItem>;
+}
+
+/**
+ * What the running turn is doing, for the card pinned above the composer: its checklist step, its
+ * newest command and its test runs. Null when the turn has none of them.
+ */
+export function deriveLiveActivity(items: ReadonlyArray<LiveActivityItem>): LiveActivity | null {
+  let steps: ReadonlyArray<OrchestrationV2PlanStep> = [];
+  let command: LiveActivity["command"] = null;
+  const tests: LiveActivityItem[] = [];
+  for (const entry of items) {
+    const { item } = entry;
+    if (item.type === "todo_list") steps = item.steps;
+    if (item.type !== "command_execution") continue;
+    command = {
+      phrase: commandPhrase(item.input),
+      running: ["idle", "pending", "running", "waiting"].includes(item.status),
+    };
+    if (testRunCard(item) !== null) tests.push(entry);
+  }
+  if (steps.length === 0 && command === null) return null;
+  const index =
+    steps.findIndex((step) => step.status === "running") >= 0
+      ? steps.findIndex((step) => step.status === "running")
+      : steps.findIndex((step) => step.status === "pending");
+  const current = index >= 0 ? steps[index] : undefined;
+  return {
+    steps,
+    step: current === undefined ? null : { index, text: current.text },
+    command,
+    tests,
+  };
+}
