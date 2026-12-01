@@ -239,7 +239,7 @@ export function crewCardTask(threads: ReadonlyArray<EnvironmentThreadShell>): Cr
       const state = taskState(thread);
       return state === "running" || state === "queued";
     });
-  const thread = active ?? threads[0];
+  const thread = active ?? live[0] ?? threads[0];
   if (!thread) return null;
   const title = taskTitle(thread).trim();
   if (!title) return null;

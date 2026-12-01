@@ -68,6 +68,20 @@ describe("crewCardTask", () => {
     ).toEqual({ kind: "last", title: "Newest" });
   });
 
+  it("prefers the newest unarchived task as the last one", () => {
+    expect(crewCardTask([task("[Bob] Archived", { archived: true }), task("[Bob] Kept")])).toEqual({
+      kind: "last",
+      title: "Kept",
+    });
+  });
+
+  it("falls back to an archived task when every task is archived", () => {
+    expect(crewCardTask([task("[Bob] Only one", { archived: true })])).toEqual({
+      kind: "last",
+      title: "Only one",
+    });
+  });
+
   it("has no pill for a task with an empty title", () => {
     expect(crewCardTask([task("[Bob]  ")])).toBeNull();
   });
