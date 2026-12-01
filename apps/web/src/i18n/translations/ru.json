@@ -4221,10 +4221,7 @@
   "7db3cecba8568144": "отменён",
   "0c5771889f55c1fe": "прерван",
   "0b80f8bd3c21badb": "{count, plural, one {# step} other {# steps}}",
-  "c600f1237e29149a": "Task progress",
-  "9502dce4159a19b3": "All steps done",
   "ba13de19c088369a": "Steps",
-  "1b82761cf9836fc7": "{done} of {total}",
   "ac7416afe98ba5f8": "Фрагмент терминала, {label}",
   "bf04d61dc50685dc": "Строка {lineStart}",
   "000e3bef072f07c8": "Строки {lineStart}–{lineEnd}",
@@ -14384,5 +14381,7 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
+  "afa515aead1af1d8": "Все шаги выполнены: {total}",
+  "ab1af137d82ed462": "Выполнено шагов: {done} из {total}"
 }

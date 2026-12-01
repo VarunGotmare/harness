@@ -4226,10 +4226,7 @@
   "7db3cecba8568144": "已取消",
   "0c5771889f55c1fe": "已中断",
   "0b80f8bd3c21badb": "{count, plural, one {# step} other {# steps}}",
-  "c600f1237e29149a": "Task progress",
-  "9502dce4159a19b3": "All steps done",
   "ba13de19c088369a": "Steps",
-  "1b82761cf9836fc7": "{done} of {total}",
   "ac7416afe98ba5f8": "终端片段，{label}",
   "bf04d61dc50685dc": "第 {lineStart} 行",
   "000e3bef072f07c8": "第 {lineStart}–{lineEnd} 行",
@@ -14399,5 +14396,7 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
+  "afa515aead1af1d8": "全部 {total} 个步骤已完成",
+  "ab1af137d82ed462": "已完成 {done}/{total} 个步骤"
 }

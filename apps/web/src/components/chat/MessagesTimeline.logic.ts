@@ -62,7 +62,6 @@ import {
   isOrchestrationV2WorkActive,
   type MessageId,
   type OrchestrationV2IdleCompaction,
-  type OrchestrationV2PlanStep,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
@@ -567,14 +566,6 @@ type MessagesTimelineRowContent =
         /** Work bodies the server deferred; opening the fold loads them. */
         deferredWorkItemIds?: ReadonlyArray<string>;
       };
-    }
-  | {
-      kind: "task-progress";
-      id: string;
-      createdAt: string;
-      steps: ReadonlyArray<OrchestrationV2PlanStep>;
-      /** The run is still going, so its running step spins. */
-      active: boolean;
     }
   | {
       kind: "test-runs";
@@ -1108,8 +1099,6 @@ function deriveTurnFolds(input: {
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
   /** Running turns that fold everything before their latest message. */
   liveRunIds?: ReadonlySet<RunId> | undefined;
-  /** Entries a fold must leave in place, like a run's task progress card. */
-  pinnedEntryIds?: ReadonlySet<string> | undefined;
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
@@ -1239,7 +1228,6 @@ function deriveTurnFolds(input: {
       if (entry.id === group.terminalEntry?.id || (live && index >= terminalEntryIndex)) {
         continue;
       }
-      if (input.pinnedEntryIds?.has(entry.id)) continue;
       if (live && entry.kind === "work" && entry.entry.toolLifecycleStatus === "inProgress") {
         continue;
       }
@@ -1381,53 +1369,6 @@ export function countFoldSteps(
     }
   }
   return steps;
-}
-
-/** A run's todo list, kept up to date in one card where the agent first wrote it. */
-export interface TaskProgressPlacement {
-  readonly runKey: string;
-  /** The run's first todo entry, where the card sits. */
-  readonly anchorEntryId: string;
-  /** Every todo entry of the run; all but the anchor render nothing. */
-  readonly entryIds: ReadonlySet<string>;
-  readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
-  readonly updatedAt: string;
-}
-
-/**
- * Agents rewrite their todo list on every update; showing each copy repeats the
- * list. Group the copies by run so one card shows the latest steps in place.
- */
-export function deriveTaskProgressPlacements(
-  timelineEntries: ReadonlyArray<TimelineEntry>,
-): ReadonlyMap<string, TaskProgressPlacement> {
-  const byRunKey = new Map<string, TaskProgressPlacement>();
-  let responseKey = "start";
-  for (const entry of timelineEntries) {
-    if (timelineEntryStartsResponse(entry)) {
-      responseKey = `response:${entry.id}`;
-      continue;
-    }
-    if (entry.kind !== "work") continue;
-    const item = entry.entry.projectedItem?.item;
-    if (item?.type !== "todo_list") continue;
-    const runKey = entry.entry.runId ?? responseKey;
-    const previous = byRunKey.get(runKey);
-    byRunKey.set(runKey, {
-      runKey,
-      anchorEntryId: previous?.anchorEntryId ?? entry.id,
-      entryIds: new Set([...(previous?.entryIds ?? []), entry.id]),
-      // An empty rewrite (every task deleted) clears the list, so the card goes away.
-      steps: item.steps,
-      updatedAt: entry.createdAt,
-    });
-  }
-  const byAnchorEntryId = new Map<string, TaskProgressPlacement>();
-  for (const placement of byRunKey.values()) {
-    if (placement.steps.length === 0) continue;
-    byAnchorEntryId.set(placement.anchorEntryId, placement);
-  }
-  return byAnchorEntryId;
 }
 
 /** A run's test commands, shown as one row where the first of them ran. */
@@ -1776,7 +1717,6 @@ function deriveTimelineTurnFolds(
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
     liveRunIds,
-    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries)),
     resolve: m,
   });
 }
@@ -1792,16 +1732,6 @@ function liveFoldRunIds(input: {
   return new Set(
     [...input.activeVisualResponseRunIds].filter((runId) => !input.failedRunIds.has(runId)),
   );
-}
-
-/**
- * Every run's checklist card stays out of its fold: while the run works it shows
- * progress, and after it ends it stays as the record of the steps.
- */
-function pinnedTaskProgressEntryIds(
-  placements: ReadonlyMap<string, TaskProgressPlacement>,
-): ReadonlySet<string> {
-  return new Set([...placements.values()].map((placement) => placement.anchorEntryId));
 }
 
 export function deriveMessagesTimelineRows(
@@ -1883,7 +1813,6 @@ export function deriveMessagesTimelineRows(
     isWorking: input.isWorking,
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
-  const taskProgressByAnchorEntryId = deriveTaskProgressPlacements(timelineEntries);
   const testRunsByAnchorEntryId = deriveTestRunPlacements(timelineEntries);
   const testRunEntryIds = new Set(
     timelineEntries.flatMap((entry) =>
@@ -1892,7 +1821,7 @@ export function deriveMessagesTimelineRows(
         : [],
     ),
   );
-  // Every todo rewrite belongs to its card; an emptied list shows nothing at all.
+  // The checklist shows only in the card pinned above the composer, never in the transcript.
   const taskProgressEntryIds = new Set(
     timelineEntries.flatMap((entry) =>
       entry.kind === "work" && entry.entry.projectedItem?.item.type === "todo_list"
@@ -1918,7 +1847,6 @@ export function deriveMessagesTimelineRows(
           liveSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
           liveRunIds,
-          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId),
           resolve,
         });
   const liveFold = [...foldsByAnchorEntryId.values()].find((fold) => fold.live);
@@ -2318,17 +2246,6 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "work" && taskProgressEntryIds.has(timelineEntry.id)) {
-      const placement = taskProgressByAnchorEntryId.get(timelineEntry.id);
-      if (placement) {
-        const runId = timelineEntry.entry.runId;
-        nextRows.push({
-          kind: "task-progress",
-          id: `task-progress:${placement.runKey}`,
-          createdAt: timelineEntry.createdAt,
-          steps: placement.steps,
-          active: input.isWorking && runId != null && activeVisualResponseRunIds.has(runId),
-        });
-      }
       continue;
     }
 
@@ -3073,10 +2990,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         (a.fold?.deferredWorkItemIds ?? []).join("\n") ===
           (bw.fold?.deferredWorkItemIds ?? []).join("\n")
       );
-    }
-    case "task-progress": {
-      const bt = b as typeof a;
-      return a.createdAt === bt.createdAt && a.active === bt.active && a.steps === bt.steps;
     }
     case "test-runs": {
       const bt = b as typeof a;

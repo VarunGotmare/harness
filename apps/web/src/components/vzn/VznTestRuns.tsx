@@ -1,4 +1,8 @@
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2PlanStep,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts";
 import {
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
@@ -194,17 +198,24 @@ function ElapsedTime({
 }
 
 /**
- * The running turn's activity, pinned above the composer: the checklist step it is on, what its
- * newest command does, how its test runs went and how long it has worked. One slim row, which
- * opens to the whole checklist and every test run. It is gone once the turn ends.
+ * The turn's activity, pinned above the composer: the checklist step it is on, what its newest
+ * command does, how its test runs went and how long it has worked. One slim row, which opens to
+ * the whole checklist and every test run. This is the only place a checklist shows. After the
+ * turn ends it keeps the final checklist until the next turn starts.
  */
 export function VznLiveActivityCard({
   items,
+  fallbackSteps,
+  finished = false,
   startedAt,
   environmentId,
   source,
 }: {
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  /** Steps from the turn's progress lines, shown only while the agent keeps no task list. */
+  readonly fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep> | undefined;
+  /** The turn has ended: the card shows its final checklist without a spinner. */
+  readonly finished?: boolean;
   readonly startedAt: string | null;
   readonly environmentId: EnvironmentId;
   readonly source?: TurnItemSource | undefined;
@@ -213,13 +224,20 @@ export function VznLiveActivityCard({
   const [collapsed, setCollapsed] = useCardCollapsed("live-activity", true);
   const activity = deriveLiveActivity(
     items.map((projected) => ({ id: String(projected.sourceItemId), item: projected.item })),
+    fallbackSteps,
   );
   if (activity === null) return null;
+  // An ended turn keeps its card only for the record of its steps.
+  if (finished && activity.steps.length === 0) return null;
   const scope = { environmentId, source };
   const testItems = items.filter((projected) => testRunCard(projected.item) !== null);
   const latestTest = testItems.at(-1);
-  const stepLabel =
-    activity.step === null
+  const done = activity.steps.filter((step) => step.status === "completed").length;
+  const stepLabel = finished
+    ? done === activity.steps.length
+      ? gt("All {total} steps done", { total: activity.steps.length })
+      : gt("{done} of {total} steps done", { done, total: activity.steps.length })
+    : activity.step === null
       ? null
       : gt("Step {current}/{total} · {step}", {
           current: activity.step.index + 1,
@@ -227,12 +245,15 @@ export function VznLiveActivityCard({
           step: activity.step.text,
         });
   const commandLabel =
-    activity.command === null ? null : commandPhraseText(activity.command.phrase, gt);
+    finished || activity.command === null ? null : commandPhraseText(activity.command.phrase, gt);
   return (
     <section
       aria-label={gt("Live activity")}
       className="mb-2 rounded-xl border border-border/70 bg-card/90 p-1 shadow-xs backdrop-blur"
-      data-live-activity
+      data-live-activity={finished ? "finished" : "running"}
+      data-checklist-source={
+        activity.steps.length === 0 ? undefined : activity.fallback ? "progress" : "tasks"
+      }
       data-collapsed={collapsed ? "" : undefined}
     >
       <button
@@ -242,15 +263,23 @@ export function VznLiveActivityCard({
         onClick={() => setCollapsed(!collapsed)}
         data-card-toggle
       >
-        <Spinner size="sm" tone="muted" className="size-4 shrink-0" />
+        {finished ? (
+          <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <Spinner size="sm" tone="muted" className="size-4 shrink-0" />
+        )}
         <span className="min-w-0 flex-1 truncate text-sm">
-          <span className="text-foreground">{stepLabel ?? commandLabel}</span>
+          <span className={finished ? "text-muted-foreground" : "text-foreground"}>
+            {stepLabel ?? commandLabel}
+          </span>
           {stepLabel !== null && commandLabel !== null && activity.command?.running ? (
             <span className="text-muted-foreground"> · {commandLabel}</span>
           ) : null}
         </span>
         {latestTest ? <LatestTestCounts projected={latestTest} scope={scope} /> : null}
-        {startedAt ? <ElapsedTime startedAt={startedAt} environmentId={environmentId} /> : null}
+        {startedAt && !finished ? (
+          <ElapsedTime startedAt={startedAt} environmentId={environmentId} />
+        ) : null}
         <ChevronDownIcon
           aria-hidden
           className={cn(
@@ -261,7 +290,9 @@ export function VznLiveActivityCard({
       </button>
       {collapsed ? null : (
         <div className="grid gap-1 pt-1">
-          {activity.steps.length > 0 ? <ChecklistSteps steps={activity.steps} active /> : null}
+          {activity.steps.length > 0 ? (
+            <ChecklistSteps steps={activity.steps} active={!finished} />
+          ) : null}
           {testItems.length > 0 ? <TestRunList items={testItems} scope={scope} /> : null}
         </div>
       )}
