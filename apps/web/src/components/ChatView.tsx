@@ -385,6 +385,7 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/Compos
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { VznLiveActivityCard } from "./vzn/VznTestRuns";
+import { githubChecksUrl, pullRequestUrlHost } from "./vzn/checksLink";
 import { deriveRunChecklist } from "./vzn/progressChecklist";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -2192,6 +2193,25 @@ export default function ChatView(props: ChatViewProps) {
   // turn ends the card keeps its final checklist until the next turn starts.
   const liveActivityRunId = isWorking ? activeRunningTurnId : (activeLatestRun?.runId ?? null);
   const liveActivity = deriveRunChecklist(timelineEntries, liveActivityRunId, !isWorking);
+  // Where the live card's check names lead: the thread's pull request checks, else the branch's runs.
+  const liveChecksUrl = githubChecksUrl({
+    pullRequests: [
+      ...(linkedThreadPullRequest === null
+        ? []
+        : [
+            {
+              host: pullRequestUrlHost(linkedThreadPullRequest.url) ?? "",
+              repository: linkedThreadPullRequest.repository,
+              number: linkedThreadPullRequest.number,
+            },
+          ]),
+      ...visiblePullRequests.toSorted(
+        (left, right) => Date.parse(right.linkedAt) - Date.parse(left.linkedAt),
+      ),
+    ],
+    repository: activeProject?.repositoryIdentity,
+    branch: gitStatusQuery.data?.refName ?? activeThread?.branch ?? null,
+  });
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
@@ -3934,6 +3954,8 @@ export default function ChatView(props: ChatViewProps) {
                         finished={!isWorking}
                         startedAt={activeWorkStartedAt ?? null}
                         environmentId={environmentId}
+                        threadRef={activeThreadRef}
+                        checksUrl={liveChecksUrl}
                       />
                     ) : null}
                     <ChildThreadApprovals threadRef={activeThreadRef} />

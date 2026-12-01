@@ -147,6 +147,80 @@ export function checksStatus(latest: ReadonlyArray<TestRunCard>): ActionStatus |
   return "done";
 }
 
+/** At most this many check rows show before "N more"; failures and running runs always show. */
+const MAX_VISIBLE_CHECKS = 3;
+
+const isFailing = (card: TestRunCard) => card.status === "failed" || (card.failed ?? 0) > 0;
+const isPassing = (card: TestRunCard) => card.status === "done" && !isFailing(card);
+
+export interface CheckCandidate<T> {
+  readonly suite: TestRunSuite<T>;
+  /** The suite's newest run. */
+  readonly card: TestRunCard;
+  /** Where the suite's newest run sits in the turn: a higher number ran later. */
+  readonly order: number;
+}
+
+export interface CheckRow<T> extends CheckCandidate<T> {
+  /** The area the row counts toward: its own, or the only area of the turn for an unnamed run. */
+  readonly area: string | null;
+  /** The run was narrowed to some files or tests, so it says less than a whole-suite run. */
+  readonly narrowed: boolean;
+}
+
+export interface ImportantChecks<T> {
+  /** The rows shown by default, in the order their areas first ran. */
+  readonly visible: ReadonlyArray<CheckRow<T>>;
+  /** Everything else, behind "N more". */
+  readonly hidden: ReadonlyArray<CheckRow<T>>;
+}
+
+const latestOf = <T>(rows: ReadonlyArray<CheckRow<T>>): CheckRow<T> =>
+  rows.reduce((latest, row) => (row.order > latest.order ? row : latest));
+
+/**
+ * The checks worth a row: one per area, with its newest whole-suite result (else its newest run).
+ * Narrowed re-runs hide behind "N more", except one that is running or failed with no broader run
+ * of its area passing since, so a failure never hides. An unnamed "Tests" run joins the turn's
+ * only area. Passing area rows past {@link MAX_VISIBLE_CHECKS} hide too, the oldest first.
+ */
+export function importantChecks<T>(
+  candidates: ReadonlyArray<CheckCandidate<T>>,
+): ImportantChecks<T> {
+  const named = new Set(candidates.flatMap((entry) => (entry.card.area ? [entry.card.area] : [])));
+  const onlyArea = named.size === 1 ? [...named][0]! : null;
+  const groups = new Map<string, CheckRow<T>[]>();
+  for (const entry of candidates) {
+    const area = entry.card.area ?? onlyArea;
+    const row = { ...entry, area, narrowed: testRunTarget(entry.card.command) !== "" };
+    const group = groups.get(area ?? "");
+    if (group === undefined) groups.set(area ?? "", [row]);
+    else group.push(row);
+  }
+  const shown = new Set<CheckRow<T>>();
+  const optional: CheckRow<T>[] = [];
+  // Each area's own row leads its narrowed runs.
+  const ordered: CheckRow<T>[] = [];
+  for (const rows of groups.values()) {
+    const whole = rows.filter((row) => !row.narrowed);
+    const primary = latestOf(whole.length > 0 ? whole : rows);
+    ordered.push(primary, ...rows.filter((row) => row !== primary));
+    if (isPassing(primary.card)) optional.push(primary);
+    else shown.add(primary);
+    for (const row of rows) {
+      if (row === primary) continue;
+      const settled = whole.some((other) => other.order > row.order && isPassing(other.card));
+      if (row.card.status === "running" || (isFailing(row.card) && !settled)) shown.add(row);
+    }
+  }
+  const room = Math.max(0, MAX_VISIBLE_CHECKS - shown.size);
+  for (const row of optional.toSorted((a, b) => b.order - a.order).slice(0, room)) shown.add(row);
+  return {
+    visible: ordered.filter((row) => shown.has(row)),
+    hidden: ordered.filter((row) => !shown.has(row)),
+  };
+}
+
 export interface LiveActivityItem {
   readonly id: string;
   readonly item: OrchestrationV2TurnItem;

@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   OrchestrationV2PlanStep,
   OrchestrationV2ProjectedTurnItem,
+  ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
   turnItemDetailRevision,
@@ -9,8 +10,9 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "lucide-react";
-import { use, useState, type ReactNode } from "react";
+import { use, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
+import { useOpenLink } from "../../browser/useOpenLink";
 import { cn } from "../../lib/utils";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { useTurnItemDetail } from "../../state/queries";
@@ -26,10 +28,13 @@ import {
   groupTestRunsBySuite,
   summarizeTestRuns,
   testRunCard,
+  importantChecks,
   testRunCounts,
   testRunName,
   testRunTargetLabel,
   testRunTitle,
+  type CheckRow,
+  type ImportantChecks,
   type TestRunCard,
   type TestRunSuite,
 } from "./testRuns";
@@ -214,6 +219,8 @@ export function VznLiveActivityCard({
   startedAt,
   environmentId,
   source,
+  threadRef,
+  checksUrl = null,
 }: {
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   /** Steps from the turn's progress lines, shown only while the agent keeps no task list. */
@@ -223,9 +230,17 @@ export function VznLiveActivityCard({
   readonly startedAt: string | null;
   readonly environmentId: EnvironmentId;
   readonly source?: TurnItemSource | undefined;
+  /** The thread the card belongs to, so links can open in its in-app browser. */
+  readonly threadRef?: ScopedThreadRef | null | undefined;
+  /** The thread's checks on GitHub, from `githubChecksUrl`; null leaves check names plain. */
+  readonly checksUrl?: string | null | undefined;
 }) {
   const gt = useGT();
   const [collapsed, setCollapsed] = useCardCollapsed("live-activity", true);
+  const openLink = useOpenLink(threadRef);
+  const openChecks: OpenChecks = (url, event) => {
+    void openLink(url, { event }).catch((error: unknown) => console.error(error));
+  };
   const activity = deriveLiveActivity(
     items.map((projected) => ({ id: String(projected.sourceItemId), item: projected.item })),
     fallbackSteps,
@@ -297,7 +312,14 @@ export function VznLiveActivityCard({
           {activity.steps.length > 0 ? (
             <ChecklistSteps steps={activity.steps} active={!finished} />
           ) : null}
-          {testItems.length > 0 ? <ChecksSection items={testItems} scope={scope} /> : null}
+          {testItems.length > 0 ? (
+            <ChecksSection
+              items={testItems}
+              scope={scope}
+              checksUrl={checksUrl ?? null}
+              openChecks={openChecks}
+            />
+          ) : null}
         </div>
       )}
     </section>
@@ -369,45 +391,74 @@ function LoadSuite({
   );
 }
 
+/** Opens a check's page the app's usual way: the in-app browser or the system one. */
+type OpenChecks = (url: string, event: ReactMouseEvent) => void;
+
 /**
- * The turn's test runs, apart from the steps: one row per suite with its newest result and how
- * many times it ran. It folds on its own and scrolls past a few suites, so runs never push the
- * steps out of view. The header and the rows read the same loaded results, so they never disagree.
+ * The turn's test runs, apart from the steps: one row per area with its newest whole-suite result,
+ * narrowed re-runs behind "N more" unless they still fail. It folds on its own and scrolls past a
+ * few rows, so runs never push the steps out of view. The header and the rows read the same loaded
+ * results, so they never disagree.
  */
 function ChecksSection({
   items,
   scope,
+  checksUrl,
+  openChecks,
 }: {
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly scope: DetailScope;
+  readonly checksUrl: string | null;
+  readonly openChecks: OpenChecks;
 }) {
   const suites = groupTestRunsBySuite(items, (projected) => testRunCard(projected.item));
+  const orderOf = new Map(items.map((projected, index) => [projected.sourceItemId, index]));
   return (
     <LoadedSuites
       suites={suites}
       index={0}
       loaded={[]}
       scope={scope}
-      render={(loaded) => <ChecksBody loaded={loaded} scope={scope} />}
+      render={(loaded) => (
+        <ChecksBody
+          checks={importantChecks(
+            loaded.map(({ suite, card }) => ({
+              suite,
+              card,
+              order: orderOf.get(suite.runs.at(-1)!.sourceItemId) ?? 0,
+            })),
+          )}
+          scope={scope}
+          checksUrl={checksUrl}
+          openChecks={openChecks}
+        />
+      )}
     />
   );
 }
 
 function ChecksBody({
-  loaded,
+  checks,
   scope,
+  checksUrl,
+  openChecks,
 }: {
-  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly checks: ImportantChecks<OrchestrationV2ProjectedTurnItem>;
   readonly scope: DetailScope;
+  readonly checksUrl: string | null;
+  readonly openChecks: OpenChecks;
 }) {
   const gt = useGT();
   const [collapsed, setCollapsed] = useCardCollapsed("live-checks", false);
-  const latest = loaded.map((entry) => entry.card);
+  const [showAll, setShowAll] = useState(false);
+  // Hidden rows passed or were settled by a broader pass, so the visible ones say how things stand.
+  const latest = checks.visible.map((row) => row.card);
   const status = checksStatus(latest);
   if (status === null) return null;
   const failing = latest.filter(
     (card) => card.status === "failed" || (card.failed ?? 0) > 0,
   ).length;
+  const rows = showAll ? [...checks.visible, ...checks.hidden] : checks.visible;
   return (
     <section
       aria-label={gt("Checks")}
@@ -449,76 +500,118 @@ function ChecksBody({
         />
       </button>
       {collapsed ? null : (
-        <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
-          {loaded.map(({ suite, card }) => (
-            <CheckSuiteRow key={suite.key} runs={suite.runs} card={card} scope={scope} />
-          ))}
-        </ol>
+        <>
+          <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
+            {rows.map((row) => (
+              <CheckSuiteRow
+                key={row.suite.key}
+                row={row}
+                scope={scope}
+                checksUrl={checksUrl}
+                openChecks={openChecks}
+              />
+            ))}
+          </ol>
+          {checks.hidden.length > 0 ? (
+            <button
+              type="button"
+              className="ml-2 rounded px-1 text-2xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              aria-expanded={showAll}
+              onClick={() => setShowAll(!showAll)}
+              data-checks-more
+            >
+              {showAll ? gt("Show fewer") : gt("{count} more", { count: checks.hidden.length })}
+            </button>
+          ) : null}
+        </>
       )}
     </section>
   );
 }
 
-/** One suite: its newest run's result, ×N when it ran more than once; opens to every run. */
+/**
+ * One check: its newest run's result. The name opens the checks on GitHub when the thread has a
+ * pull request or a GitHub branch; ×N opens the suite's earlier runs.
+ */
 function CheckSuiteRow({
-  runs,
-  card,
+  row,
   scope,
+  checksUrl,
+  openChecks,
 }: {
-  readonly runs: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
-  readonly card: TestRunCard;
+  readonly row: CheckRow<OrchestrationV2ProjectedTurnItem>;
   readonly scope: DetailScope;
+  readonly checksUrl: string | null;
+  readonly openChecks: OpenChecks;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const { card, area } = row;
+  const runs = row.suite.runs;
   const target = testRunTargetLabel(card);
   const repeated = runs.length > 1;
-  const row = (
-    <>
-      <StatusIcon status={card.status} />
-      <span className="min-w-0 flex-1 truncate text-foreground/90">
-        {testRunName(card, gt)}
-        {target === null ? null : (
-          <span className="text-muted-foreground" data-check-target>
-            {" · "}
-            {target}
-          </span>
-        )}
-      </span>
-      <Counts card={card} />
-      {repeated ? (
-        <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums">
-          <span aria-hidden>×{runs.length}</span>
-          <span className="sr-only">
-            {gt("{count, plural, one {{count} run} other {{count} runs}}", {
+  const name = area ? gt("{area} tests", { area }) : gt("Tests");
+  return (
+    <li
+      data-check-suite={card.status}
+      data-check-runs={runs.length}
+      data-check-narrowed={row.narrowed ? "" : undefined}
+    >
+      <div className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-sm">
+        <StatusIcon status={card.status} />
+        <span className="min-w-0 flex-1 truncate text-foreground/90">
+          {checksUrl === null ? (
+            <span data-check-name>{name}</span>
+          ) : (
+            <a
+              href={checksUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="underline-offset-2 hover:underline"
+              onClick={(event) => {
+                event.preventDefault();
+                openChecks(checksUrl, event);
+              }}
+              data-check-name
+            >
+              {name}
+            </a>
+          )}
+          {target === null ? null : (
+            <span className="text-muted-foreground" data-check-target>
+              {" · "}
+              {target}
+            </span>
+          )}
+        </span>
+        <Counts card={card} />
+        {repeated ? (
+          <button
+            type="button"
+            className="flex shrink-0 items-center gap-1 rounded-full px-1 hover:bg-accent/50"
+            aria-expanded={open}
+            aria-label={gt("{count, plural, one {Show {count} run} other {Show {count} runs}}", {
               count: runs.length,
             })}
-          </span>
-        </span>
-      ) : null}
-    </>
-  );
-  return (
-    <li data-check-suite={card.status} data-check-runs={runs.length}>
-      {repeated ? (
-        <button
-          type="button"
-          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm hover:bg-accent/50"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {row}
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-transform",
-              !open && "-rotate-90",
-            )}
-          />
-        </button>
-      ) : (
-        <div className="flex min-w-0 items-center gap-2.5 px-2 py-1 text-sm">{row}</div>
-      )}
+            onClick={() => setOpen(!open)}
+            data-check-history-toggle
+          >
+            <span
+              aria-hidden
+              className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums"
+            >
+              ×{runs.length}
+            </span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-3 shrink-0 text-muted-foreground transition-transform",
+                !open && "-rotate-90",
+              )}
+            />
+          </button>
+        ) : null}
+      </div>
       {open ? (
         <ol className="ml-4 grid gap-0.5 border-border/60 border-l pl-1" data-check-history>
           {runs

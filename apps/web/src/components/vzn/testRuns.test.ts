@@ -6,6 +6,7 @@ import {
   checksStatus,
   deriveLiveActivity,
   groupTestRunsBySuite,
+  importantChecks,
   summarizeTestRuns,
   testRunTarget,
   testRunTargetLabel,
@@ -200,6 +201,123 @@ describe("checksStatus", () => {
     expect(checksStatus([passed, failed])).toBe("failed");
     expect(checksStatus([passed])).toBe("done");
     expect(checksStatus([])).toBeNull();
+  });
+});
+
+describe("importantChecks", () => {
+  // Runs in turn order; each suite's newest run is its card, as the live card loads them.
+  const checks = (runs: ReadonlyArray<readonly [string, string, string?]>) => {
+    const entries = runs.map(([input, output, status], order) => ({
+      order,
+      card: card(input, output, status),
+    }));
+    const suites = groupTestRunsBySuite(entries, (entry) => entry.card);
+    const { visible, hidden } = importantChecks(
+      suites.map((suite) => ({
+        suite,
+        card: suite.runs.at(-1)!.card,
+        order: suite.runs.at(-1)!.order,
+      })),
+    );
+    const describe = (row: (typeof visible)[number]) =>
+      `${row.area ?? "Tests"}${row.narrowed ? ` ${testRunTarget(row.card.command)}` : ""}: ${row.card.status}`;
+    return { visible: visible.map(describe), hidden: hidden.map(describe) };
+  };
+  const server = "cd apps/server && pnpm test";
+  const web = "cd apps/web && pnpm test";
+
+  it("shows one row per area, its newest whole-suite run, and hides narrowed re-runs", () => {
+    expect(
+      checks([
+        [server, "20 passed | 1 failed"],
+        [`${server} src/a.test.ts`, "0 passed | 1 failed"],
+        [`${server} src/a.test.ts`, "1 passed"],
+        [`${server} -t "loads"`, "1 passed"],
+        [server, "21 passed"],
+        [web, "17 passed"],
+      ]),
+    ).toEqual({
+      visible: ["Server: done", "Web: done"],
+      hidden: ["Server src/a.test.ts: done", "Server -t loads: done"],
+    });
+  });
+
+  it("keeps a narrowed failure visible until a broader run of its area passes", () => {
+    const failing: Array<readonly [string, string]> = [
+      [server, "21 passed"],
+      [`${server} src/a.test.ts`, "0 passed | 1 failed"],
+    ];
+    expect(checks(failing).visible).toEqual(["Server: done", "Server src/a.test.ts: failed"]);
+    expect(checks([...failing, [server, "22 passed"]])).toEqual({
+      visible: ["Server: done"],
+      hidden: ["Server src/a.test.ts: failed"],
+    });
+    // A broader run that fails does not settle it.
+    expect(checks([...failing, [server, "21 passed | 1 failed"]]).visible).toEqual([
+      "Server: failed",
+      "Server src/a.test.ts: failed",
+    ]);
+  });
+
+  it("falls back to an area's newest run when it never ran whole, and shows a running re-run", () => {
+    expect(
+      checks([
+        [`${web} src/a.test.ts`, "3 passed"],
+        [`${web} src/b.test.ts`, "4 passed"],
+        [`${server} src/c.test.ts`, "", "running"],
+      ]),
+    ).toEqual({
+      visible: ["Web src/b.test.ts: done", "Server src/c.test.ts: running"],
+      hidden: ["Web src/a.test.ts: done"],
+    });
+  });
+
+  it("folds unnamed runs into the turn's only area, and keeps them apart when areas differ", () => {
+    expect(
+      checks([
+        [server, "3659 passed | 5 failed"],
+        ["pnpm test", "3664 passed"],
+      ]),
+    ).toEqual({ visible: ["Server: done"], hidden: ["Server: failed"] });
+    expect(
+      checks([
+        [server, "21 passed"],
+        [web, "17 passed"],
+        ["pnpm test", "", "running"],
+      ]).visible,
+    ).toEqual(["Server: done", "Web: done", "Tests: running"]);
+  });
+
+  it("shows at most three rows, hiding the oldest passing areas, never a failure", () => {
+    const areas = ["one", "two", "three", "four"].map(
+      (name) => [`cd packages/${name} && pnpm test`, "5 passed"] as const,
+    );
+    expect(checks(areas)).toEqual({
+      visible: ["Two: done", "Three: done", "Four: done"],
+      hidden: ["One: done"],
+    });
+    expect(checks([[areas[0]![0], "4 passed | 1 failed"], ...areas.slice(1)]).visible).toEqual([
+      "One: failed",
+      "Three: done",
+      "Four: done",
+    ]);
+  });
+
+  it("brings the screenshot's ten runs down to two rows", () => {
+    const { visible, hidden } = checks([
+      [`${server} src/a.test.ts`, "21 passed"],
+      [`${server} src/b.test.ts`, "0 passed | 1 failed"],
+      [`${server} -t "x"`, ""],
+      [`${server} src/b.test.ts`, "1 passed"],
+      [server, "1353 passed | 1 failed"],
+      [`${server} src/c.test.ts`, "Error: boom", "completed"],
+      [server, "3659 passed | 5 failed"],
+      [`${server} src/d.test.ts`, "0 passed | 1 failed"],
+      [server, "3664 passed"],
+      [web, "17 passed"],
+    ]);
+    expect(visible).toEqual(["Server: done", "Web: done"]);
+    expect(hidden).toHaveLength(5);
   });
 });
 

@@ -8,7 +8,7 @@ import {
 import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { initializeI18n } from "~/i18n/initializeI18n";
@@ -16,6 +16,9 @@ import { render } from "../../../test/render";
 import type { TurnItemSource } from "../chat/timelineRowContext";
 import { progressChecklistSteps } from "./progressChecklist";
 import { VznLiveActivityCard } from "./VznTestRuns";
+
+const openLink = vi.hoisted(() => vi.fn(async (_url: string, _options?: unknown) => {}));
+vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => openLink }));
 
 const taskList = {
   position: 0,
@@ -58,6 +61,7 @@ async function renderCard(
     fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
     finished?: boolean;
     source?: TurnItemSource;
+    checksUrl?: string | null;
   },
   keepStored = false,
 ) {
@@ -74,6 +78,7 @@ async function renderCard(
           startedAt={null}
           environmentId={EnvironmentId.make("environment-1")}
           source={props.source}
+          checksUrl={props.checksUrl}
         />
       </div>
     </GTProvider>,
@@ -196,6 +201,7 @@ describe("VznLiveActivityCard checks", () => {
       ["done", "1"],
     ]);
     expect(suites(screen.container)[0]!.textContent).toContain("×4");
+    expect(screen.container.querySelector("[data-checks-more]")).toBeNull();
     await page.screenshot({
       path: "__screenshots__/checklist-with-checks.png",
       element: card(screen.container)!,
@@ -208,7 +214,7 @@ describe("VznLiveActivityCard checks", () => {
     const server = suites(screen.container)[0]!;
     expect(server.dataset.checkSuite).toBe("failed");
     expect(server.textContent).toContain("3659 passed · 5 failed");
-    server.querySelector<HTMLButtonElement>("button")!.click();
+    server.querySelector<HTMLButtonElement>("[data-check-history-toggle]")!.click();
     await expect.poll(() => server.querySelectorAll("[data-check-run]").length).toBe(3);
     expect(
       [...server.querySelectorAll<HTMLElement>("[data-check-run]")].map((run) =>
@@ -261,18 +267,18 @@ describe("VznLiveActivityCard checks", () => {
     await expect.poll(() => checks().textContent).toContain("1 failing");
   });
 
-  it("shows a one-file re-run as its own row, next to the failed full run", async () => {
+  it("keeps a failed one-file re-run in view until a broader run passes", async () => {
     await using screen = await renderCard({
       items: [
         taskList,
-        testRun(serverTests, "20 passed | 1 failed"),
-        testRun(`${serverTests} src/a.test.ts`, "3 passed"),
+        testRun(serverTests, "20 passed"),
+        testRun(`${serverTests} src/a.test.ts`, "0 passed | 1 failed"),
       ],
     });
     await open(screen.container);
     expect(suites(screen.container).map((row) => row.dataset.checkSuite)).toEqual([
-      "failed",
       "done",
+      "failed",
     ]);
     expect(suites(screen.container)[1]!.querySelector("[data-check-target]")?.textContent).toBe(
       " · a.test.ts",
@@ -280,5 +286,73 @@ describe("VznLiveActivityCard checks", () => {
     expect(screen.container.querySelector<HTMLElement>("[data-checks]")?.dataset.checks).toBe(
       "failed",
     );
+  });
+
+  it("shows one row per area, narrowed re-runs behind N more", async () => {
+    // The runs from the user's screenshot: many server re-runs, one web run.
+    await using screen = await renderCard({
+      items: [
+        taskList,
+        testRun(`${serverTests} src/a.test.ts`, "21 passed"),
+        testRun(`${serverTests} src/b.test.ts`, "0 passed | 1 failed"),
+        testRun(`${serverTests} src/b.test.ts`, "1 passed"),
+        testRun(serverTests, "1353 passed | 1 failed"),
+        testRun(serverTests, "3659 passed | 5 failed"),
+        testRun(`${serverTests} -t "loads"`, "0 passed | 1 failed"),
+        testRun(serverTests, "3664 passed"),
+        testRun("cd apps/web && pnpm test", "17 passed"),
+      ],
+    });
+    await open(screen.container);
+    const checks = screen.container.querySelector<HTMLElement>("[data-checks]")!;
+    expect(checks.dataset.checks).toBe("done");
+    expect(suites(screen.container).map((row) => row.textContent)).toEqual([
+      "Server tests3664 passed×3",
+      "Web tests17 passed",
+    ]);
+    const more = screen.container.querySelector<HTMLButtonElement>("[data-checks-more]")!;
+    expect(more.textContent).toBe("3 more");
+    await page.screenshot({
+      path: "__screenshots__/checks-one-row-per-area.png",
+      element: card(screen.container)!,
+    });
+    more.click();
+    await expect.poll(() => suites(screen.container)).toHaveLength(5);
+    expect(
+      suites(screen.container)
+        .slice(2)
+        .every((row) => row.dataset.checkNarrowed === ""),
+    ).toBe(true);
+    expect(more.textContent).toBe("Show fewer");
+  });
+});
+
+describe("VznLiveActivityCard check links", () => {
+  const items = [taskList, testRun(serverTests, "20 passed"), testRun(serverTests, "21 passed")];
+  const checksUrl = "https://github.com/YuvrajxGarg/harness/pull/70/checks";
+
+  it("opens the checks on GitHub from a suite's name, apart from its run history", async () => {
+    openLink.mockClear();
+    await using screen = await renderCard({ items, checksUrl });
+    await open(screen.container);
+    const row = screen.container.querySelector<HTMLElement>("[data-check-suite]")!;
+    const name = row.querySelector<HTMLAnchorElement>("a[data-check-name]")!;
+    expect(name.getAttribute("href")).toBe(checksUrl);
+    expect(name.textContent).toBe("Server tests");
+    name.click();
+    await expect.poll(() => openLink.mock.calls.length).toBe(1);
+    expect(openLink.mock.calls[0]![0]).toBe(checksUrl);
+    expect(row.querySelector("[data-check-history]")).toBeNull();
+    row.querySelector<HTMLButtonElement>("[data-check-history-toggle]")!.click();
+    await expect.poll(() => row.querySelectorAll("[data-check-run]").length).toBe(2);
+    expect(openLink.mock.calls.length).toBe(1);
+  });
+
+  it("leaves the name plain when no checks page is known", async () => {
+    await using screen = await renderCard({ items, checksUrl: null });
+    await open(screen.container);
+    const name = screen.container.querySelector<HTMLElement>("[data-check-name]")!;
+    expect(name.tagName).toBe("SPAN");
+    expect(screen.container.querySelector("[data-check-suite] a")).toBeNull();
   });
 });
