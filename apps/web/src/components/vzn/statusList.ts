@@ -38,6 +38,8 @@ export interface StatusRow {
   readonly section: StatusSection;
   /** The thread finished since, so the row strikes through. */
   readonly finished: boolean;
+  /** The thread is known in this project, so the row links to it; otherwise it is plain text. */
+  readonly linked: boolean;
 }
 
 function sectionOfUpdate(state: SpaceThreadUpdate["state"]): StatusSection {
@@ -96,6 +98,7 @@ export function statusRows(
       note: entry.note?.trim() || null,
       section: entry.section ?? (lane === null ? "parked" : sectionOfLane(lane)),
       finished: lane === "finished",
+      linked: shell !== undefined,
     });
   }
   return STATUS_SECTIONS.flatMap((section) => rows.filter((row) => row.section === section));

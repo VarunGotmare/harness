@@ -29,7 +29,12 @@ import { extractLeadCards } from "../vzn/leadCards";
 import { extractStatusBlock } from "../vzn/statusList";
 import { VznLeadCards } from "../vzn/VznLeadCards";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
-import { VznLeadReplyGuard, VznReplyHoverPill, VznReplyThreadChip } from "../vzn/VznReplyThread";
+import {
+  useReportsToLead,
+  VznLeadReplyGuard,
+  VznReplyHoverPill,
+  VznReplyThreadChip,
+} from "../vzn/VznReplyThread";
 import { VznSentToThreadRow } from "../vzn/VznSentToThreadRow";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -54,6 +59,22 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     (row.message.streaming || row.suppressEmptyResponse || status !== null || cards.length > 0
       ? ""
       : gt("(empty response)"));
+  // A delegated child's final reply is the report its lead reads, so it folds like one.
+  const lead = useReportsToLead();
+  if (lead !== null && row.showAssistantMeta && !row.message.streaming && rawText.trim() !== "") {
+    return (
+      <div className="min-w-0">
+        <VznSentToThreadRow recipientThreadId={lead} text={rawText} />
+        <AssistantMessageMeta
+          className="mt-1 px-1"
+          projectedItem={row.projectedItem}
+          message={row.message}
+          showCopyButton={row.showAssistantCopyButton}
+          copyStreaming={row.assistantCopyStreaming}
+        />
+      </div>
+    );
+  }
 
   return (
     <>

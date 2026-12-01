@@ -52,7 +52,12 @@ describe("status list", () => {
       { threadId: "a", title: "Old title", section: "working" },
     ];
     const running = statusRows(entries, new Map([shell("a", "Ship it", "running")]), "U");
-    expect(running[0]).toMatchObject({ title: "Ship it", section: "working", finished: false });
+    expect(running[0]).toMatchObject({
+      title: "Ship it",
+      section: "working",
+      finished: false,
+      linked: true,
+    });
     const finished = statusRows(entries, new Map([shell("a", "Ship it", "completed", true)]), "U");
     expect(finished[0]).toMatchObject({ section: "working", finished: true });
   });
@@ -63,10 +68,11 @@ describe("status list", () => {
       new Map([shell("a", "A", "running"), shell("b", "B", "completed", true)]),
       "Untitled",
     );
-    expect(rows.map((row) => [row.threadId, row.section, row.title])).toEqual([
-      ["a", "working", "A"],
-      ["missing", "parked", "Untitled"],
-      ["b", "done", "B"],
+    expect(rows.map((row) => [row.threadId, row.section, row.title, row.linked])).toEqual([
+      ["a", "working", "A", true],
+      // Unknown here (another project, or made up): plain text, no link.
+      ["missing", "parked", "Untitled", false],
+      ["b", "done", "B", true],
     ]);
   });
 
@@ -77,6 +83,7 @@ describe("status list", () => {
       note: null,
       section,
       finished,
+      linked: true,
     });
     expect(statusSummary([row("working"), row("waiting")])).toEqual({
       kind: "needs-you",

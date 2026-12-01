@@ -5,7 +5,7 @@ import { use } from "react";
 
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useQuietThreadShells } from "../../state/entities";
+import { useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import {
   STATUS_SECTIONS,
@@ -14,6 +14,7 @@ import {
   type StatusEntry,
   type StatusSection,
 } from "./statusList";
+import { inSameProject } from "./replyThreads";
 
 /**
  * A compact, live list of a Space's threads: a count, one line, then Still working, Waiting for
@@ -23,14 +24,22 @@ export function VznLiveStatusCard(props: {
   readonly entries: ReadonlyArray<StatusEntry>;
   /** The lead's own line; without one the card writes it from the rows. */
   readonly summary?: string | null | undefined;
+  /** The server listed these threads, as on a Space update, so each links even before it loads. */
+  readonly trusted?: boolean;
 }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const shells = useQuietThreadShells();
+  const current = useQuietThreadShell(ctx.threadRef);
   const ids = new Set(props.entries.map((entry) => entry.threadId));
   const live = new Map(
     shells
-      .filter((shell) => shell.environmentId === ctx.activeThreadEnvironmentId && ids.has(shell.id))
+      .filter(
+        (shell) =>
+          shell.environmentId === ctx.activeThreadEnvironmentId &&
+          ids.has(shell.id) &&
+          inSameProject(shell, current),
+      )
       .map((shell) => [shell.id as string, shell] as const),
   );
   const rows = statusRows(props.entries, live, gt("Untitled thread"));
@@ -90,14 +99,18 @@ export function VznLiveStatusCard(props: {
                     />
                   )}
                   <span className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => open(row.threadId as ThreadId)}
-                      className="underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-current"
-                      aria-label={gt("Open {title}", { title: row.title })}
-                    >
-                      {row.title}
-                    </button>
+                    {row.linked || props.trusted === true ? (
+                      <button
+                        type="button"
+                        onClick={() => open(row.threadId as ThreadId)}
+                        className="underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-current"
+                        aria-label={gt("Open {title}", { title: row.title })}
+                      >
+                        {row.title}
+                      </button>
+                    ) : (
+                      <span>{row.title}</span>
+                    )}
                     {row.note ? <span>: {row.note}</span> : null}
                   </span>
                 </li>

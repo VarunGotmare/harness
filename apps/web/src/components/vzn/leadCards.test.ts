@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { extractLeadCards, pullRequestAction, pullRequestNumber } from "./leadCards";
+import {
+  extractLeadCards,
+  pullRequestAction,
+  pullRequestActionable,
+  pullRequestLabel,
+} from "./leadCards";
 
 const fence = (body: unknown) => `\`\`\`vzn-card\n${JSON.stringify(body)}\n\`\`\``;
 
@@ -47,9 +52,20 @@ describe("lead cards", () => {
   });
 
   it("names a pull request and the message its buttons send", () => {
-    expect(pullRequestNumber("https://github.com/o/r/pull/57")).toBe("#57");
+    expect(pullRequestLabel("https://github.com/o/r/pull/57")).toBe("o/r#57");
+    expect(pullRequestLabel("https://gitlab.example.com/g/sub/r/pull/3/")).toBe("g/sub/r#3");
     expect(pullRequestAction("merge", "https://github.com/o/r/pull/57")).toBe(
       "Merge https://github.com/o/r/pull/57",
     );
+  });
+});
+
+describe("pullRequestActionable", () => {
+  it("offers Merge and Review only for an open pull request linked to the thread", () => {
+    expect(pullRequestActionable("open")).toBe(true);
+    // Not linked to the card's thread (any host or repo the lead wrote), merged or closed.
+    expect(pullRequestActionable(null)).toBe(false);
+    expect(pullRequestActionable("merged")).toBe(false);
+    expect(pullRequestActionable("closed")).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { ThreadId, type RunId } from "@t3tools/contracts";
 
 import type { TimelineEntry } from "../../session-logic";
@@ -115,4 +116,36 @@ export function isLongReply(text: string): boolean {
     words += line.split(/\s+/).length;
   }
   return lines > LONG_REPLY_LINES || words > LONG_REPLY_WORDS;
+}
+
+/**
+ * A thread a lead's reply or card may link to: one this client knows in the same project as the
+ * chat. Ids from anywhere else stay plain text, so a reply can't point at another project.
+ */
+export function inSameProject(
+  shell: { readonly projectId: string } | null,
+  current: { readonly projectId: string } | null,
+): boolean {
+  return shell !== null && current !== null && shell.projectId === current.projectId;
+}
+
+/**
+ * The lead a delegated child reports to, or null: a `delegate_task` child or a task delegated
+ * from a linked environment, never a provider-native subagent, side chat or workflow step.
+ */
+export function reportsToLead(
+  shell:
+    | (Pick<EnvironmentThreadShell, "lineage" | "delegatedFrom"> & {
+        readonly source: { readonly creationSource?: string | undefined };
+      })
+    | null,
+): ThreadId | null {
+  if (shell === null) return null;
+  const { lineage } = shell;
+  if (lineage.parentThreadId === null || lineage.sideChat === true) return null;
+  if (lineage.workflowStep === true) return null;
+  const delegated =
+    (lineage.relationshipToParent === "subagent" && shell.source.creationSource !== "provider") ||
+    shell.delegatedFrom != null;
+  return delegated ? lineage.parentThreadId : null;
 }

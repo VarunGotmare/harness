@@ -8,5 +8,5 @@ import { VznLiveStatusCard } from "./VznLiveStatusCard";
  * section it was reported in and strikes through once it finishes. Each opens beside the chat.
  */
 export function VznSpaceUpdateCard(props: { readonly threads: ReadonlyArray<SpaceThreadUpdate> }) {
-  return <VznLiveStatusCard entries={entriesFromUpdates(props.threads)} />;
+  return <VznLiveStatusCard entries={entriesFromUpdates(props.threads)} trusted />;
 }

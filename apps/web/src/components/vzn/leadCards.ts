@@ -94,10 +94,18 @@ export function extractLeadCards(text: string): {
     : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
 }
 
-/** "#57" for a pull request link, or null. */
-export function pullRequestNumber(url: string): string | null {
-  const match = /\/pull\/(\d+)/.exec(url);
-  return match?.[1] === undefined ? null : `#${match[1]}`;
+/** "owner/repo#57" for a pull request link, so the card always says which repository it means. */
+export function pullRequestLabel(url: string): string | null {
+  const match = /^https:\/\/[^/]+\/(.+)\/pull\/(\d+)\/?$/.exec(url);
+  return match === null ? null : `${match[1]}#${match[2]}`;
+}
+
+/**
+ * Merge and Review act on a pull request only when the card's thread has it linked and open; a
+ * URL the lead merely wrote, from any host or repository, gets no buttons.
+ */
+export function pullRequestActionable(linkedState: string | null): boolean {
+  return linkedState === "open";
 }
 
 /** The message a Done card's Merge or Review button sends to the lead. */

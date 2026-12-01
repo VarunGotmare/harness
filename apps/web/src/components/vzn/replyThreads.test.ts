@@ -2,7 +2,13 @@ import { MessageId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
-import { isLongReply, linkHosts, replyThreadIds } from "./replyThreads";
+import {
+  inSameProject,
+  isLongReply,
+  linkHosts,
+  replyThreadIds,
+  reportsToLead,
+} from "./replyThreads";
 
 const at = "2026-12-01T10:00:00.000Z";
 
@@ -146,5 +152,36 @@ describe("isLongReply", () => {
   it("does not count a card's fenced block", () => {
     const block = ["```vzn-status", ...Array.from({ length: 10 }, () => "{}"), "```"].join("\n");
     expect(isLongReply(`Here is where things stand.\n\n${block}`)).toBe(false);
+  });
+});
+
+describe("inSameProject", () => {
+  it("links only threads this client knows in the chat's project", () => {
+    expect(inSameProject({ projectId: "space" }, { projectId: "space" })).toBe(true);
+    expect(inSameProject({ projectId: "other" }, { projectId: "space" })).toBe(false);
+    expect(inSameProject(null, { projectId: "space" })).toBe(false);
+    expect(inSameProject({ projectId: "space" }, null)).toBe(false);
+  });
+});
+
+describe("reportsToLead", () => {
+  const child = (lineage: Record<string, unknown>, creationSource = "mcp", delegatedFrom = null) =>
+    ({
+      lineage: { parentThreadId: "lead", relationshipToParent: "subagent", ...lineage },
+      delegatedFrom,
+      source: { creationSource },
+    }) as unknown as Parameters<typeof reportsToLead>[0];
+
+  it("folds a delegate_task child's report to its lead", () => {
+    expect(reportsToLead(child({}))).toBe("lead");
+  });
+
+  it("leaves native subagents, side chats, workflow steps and top-level threads alone", () => {
+    expect(reportsToLead(child({}, "provider"))).toBeNull();
+    expect(reportsToLead(child({ sideChat: true }))).toBeNull();
+    expect(reportsToLead(child({ workflowStep: true }))).toBeNull();
+    expect(reportsToLead(child({ parentThreadId: null }))).toBeNull();
+    expect(reportsToLead(child({ relationshipToParent: "fork" }))).toBeNull();
+    expect(reportsToLead(null)).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import { useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { agentForThread, isCoordinatorThread } from "./agents";
 import { threadLane, type ThreadLane } from "./lanes";
-import { isLongReply, linkHosts } from "./replyThreads";
+import { inSameProject, isLongReply, linkHosts, reportsToLead } from "./replyThreads";
 import { useVznAgents } from "./useAgentWorkspace";
 
 /** Opens a thread the way the chat it is mentioned in does: a Space's Threads tab, or beside the chat. */
@@ -33,19 +33,23 @@ export function useOpenThread() {
   };
 }
 
-function useReplyThread(threadId: ThreadId | undefined) {
+/** The thread's live shell when it is in this chat's project, else null; see inSameProject. */
+export function useProjectThread(threadId: ThreadId | undefined) {
   const ctx = use(TimelineRowCtx);
-  return useQuietThreadShell(
+  const current = useQuietThreadShell(ctx.threadRef);
+  const shell = useQuietThreadShell(
     threadId === undefined ? null : scopeThreadRef(ctx.activeThreadEnvironmentId, threadId),
   );
+  return inSameProject(shell, current) ? shell : null;
 }
 
 /** The small "↳ thread" label above a lead reply about one thread; it opens that thread. */
 export function VznReplyThreadChip(props: { readonly threadId: ThreadId }) {
   const gt = useGT();
-  const shell = useReplyThread(props.threadId);
+  const shell = useProjectThread(props.threadId);
   const open = useOpenThread();
-  const title = shell?.title.trim() || gt("Thread");
+  if (shell === null) return null;
+  const title = shell.title.trim() || gt("Thread");
   return (
     <button
       type="button"
@@ -76,13 +80,13 @@ export function VznReplyHoverPill(props: {
   readonly text: string;
 }) {
   const gt = useGT();
-  const shell = useReplyThread(props.threadId);
+  const shell = useProjectThread(props.threadId);
   const open = useOpenThread();
   const hosts = linkHosts(props.text);
-  if (props.threadId === undefined && hosts.length === 0) return null;
+  if (shell === null && hosts.length === 0) return null;
   const lane = shell === null ? null : threadLane(shell);
   const Icon = lane === null ? CircleIcon : LANE_ICON[lane];
-  const threadId = props.threadId;
+  const threadId = shell === null ? undefined : shell.id;
   const title = shell?.title.trim() || gt("Thread");
   return (
     <div
@@ -181,4 +185,13 @@ export function VznLeadReplyGuard(props: {
       </div>
     </div>
   );
+}
+
+/**
+ * The lead a delegated child reports to, or null: a `delegate_task` child or a task delegated
+ * from a linked environment, never a provider-native subagent, side chat or workflow step.
+ */
+export function useReportsToLead(): ThreadId | null {
+  const ctx = use(TimelineRowCtx);
+  return reportsToLead(useQuietThreadShell(ctx.threadRef));
 }

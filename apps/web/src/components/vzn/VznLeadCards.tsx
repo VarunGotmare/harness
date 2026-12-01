@@ -1,20 +1,23 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { BotIcon, CheckCircle2Icon, CircleAlertIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
-import { pullRequestAction, pullRequestNumber, type LeadCard } from "./leadCards";
+import {
+  pullRequestAction,
+  pullRequestActionable,
+  pullRequestLabel,
+  type LeadCard,
+} from "./leadCards";
 import { shipBurst } from "./ShipMoment";
-import { useOpenThread, VznReplyThreadChip } from "./VznReplyThread";
+import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
 import { useVznAgents } from "./useAgentWorkspace";
 
 const CARD = "animate-step-in rounded-xl border border-border/70 bg-card/60 px-3.5 py-3";
@@ -69,14 +72,13 @@ function useSend() {
 function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff" }> }) {
   const gt = useGT();
   const { agents } = useVznAgents();
-  const open = useOpenThread();
   return (
     <article className={CARD} data-lead-card="handoff">
       <p className="mb-2 text-muted-foreground text-xs">{gt("Handed off")}</p>
       <ul className="grid gap-1.5">
         {props.card.items.map((item) => {
           const crew = crewHandoffFor(`[${item.agent}] ${item.task}`, agents);
-          const threadId = item.threadId;
+          const { threadId } = item;
           return (
             <li key={`${item.agent}:${item.task}`} className="flex min-w-0 items-center gap-2">
               {crew ? (
@@ -87,17 +89,7 @@ function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff"
               <span className="shrink-0 font-medium text-sm">
                 {crew?.agent.label ?? item.agent}
               </span>
-              {threadId === undefined ? (
-                <span className="min-w-0 truncate text-muted-foreground text-sm">{item.task}</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => open(ThreadId.make(threadId))}
-                  className="min-w-0 truncate text-start text-muted-foreground text-sm underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
-                >
-                  {item.task}
-                </button>
-              )}
+              <ProjectThreadText threadId={threadId} text={item.task} />
             </li>
           );
         })}
@@ -109,14 +101,14 @@ function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff"
 function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> }) {
   const gt = useGT();
   const m = useMessages();
-  const ctx = use(TimelineRowCtx);
   const open = useOpenThread();
   const { run, sent, disabled } = useSend();
   const { threadId: rawThreadId, pr } = props.card;
-  const threadId = rawThreadId === undefined ? undefined : ThreadId.make(rawThreadId);
-  const shell = useQuietThreadShell(
-    threadId === undefined ? null : scopeThreadRef(ctx.activeThreadEnvironmentId, threadId),
+  // Only a thread in this project links or vouches for a pull request; see inSameProject.
+  const shell = useProjectThread(
+    rawThreadId === undefined ? undefined : ThreadId.make(rawThreadId),
   );
+  const threadId = shell?.id;
   const prState =
     pr === undefined
       ? null
@@ -133,7 +125,7 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
       shipBurst(cardRef.current);
     }
   }, [merged]);
-  const prNumber = pr === undefined ? null : pullRequestNumber(pr);
+  const prLabel = pr === undefined ? null : pullRequestLabel(pr);
   return (
     <article ref={cardRef} className={CARD} data-lead-card="done">
       {threadId === undefined ? null : <VznReplyThreadChip threadId={threadId} />}
@@ -161,7 +153,7 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
               return <StateIcon className="size-3.5 shrink-0" aria-hidden />;
             })()
           )}
-          <span className="font-mono">{prNumber}</span>
+          <span className="font-mono">{prLabel}</span>
           <span className="flex-1" />
           {prState === null ? null : (
             <span>{m(PULL_REQUEST_STATE_PRESENTATION[prState].label)}</span>
@@ -174,7 +166,7 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
             {gt("Open thread")}
           </Button>
         )}
-        {pr === undefined || merged || prState === "closed" ? null : (
+        {pr === undefined || !pullRequestActionable(prState) ? null : (
           <>
             <Button
               size="xs"
@@ -203,7 +195,10 @@ function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_y
   const gt = useGT();
   const open = useOpenThread();
   const { run, sent, disabled } = useSend();
-  const { threadId, question, options } = props.card;
+  const { question, options } = props.card;
+  const threadId = useProjectThread(
+    props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
+  )?.id;
   return (
     <article className={cn(CARD, "border-warning/40")} data-lead-card="needs_you">
       <p className="mb-1 flex items-center gap-1.5 text-warning text-xs">
@@ -228,7 +223,7 @@ function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_y
           );
         })}
         {threadId === undefined ? null : (
-          <Button size="xs" variant="ghost" onClick={() => open(ThreadId.make(threadId))}>
+          <Button size="xs" variant="ghost" onClick={() => open(threadId)}>
             {gt("Open thread")}
           </Button>
         )}
@@ -252,5 +247,28 @@ function StatCard(props: { readonly card: Extract<LeadCard, { type: "stat" }> })
         ))}
       </dl>
     </article>
+  );
+}
+
+/** A task title that opens its thread when that thread is in this project, else plain text. */
+function ProjectThreadText(props: {
+  readonly threadId: string | undefined;
+  readonly text: string;
+}) {
+  const open = useOpenThread();
+  const shell = useProjectThread(
+    props.threadId === undefined ? undefined : ThreadId.make(props.threadId),
+  );
+  if (shell === null) {
+    return <span className="min-w-0 truncate text-muted-foreground text-sm">{props.text}</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => open(shell.id)}
+      className="min-w-0 truncate text-start text-muted-foreground text-sm underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
+    >
+      {props.text}
+    </button>
   );
 }
