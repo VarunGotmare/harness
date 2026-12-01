@@ -15,8 +15,8 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
-import { ChoiceOptionRowContent } from "./ChoiceCard";
-import { choiceIndexForKey } from "./choiceCard.logic";
+import { ChoiceClosedLabel, ChoiceOptionRowContent } from "./ChoiceCard";
+import { choiceIndexForKey, type ChoiceClosedReason } from "./choiceCard.logic";
 
 const PENDING_QUESTION_CARD_SELECTOR = "[data-pending-user-input-card]";
 
@@ -28,6 +28,8 @@ interface PendingUserInputPanelProps {
   respondingRequestIds: RuntimeRequestId[];
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
+  /** Why the first question can no longer be answered (see pendingChoiceClosedReason), or null. */
+  closedReason?: ChoiceClosedReason | null;
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
@@ -41,6 +43,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   respondingRequestIds,
   answers,
   questionIndex,
+  closedReason = null,
   onToggleOption,
   onAdvance,
   onDismiss,
@@ -59,6 +62,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       isResponding={respondingRequestIds.includes(activePrompt.requestId)}
       answers={answers}
       questionIndex={questionIndex}
+      closedReason={closedReason}
       onToggleOption={onToggleOption}
       onAdvance={onAdvance}
       onDismiss={onDismiss}
@@ -74,6 +78,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   isResponding,
   answers,
   questionIndex,
+  closedReason,
   onToggleOption,
   onAdvance,
   onDismiss,
@@ -85,13 +90,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   isResponding: boolean;
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
+  closedReason: ChoiceClosedReason | null;
   onToggleOption: (questionId: string, optionValue: string) => void;
   onAdvance: () => void;
   onDismiss: (requestId: RuntimeRequestId) => void;
 }) {
   const gt = useGT();
-  // Message-mode requests remain answerable after their provider turn ends.
-  const canRespond = prompt.responseCapability !== "not_resumable";
+  // Message-mode requests remain answerable after their provider turn ends; a stale one is closed,
+  // unless its own answer is on the way.
+  const closed = closedReason !== null && !isResponding;
+  const canRespond = prompt.responseCapability !== "not_resumable" && !closed;
   const responseDisabled = disabled || isResponding || !canRespond;
   const autoAdvanceTimerRef = useRef<number | null>(null);
   const advance = useStableCallback(onAdvance);
@@ -192,6 +200,38 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   if (!activeQuestion) {
     return null;
+  }
+
+  if (closed) {
+    return (
+      <ComposerBanner.Row
+        data-pending-user-input-card=""
+        data-choice-card="closed"
+        className="px-4 py-1.5"
+      >
+        <ComposerBanner.Content>
+          <span
+            className="min-w-0 flex-1 truncate text-muted-foreground"
+            dir={markdownProseDirection(activeQuestion.question)}
+          >
+            {activeQuestion.question}
+          </span>
+          <span className="shrink-0 ps-2 text-muted-foreground/80 text-xs">
+            <ChoiceClosedLabel reason={closedReason ?? undefined} />
+          </span>
+        </ComposerBanner.Content>
+        {prompt.dismissible ? (
+          <ComposerBanner.Actions className="gap-0">
+            <ComposerBanner.Dismiss
+              aria-label={gt("Dismiss question without answering")}
+              title={gt("Dismiss question without answering")}
+              data-pending-user-input-dismiss
+              onClick={() => onDismiss(prompt.requestId)}
+            />
+          </ComposerBanner.Actions>
+        ) : null}
+      </ComposerBanner.Row>
+    );
   }
 
   const promptDirection = markdownProseDirection(
@@ -347,7 +387,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     <button
                       type="button"
                       aria-pressed={isSelected}
-                      disabled={disabled || isResponding}
+                      disabled={responseDisabled}
                       onClick={() => {
                         handleOptionSelection(activeQuestion.id, optionValue);
                       }}

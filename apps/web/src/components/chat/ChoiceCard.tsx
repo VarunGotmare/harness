@@ -5,7 +5,33 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
-import { choiceLetter, type ChoiceCardOption, type ChoiceCardState } from "./choiceCard.logic";
+import {
+  choiceLetter,
+  type ChoiceCardOption,
+  type ChoiceCardState,
+  type ChoiceClosedReason,
+} from "./choiceCard.logic";
+
+/** "Closed", or "Closed · Expired" with its reason; shared by the transcript and composer. */
+export function ChoiceClosedLabel({
+  reason,
+}: {
+  readonly reason?: ChoiceClosedReason | undefined;
+}) {
+  const gt = useGT();
+  const detail =
+    reason === "expired"
+      ? gt("Expired", { $context: "a question that can no longer be answered" })
+      : reason === "answered_elsewhere"
+        ? gt("Answered elsewhere")
+        : null;
+  return (
+    <span data-choice-closed-reason={reason ?? ""}>
+      <T>Closed</T>
+      {detail === null ? null : ` · ${detail}`}
+    </span>
+  );
+}
 
 /** The square letter badge (A, B, C…) that leads every option row. */
 function ChoiceLetterBadge({
@@ -74,7 +100,8 @@ const ROW =
 
 /**
  * A question as a quiet card with lettered options. Open, each option answers it; answered, it
- * shrinks to the question plus the chosen option; closed, it is one line marked "Closed".
+ * shrinks to the question plus the chosen option; closed, it is one line marked "Closed" with why,
+ * and nothing on it can be clicked.
  */
 export function ChoiceCard({
   question,
@@ -104,7 +131,7 @@ export function ChoiceCard({
       <div className={shell} data-choice-card="closed">
         <p className="truncate px-2.5 pt-1 text-muted-foreground text-sm">{question}</p>
         <p className="px-2.5 pb-1 text-muted-foreground/80 text-xs">
-          <T>Closed</T>
+          <ChoiceClosedLabel reason={state.reason} />
         </p>
       </div>
     );

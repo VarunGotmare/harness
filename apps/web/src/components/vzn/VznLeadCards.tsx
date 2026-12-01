@@ -1,9 +1,14 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
+import { reportPathWithin } from "@t3tools/shared/leadBlocks";
 import { useGT, useMessages } from "gt-react";
-import { BotIcon, CheckCircle2Icon, CircleAlertIcon } from "lucide-react";
+import { BotIcon, CheckCircle2Icon, CircleAlertIcon, FileTextIcon } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 
+import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { cn } from "../../lib/utils";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useProject, useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
@@ -14,6 +19,7 @@ import {
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
+  reportViewer,
   type LeadCard,
 } from "./leadCards";
 import { shipBurst } from "./ShipMoment";
@@ -38,6 +44,8 @@ export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> })
             return <NeedsYouCard key={key} card={card} />;
           case "stat":
             return <StatCard key={key} card={card} />;
+          case "report":
+            return <ReportCard key={key} card={card} />;
         }
       })}
     </div>
@@ -246,6 +254,59 @@ function StatCard(props: { readonly card: Extract<LeadCard, { type: "stat" }> })
           </div>
         ))}
       </dl>
+    </article>
+  );
+}
+
+/**
+ * A report the lead wrote to a file: its title and one line, opening the file beside the chat.
+ * A path outside this chat's project or Space folder stays plain text.
+ */
+function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }> }) {
+  const gt = useGT();
+  const { threadRef } = use(TimelineRowCtx);
+  const shell = useQuietThreadShell(threadRef);
+  const project = useProject(
+    threadRef && shell?.projectId
+      ? scopeProjectRef(threadRef.environmentId, shell.projectId)
+      : null,
+  );
+  const { title, summary, path } = props.card;
+  const root = shell?.worktreePath ?? project?.workspaceRoot ?? null;
+  const relative = threadRef ? reportPathWithin(path, root) : null;
+  if (threadRef === null || relative === null) {
+    return (
+      <p className="text-sm" data-lead-card="report-text">
+        {title}: {summary} ({path})
+      </p>
+    );
+  }
+  const open = () => {
+    if (reportViewer(relative) === "page") {
+      const name = relative.split("/").at(-1) ?? title;
+      useArtifactViewerStore.getState().open({ kind: "page", threadRef, path: relative, name });
+    } else {
+      useRightPanelStore.getState().openFile(threadRef, relative);
+    }
+  };
+  return (
+    <article className={CARD} data-lead-card="report">
+      <button
+        type="button"
+        onClick={open}
+        className="flex w-full min-w-0 items-start gap-2.5 text-start"
+        aria-label={gt("Open report {title}", { title })}
+      >
+        <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate font-medium text-sm">{title}</span>
+          <span className="line-clamp-2 text-muted-foreground text-xs">{summary}</span>
+          <span className="truncate font-mono text-2xs text-muted-foreground/80">{relative}</span>
+        </span>
+        <span className="shrink-0 self-center text-xs underline underline-offset-2">
+          {gt("Open report")}
+        </span>
+      </button>
     </article>
   );
 }

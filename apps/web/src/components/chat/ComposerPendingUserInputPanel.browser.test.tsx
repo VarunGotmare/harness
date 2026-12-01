@@ -153,3 +153,53 @@ it.each<{ focus: string; html: string; nested?: boolean; typed: string; toggles:
     expect("value" in focused ? focused.value : focused.textContent).toBe(typed);
   },
 );
+
+it("shows a stale question as closed, with why, and nothing to pick", async () => {
+  const onToggleOption = vi.fn();
+  const single: PendingUserInput = {
+    ...prompt,
+    responseCapability: "not_resumable",
+    questions: [{ ...prompt.questions[0]!, multiSelect: false }],
+  };
+  await using screen = await render(
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[single]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={{}}
+      questionIndex={0}
+      closedReason="expired"
+      onToggleOption={onToggleOption}
+      onAdvance={vi.fn()}
+      onDismiss={vi.fn()}
+    />,
+  );
+  await expect.element(screen.getByText("Closed · Expired")).toBeVisible();
+  expect(document.querySelector("[data-choice-card='closed']")?.textContent).toContain(
+    "How should this ship?",
+  );
+  expect(screen.getByRole("button", { name: /Incremental/ }).elements()).toHaveLength(0);
+  await userEvent.keyboard("1");
+  expect(onToggleOption).not.toHaveBeenCalled();
+});
+
+it("keeps a live question answerable when nothing closed it", async () => {
+  const onToggleOption = vi.fn();
+  await using screen = await render(
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[prompt]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={{}}
+      questionIndex={0}
+      closedReason={null}
+      onToggleOption={onToggleOption}
+      onAdvance={vi.fn()}
+      onDismiss={vi.fn()}
+    />,
+  );
+  await screen.getByRole("button", { name: /Incremental/ }).click();
+  expect(onToggleOption).toHaveBeenCalledWith("question", "Incremental");
+});

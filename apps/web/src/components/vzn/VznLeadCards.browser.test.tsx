@@ -4,6 +4,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { useArtifactViewerStore } from "../../artifactViewerStore";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import type { LeadCard } from "./leadCards";
 import { VznLeadCards } from "./VznLeadCards";
@@ -58,4 +60,70 @@ it("shows a lead's cards and sends a picked option as the person", async () => {
   expect(document.querySelector('[data-lead-card="done"]')?.textContent).not.toContain("Review");
   expect(document.querySelector('[data-lead-card="done"] [data-reply-thread]')).toBeNull();
   expect(onSendAppMessage).toHaveBeenCalledTimes(1);
+});
+
+function leadCtx() {
+  return {
+    threadRef: scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("lead")),
+    activeThreadEnvironmentId: EnvironmentId.make("env"),
+    timestampFormat: "locale",
+    onSendAppMessage: vi.fn(),
+    onOpenThread: vi.fn(),
+  } as unknown as Parameters<typeof TimelineRowCtx.Provider>[0]["value"];
+}
+
+it("opens an HTML report in the artifact viewer and Markdown in the files viewer", async () => {
+  const openFile = vi.fn();
+  const original = useRightPanelStore.getState().openFile;
+  useRightPanelStore.setState({ openFile });
+  useArtifactViewerStore.getState().close();
+  const ctx = leadCtx();
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={ctx}>
+      <div className="max-w-xl p-4">
+        <VznLeadCards
+          cards={[
+            {
+              type: "report",
+              title: "Security audit",
+              summary: "Two medium issues, no blockers.",
+              path: "./reports/audit.html",
+            },
+            {
+              type: "report",
+              title: "Release notes",
+              summary: "What changed in 0.5.9.",
+              path: "reports/notes.md",
+            },
+          ]}
+        />
+      </div>
+    </TimelineRowCtx.Provider>,
+  );
+  try {
+    await screen.getByRole("button", { name: "Open report Security audit" }).click();
+    expect(useArtifactViewerStore.getState().item).toEqual({
+      kind: "page",
+      threadRef: ctx.threadRef,
+      path: "reports/audit.html",
+      name: "audit.html",
+    });
+    await screen.getByRole("button", { name: "Open report Release notes" }).click();
+    expect(openFile).toHaveBeenCalledWith(ctx.threadRef, "reports/notes.md");
+  } finally {
+    useArtifactViewerStore.getState().close();
+    useRightPanelStore.setState({ openFile: original });
+  }
+});
+
+it("keeps a report outside the project as plain text", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[{ type: "report", title: "Notes", summary: "Elsewhere.", path: "/etc/notes.md" }]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByText("Notes: Elsewhere. (/etc/notes.md)")).toBeVisible();
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
 });

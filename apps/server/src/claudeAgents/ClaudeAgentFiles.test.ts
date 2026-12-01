@@ -260,6 +260,7 @@ describe("Space main chat instructions", () => {
       LEAD_REPLY_INSTRUCTIONS,
     );
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain('{"type":"report"');
   });
 
   it("puts only the newest lines of a long memory into the prompt", () => {

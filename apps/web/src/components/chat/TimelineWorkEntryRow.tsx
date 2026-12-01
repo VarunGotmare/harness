@@ -27,6 +27,8 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   workEntryDisplayIndicatesToolFailure,
@@ -50,6 +52,7 @@ import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadShell } from "../../state/entities";
+import { environmentThreadDetails } from "../../state/threads";
 import {
   threadReadTargetId,
   threadReadTargetTitle,
@@ -240,6 +243,40 @@ type WorkEntryRowProps = {
   onContentReady?: (() => void) | undefined;
 };
 
+/**
+ * An agent's question as choice cards, read against its request: one the server timed out or
+ * settled elsewhere reads as closed with why, and none of it can be clicked.
+ */
+function QuestionCardsRow(
+  props: WorkEntryRowProps & {
+    readonly item: Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>;
+  },
+) {
+  const ctx = use(TimelineRowCtx);
+  const { item } = props;
+  const requestStatus = useAtomValue(
+    environmentThreadDetails.threadAtom(
+      ctx.threadRef ?? scopeThreadRef(ctx.activeThreadEnvironmentId, item.threadId),
+    ),
+    (thread) =>
+      thread?.projection.runtimeRequests.find((request) => request.id === item.requestId)?.status,
+  );
+  const questionCards = questionCardsFor(item, requestStatus);
+  if (questionCards === null) return <WorkEntryLogRow {...props} />;
+  return (
+    <div className="grid gap-2 py-1" data-work-entry-id={props.workEntry.id} data-question-cards="">
+      {questionCards.map((card) => (
+        <ChoiceCard
+          key={card.id}
+          question={card.question}
+          options={card.options}
+          state={card.state}
+        />
+      ))}
+    </div>
+  );
+}
+
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   const ctx = use(TimelineRowCtx);
   const item = props.workEntry.projectedItem?.item;
@@ -249,24 +286,8 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   if (projectedItem && actionCardFor(item)) {
     return <VznActionCardRow id={props.workEntry.id} projectedItem={projectedItem} />;
   }
-  const questionCards = item?.type === "user_input_request" ? questionCardsFor(item) : null;
-  if (questionCards !== null) {
-    return (
-      <div
-        className="grid gap-2 py-1"
-        data-work-entry-id={props.workEntry.id}
-        data-question-cards=""
-      >
-        {questionCards.map((card) => (
-          <ChoiceCard
-            key={card.id}
-            question={card.question}
-            options={card.options}
-            state={card.state}
-          />
-        ))}
-      </div>
-    );
+  if (item?.type === "user_input_request" && questionCardsFor(item, "expired") !== null) {
+    return <QuestionCardsRow {...props} item={item} />;
   }
   if (item?.type === "notification" && item.source.kind === "space_threads") {
     return <VznSpaceUpdateCard threads={item.source.threads} />;

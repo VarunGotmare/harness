@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { leadBlocksToMarkdown } from "./leadBlocks.ts";
+import { isSafeReportPath, leadBlocksToMarkdown, reportPathWithin } from "./leadBlocks.ts";
 
 const fence = (name: string, body: unknown) =>
   `\`\`\`${name}\n${typeof body === "string" ? body : JSON.stringify(body)}\n\`\`\``;
@@ -70,5 +70,54 @@ describe("leadBlocksToMarkdown", () => {
       expect(leadBlocksToMarkdown(block)).toBe(block);
     }
     expect(leadBlocksToMarkdown("plain reply")).toBe("plain reply");
+  });
+});
+
+describe("report cards", () => {
+  it("reads as a title, a line and the file's path", () => {
+    expect(
+      leadBlocksToMarkdown(
+        fence("vzn-card", {
+          type: "report",
+          title: "Security audit",
+          summary: "Two medium issues, no blockers.",
+          path: "reports/audit.md",
+        }),
+      ),
+    ).toBe("**📄 Security audit:** Two medium issues, no blockers.\n`reports/audit.md`");
+  });
+
+  it("accepts only .md or .html paths inside the folder", () => {
+    for (const path of ["reports/a.md", "./a.html", "a.HTM", "/work/space/r/b.md"]) {
+      expect(isSafeReportPath(path)).toBe(true);
+    }
+    for (const path of [
+      "../secrets.md",
+      "reports/../../etc/x.md",
+      "file:///etc/passwd.md",
+      "javascript:alert(1).html",
+      "https://evil.example/x.html",
+      "//evil.example/x.md",
+      "~/notes.md",
+      "C:\\x.md",
+      "a\\..\\b.md",
+      "report.pdf",
+      "a`b.md",
+      " a.md",
+      "a\nb.md",
+      "",
+    ]) {
+      expect(isSafeReportPath(path), path).toBe(false);
+    }
+    const bad = fence("vzn-card", { type: "report", title: "T", summary: "S", path: "../x.md" });
+    expect(leadBlocksToMarkdown(bad)).toBe(bad);
+  });
+
+  it("resolves a path against the project folder", () => {
+    expect(reportPathWithin("./reports/a.md", "/work/space")).toBe("reports/a.md");
+    expect(reportPathWithin("/work/space/reports/a.html", "/work/space/")).toBe("reports/a.html");
+    expect(reportPathWithin("/work/spaceship/a.md", "/work/space")).toBeNull();
+    expect(reportPathWithin("/elsewhere/a.md", "/work/space")).toBeNull();
+    expect(reportPathWithin("/work/space/a.md", null)).toBeNull();
   });
 });

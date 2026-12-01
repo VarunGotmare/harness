@@ -6,13 +6,15 @@ import { BotIcon, ChevronDownIcon, ExternalLinkIcon, MessagesSquareIcon } from "
 import { createContext, use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useQuietThreadShell } from "../../state/entities";
 import { environmentThreadDetails } from "../../state/threads";
 import { formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { ChoiceCard } from "../chat/ChoiceCard";
-import { delegateChoiceState } from "../chat/choiceCard.logic";
+import { childTookNewerTurn, delegateChoiceState } from "../chat/choiceCard.logic";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
@@ -102,7 +104,9 @@ export function VznDelegateResultGate(props: {
   return results === null ? (
     props.fallback
   ) : (
-    <LaterMessagesCtx value={{ userMessages: laterUserMessages, superseded }}>
+    <LaterMessagesCtx
+      value={{ userMessages: laterUserMessages, superseded, offeredAt: props.createdAt }}
+    >
       <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
     </LaterMessagesCtx>
   );
@@ -112,7 +116,9 @@ const LATER_MESSAGE_SEPARATOR = "\u0000";
 const LaterMessagesCtx = createContext<{
   readonly userMessages: ReadonlyArray<string>;
   readonly superseded: boolean;
-}>({ userMessages: [], superseded: false });
+  /** When the offer arrived; a newer turn in its child thread makes it stale. */
+  readonly offeredAt: string;
+}>({ userMessages: [], superseded: false, offeredAt: "" });
 
 /** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
 function VznDelegateResultCards(props: {
@@ -268,14 +274,19 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
 
 /**
  * A child's offer of options as a lettered choice card; a pick sends the question and the label
- * shown, nothing else. It reads as answered once that reply is in the chat, and closed once any
- * other message moved the chat on first.
+ * shown, nothing else. It reads as answered once that reply is in the chat, and closed once a newer
+ * offer replaces it or its child thread took a newer turn, so a stale offer takes no clicks.
  */
 function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const later = use(LaterMessagesCtx);
   const [pendingIndex, setPendingIndex] = useState<number | null>(null);
+  const child = useQuietThreadShell(
+    result.childThreadId === null
+      ? null
+      : scopeThreadRef(ctx.activeThreadEnvironmentId, ThreadId.make(result.childThreadId)),
+  );
   const send = ctx.onSendAppMessage;
   const choices = result.choices;
   if (choices === null) return null;
@@ -284,10 +295,12 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
     (option) => delegateChoiceMessage(choices, option),
     later.userMessages,
     later.superseded,
+    childTookNewerTurn(later.offeredAt, child?.latestRun?.requestedAt),
   );
   const pick = async (index: number) => {
     const option = choices.options[index];
     if (send === undefined || pendingIndex !== null || option === undefined) return;
+    if (state.kind !== "open") return;
     setPendingIndex(index);
     try {
       await send(delegateChoiceMessage(choices, option));

@@ -1,9 +1,11 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { isSafeReportPath } from "@t3tools/shared/leadBlocks";
 
 /**
  * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
- * finished, a decision that needs the user, or a few numbers. Anything malformed stays text.
+ * finished, a decision that needs the user, a few numbers, or a report file to open. Anything
+ * malformed stays text.
  */
 
 /** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
@@ -57,7 +59,19 @@ const StatCard = Schema.Struct({
   ),
 });
 
-const LeadCardSchema = Schema.Union([HandoffCard, DoneCard, NeedsYouCard, StatCard]);
+// A .md or .html file in the project or Space folder; see isSafeReportPath.
+const ReportPath = Schema.String.check(
+  Schema.makeFilter((value) => isSafeReportPath(value) || "a report path inside the project"),
+);
+
+const ReportCard = Schema.Struct({
+  type: Schema.Literal("report"),
+  title: PlainLine(80),
+  summary: PlainLine(240),
+  path: ReportPath,
+});
+
+const LeadCardSchema = Schema.Union([HandoffCard, DoneCard, NeedsYouCard, StatCard, ReportCard]);
 export type LeadCard = typeof LeadCardSchema.Type;
 
 const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
@@ -111,4 +125,9 @@ export function pullRequestActionable(linkedState: string | null): boolean {
 /** The message a Done card's Merge or Review button sends to the lead. */
 export function pullRequestAction(action: "merge" | "review", url: string): string {
   return `${action === "merge" ? "Merge" : "Review"} ${url}`;
+}
+
+/** Where a report opens: the artifact viewer for a page, the files viewer for Markdown. */
+export function reportViewer(path: string): "page" | "files" {
+  return /\.html?$/i.test(path) ? "page" : "files";
 }
