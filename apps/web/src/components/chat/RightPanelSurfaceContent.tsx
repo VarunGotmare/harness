@@ -236,7 +236,18 @@ export function RightPanelSurfaceContent(props: {
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
     case "project-threads":
-      return <ProjectThreadsPanel threadRef={threadRef} />;
+      // A Space thread opens in place of the list, as in a Claude project, not as a tab.
+      return surface.threadId === undefined ? (
+        <ProjectThreadsPanel threadRef={threadRef} />
+      ) : (
+        <SideThreadPane
+          key={surface.threadId}
+          parentRef={threadRef}
+          surface={{ id: `thread:${surface.threadId}`, kind: "thread", threadId: surface.threadId }}
+          parentPanel={props.sideChatParentPanel}
+          onClose={() => useRightPanelStore.getState().openSpaceThread(threadRef, null)}
+        />
+      );
     case "project-context":
       return <ProjectContextPanel threadRef={threadRef} />;
     case "artifacts":

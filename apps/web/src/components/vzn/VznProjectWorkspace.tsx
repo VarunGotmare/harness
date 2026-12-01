@@ -358,10 +358,10 @@ export function VznProjectWorkspace({
                 key={id}
                 type="button"
                 data-active={tab === id}
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground text-sm [-webkit-app-region:no-drag] hover:text-foreground data-[active=true]:bg-muted data-[active=true]:text-foreground"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-muted-foreground text-sm [-webkit-app-region:no-drag] hover:text-foreground data-[active=true]:bg-muted data-[active=true]:text-foreground"
                 onClick={() => setTab(id)}
               >
-                <Icon className="size-3.5" />
+                <Icon className="size-4" />
                 {label}
               </button>
             ))}
