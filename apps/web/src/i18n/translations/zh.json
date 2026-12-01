@@ -12959,6 +12959,8 @@
   "c3c5e7ca9622e2b8": "Tools and permissions per agent",
   "13820f868e891853": "Each agent can narrow its tools and set its own permissions.",
   "a882288fa121f633": "Lead",
+  "8b511c8a936b85b6": "进行中：{task}",
+  "50bb6155ab0c5ec1": "上次：{task}",
   "440e4b60e8d47cd8": "Research competitor pricing pages",
   "013eba40220cd832": "Design an onboarding empty state",
   "00bf40a5ae83839c": "Fix the flaky checkout test",

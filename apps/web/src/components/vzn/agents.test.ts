@@ -1,6 +1,7 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatElapsed } from "./agents";
+import { crewCardTask, formatElapsed } from "./agents";
 
 describe("formatElapsed", () => {
   const start = "2026-11-30T10:00:00.000Z";
@@ -18,5 +19,56 @@ describe("formatElapsed", () => {
     expect(formatElapsed(undefined, startMs)).toBe("0:00");
     expect(formatElapsed("not a date", startMs)).toBe("0:00");
     expect(formatElapsed(start, startMs - 5_000)).toBe("0:00");
+  });
+});
+
+const task = (
+  title: string,
+  options: { readonly status?: string; readonly asks?: boolean; readonly archived?: boolean } = {},
+) =>
+  ({
+    title,
+    archivedAt: options.archived ? "2026-11-30T09:00:00.000Z" : null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: options.asks === true,
+    runtime: options.status ? { status: options.status, lastError: null } : null,
+  }) as unknown as EnvironmentThreadShell;
+
+describe("crewCardTask", () => {
+  it("is null when the agent has no tasks", () => {
+    expect(crewCardTask([])).toBeNull();
+  });
+
+  it("shows the newest task as the last one while the agent is idle", () => {
+    expect(crewCardTask([task("[Bob] Ship the fix"), task("[Bob] Older")])).toEqual({
+      kind: "last",
+      title: "Ship the fix",
+    });
+  });
+
+  it("shows the running task as working, even when a newer one is done", () => {
+    expect(
+      crewCardTask([task("[Bob] Done one"), task("[Bob] Build it", { status: "running" })]),
+    ).toEqual({ kind: "working", title: "Build it" });
+  });
+
+  it("counts a task waiting on you as working", () => {
+    expect(crewCardTask([task("[Bob] Needs approval", { asks: true })])).toEqual({
+      kind: "working",
+      title: "Needs approval",
+    });
+  });
+
+  it("ignores archived tasks when deciding what is running", () => {
+    expect(
+      crewCardTask([
+        task("[Bob] Newest"),
+        task("[Bob] Old", { status: "running", archived: true }),
+      ]),
+    ).toEqual({ kind: "last", title: "Newest" });
+  });
+
+  it("has no pill for a task with an empty title", () => {
+    expect(crewCardTask([task("[Bob]  ")])).toBeNull();
   });
 });

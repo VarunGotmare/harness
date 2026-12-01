@@ -10,11 +10,16 @@ import { useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AgentFace } from "./AgentFace";
 import {
+  AGENT_STATE_TONE,
   agentForThread,
   agentState,
+  crewCardTask,
+  type CrewCardTask,
   leadAgent,
   STARTER_CREW,
   taskState,
@@ -174,9 +179,12 @@ export function VznAgentsPage() {
                       <PencilIcon />
                     </Button>
                   </header>
-                  <p className="line-clamp-2 min-h-8 text-muted-foreground text-xs">
-                    {latest ? taskTitle(latest) : agent.description}
-                  </p>
+                  <div className="grid min-h-8 content-start gap-1.5">
+                    <p className="line-clamp-2 text-muted-foreground text-xs">
+                      {agent.description}
+                    </p>
+                    <CrewTaskPill task={crewCardTask(own)} />
+                  </div>
                   <div className="flex gap-2">
                     <Button
                       size="sm"
@@ -279,6 +287,40 @@ export function VznAgentsPage() {
 
 const ORBIT_X = 210;
 const ORBIT_Y = 84;
+
+/** The agent's current or last task, cut to one line, with the full title on hover. */
+function CrewTaskPill({ task }: { readonly task: CrewCardTask | null }) {
+  const gt = useGT();
+  if (!task) return null;
+  const label =
+    task.kind === "working"
+      ? gt("Working: {task}", { task: task.title })
+      : gt("Last: {task}", { task: task.title });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            variant={task.kind === "working" ? "warning" : "secondary"}
+            size="sm"
+            data-crew-task={task.kind}
+            className="min-w-0 max-w-full shrink cursor-default justify-start justify-self-start"
+          />
+        }
+      >
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{
+            backgroundColor: AGENT_STATE_TONE[task.kind === "working" ? "working" : "idle"],
+          }}
+        />
+        <span className="truncate">{label}</span>
+      </TooltipTrigger>
+      <TooltipPopup className="max-w-80">{task.title}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** The lead with the crew around it, and a box that hands the lead a task. */
 function LeadComposer({
