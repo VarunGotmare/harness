@@ -25,11 +25,10 @@ const PullRequestUrl = PlainLine(400).check(
   Schema.isPattern(/^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+\/?$/),
 );
 
-// An https page on github.com itself (a release, tag, commit or Actions run): no other host, port,
-// credentials or scheme, and only plain path characters.
-const GITHUB_LINK =
-  /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._~%+/-]*)?(?:\?[A-Za-z0-9._~%+=&-]*)?(?:#[A-Za-z0-9._~%+=&:-]*)?$/;
-const GitHubLink = PlainLine(400).check(Schema.isPattern(GITHUB_LINK));
+// An https page on github.com itself, in one of a few shapes; see parseGitHubLink.
+const GitHubLink = PlainLine(400).check(
+  Schema.makeFilter((value) => parseGitHubLink(value) !== null || "a github.com link"),
+);
 
 const ThreadIdField = PlainLine(200);
 
@@ -190,6 +189,7 @@ export type GitHubLinkKind =
   | "tree"
   | "tags"
   | "commit"
+  | "commits"
   | "run"
   | "pull"
   | "issue"
@@ -198,44 +198,175 @@ export type GitHubLinkKind =
 
 export interface GitHubLinkTarget {
   readonly kind: GitHubLinkKind;
-  readonly name: string;
+  /** Plain `[A-Za-z0-9._/-]` text for the label, or null when the URL's own text is not. */
+  readonly name: string | null;
   readonly repo: string;
+}
+
+// GitHub's own top-level pages, never a repository owner.
+const RESERVED_OWNERS = new Set([
+  "about",
+  "account",
+  "api",
+  "apps",
+  "auth",
+  "blog",
+  "codespaces",
+  "collections",
+  "contact",
+  "copilot",
+  "customer-stories",
+  "dashboard",
+  "discussions",
+  "downloads",
+  "edu",
+  "enterprise",
+  "events",
+  "explore",
+  "features",
+  "github-copilot",
+  "home",
+  "issues",
+  "join",
+  "login",
+  "logout",
+  "marketplace",
+  "mobile",
+  "new",
+  "nonprofit",
+  "notifications",
+  "oauth",
+  "open-source",
+  "orgs",
+  "organizations",
+  "packages",
+  "pricing",
+  "pulls",
+  "readme",
+  "resources",
+  "search",
+  "security",
+  "sessions",
+  "session",
+  "settings",
+  "shop",
+  "signup",
+  "site",
+  "solutions",
+  "sponsors",
+  "stars",
+  "status",
+  "team",
+  "teams",
+  "topics",
+  "trending",
+  "users",
+  "watching",
+]);
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const REPO = /^[A-Za-z0-9._-]{1,100}$/;
+// A path segment in a ref, tag or range: unreserved characters and %XX escapes only.
+const SEGMENT = /^(?:[A-Za-z0-9._~+-]|%[0-9A-Fa-f]{2})+$/;
+const LABEL_TEXT = /^[A-Za-z0-9._/-]+$/;
+
+/**
+ * A github.com link in one of these shapes, else null: owner/repo, releases, releases/tag/X,
+ * tags, tree/X, commit/SHA, commits/X, actions/runs/N, pull/N, issues/N, compare/X. The URL must
+ * already be in canonical form (no `.`/`..` segments, encoded or not, no query or fragment, no
+ * credentials or port), so what the label says is where the link goes.
+ */
+function parseGitHubLink(url: string): GitHubLinkTarget | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.href !== url ||
+    parsed.protocol !== "https:" ||
+    parsed.host !== "github.com" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    url.includes("?") ||
+    url.includes("#")
+  ) {
+    return null;
+  }
+  const parts = parsed.pathname.slice(1).replace(/\/$/, "").split("/");
+  for (const part of parts) {
+    if (!SEGMENT.test(part)) return null;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(part);
+    } catch {
+      return null;
+    }
+    if (decoded === "." || decoded === ".." || /[/\\\p{C}]/u.test(decoded)) return null;
+  }
+  const [owner, repoName, kind, ...rest] = parts;
+  if (owner === undefined || repoName === undefined) return null;
+  if (!OWNER.test(owner) || RESERVED_OWNERS.has(owner.toLowerCase()) || !REPO.test(repoName)) {
+    return null;
+  }
+  const repo = `${owner}/${repoName}`;
+  const labelText = (segments: ReadonlyArray<string>) => {
+    const text = segments.join("/");
+    return LABEL_TEXT.test(text) ? text : null;
+  };
+  const target = (k: GitHubLinkKind, name: string | null): GitHubLinkTarget => ({
+    kind: k,
+    name,
+    repo,
+  });
+  const [first, second] = rest;
+  switch (kind) {
+    case undefined:
+      return target("repo", repo);
+    case "releases":
+      if (rest.length === 0) return target("releases", null);
+      return first === "tag" && rest.length > 1
+        ? target("release", labelText(rest.slice(1)))
+        : null;
+    case "tags":
+      return rest.length === 0 ? target("tags", null) : null;
+    case "tree":
+      return rest.length > 0 ? target("tree", labelText(rest)) : null;
+    case "commit":
+      return rest.length === 1 && first !== undefined && /^[0-9a-f]{7,40}$/i.test(first)
+        ? target("commit", first.slice(0, 7))
+        : null;
+    case "commits":
+      return rest.length > 0 ? target("commits", labelText(rest)) : null;
+    case "actions":
+      return rest.length === 2 &&
+        first === "runs" &&
+        second !== undefined &&
+        /^\d{1,20}$/.test(second)
+        ? target("run", second)
+        : null;
+    case "pull":
+      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
+        ? target("pull", first)
+        : null;
+    case "issues":
+      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
+        ? target("issue", first)
+        : null;
+    case "compare":
+      return rest.length > 0 ? target("compare", labelText(rest)) : null;
+    default:
+      return null;
+  }
 }
 
 /**
  * What a GitHub link points at, for a short name such as "Release v0.5.11", "Commit abc1234" or
- * "Run 4671…"; any other page is just its repository. Null for anything not a GitHub link.
+ * "Run 4671…". Null for anything not an allowed GitHub link.
  */
 export function gitHubLinkTarget(url: string): GitHubLinkTarget | null {
-  if (!isGitHubLink(url)) return null;
-  const path = url.replace(/^https:\/\/github\.com\//, "").replace(/[?#].*$/, "");
-  const [owner, repoName, kind, ...rest] = path.split("/").filter((part) => part !== "");
-  if (owner === undefined || repoName === undefined) return null;
-  const repo = `${owner}/${repoName}`;
-  const decode = (part: string) => {
-    try {
-      return decodeURIComponent(part);
-    } catch {
-      return part;
-    }
-  };
-  const [first, second] = rest;
-  const tail = rest.map(decode).join("/");
-  const target = (k: GitHubLinkKind, name: string) => ({ kind: k, name, repo });
-  if (kind === "releases" && first === "tag" && second !== undefined) {
-    return target("release", rest.slice(1).map(decode).join("/"));
-  }
-  if (kind === "releases") return target("releases", "");
-  if (kind === "tree" && tail !== "") return target("tree", tail);
-  if (kind === "tags") return target("tags", "");
-  if ((kind === "commit" || kind === "commits") && first !== undefined) {
-    return target("commit", first.slice(0, 7));
-  }
-  if (kind === "actions" && first === "runs" && second !== undefined) return target("run", second);
-  if (kind === "pull" && first !== undefined) return target("pull", first);
-  if (kind === "issues" && first !== undefined) return target("issue", first);
-  if (kind === "compare" && tail !== "") return target("compare", tail);
-  return target("repo", repo);
+  return isGitHubLink(url) ? parseGitHubLink(url) : null;
 }
 
 /**

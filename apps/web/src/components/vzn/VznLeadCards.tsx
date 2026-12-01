@@ -364,25 +364,29 @@ function gitHubLinkName(gt: ReturnType<typeof useGT>, target: GitHubLinkTarget):
   const { name } = target;
   switch (target.kind) {
     case "release":
-      return gt("Release {name}", { name });
+      return name === null ? gt("Release") : gt("Release {name}", { name });
     case "releases":
       return gt("Releases");
     case "tree":
-      return gt("Code at {name}", { name });
+      return name === null ? gt("Code") : gt("Code at {name}", { name });
     case "tags":
       return gt("Tags");
     case "commit":
-      return gt("Commit {name}", { name });
+      return name === null ? gt("Commit") : gt("Commit {name}", { name });
+    case "commits":
+      return name === null ? gt("Commits") : gt("Commits on {name}", { name });
     case "run":
-      return gt("Run {name}", { name, $context: "a GitHub Actions workflow run" });
+      return name === null
+        ? gt("Workflow run")
+        : gt("Run {name}", { name, $context: "a GitHub Actions workflow run" });
     case "pull":
-      return gt("Pull request #{name}", { name });
+      return name === null ? gt("Pull request") : gt("Pull request #{name}", { name });
     case "issue":
-      return gt("Issue #{name}", { name });
+      return name === null ? gt("Issue") : gt("Issue #{name}", { name });
     case "compare":
-      return gt("Compare {name}", { name });
+      return name === null ? gt("Compare") : gt("Compare {name}", { name });
     case "repo":
-      return name;
+      return target.repo;
   }
 }
 
