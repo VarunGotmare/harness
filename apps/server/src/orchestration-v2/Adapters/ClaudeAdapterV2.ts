@@ -240,9 +240,12 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+  DELEGATED_CHILD_RESULT_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { isSpaceOrchestrator } from "../spaceUpdates.ts";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -302,6 +305,19 @@ const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
 // Claude Code's isEnvTruthy.
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
+// A Space main chat lives for days and re-reads its whole context on every call, so on a 1M
+// model it compacts far sooner than Claude's default; a smaller window the user set still wins.
+export const SPACE_MAIN_CHAT_COMPACT_WINDOW = 200_000;
+
+/** The compaction window for a thread, from the user's ("" is Claude's default). */
+export function capAutoCompactWindow(window: string, spaceMainChat: boolean): string {
+  if (!spaceMainChat) return window;
+  const tokens = Number(window);
+  return window !== "" && tokens > 0 && tokens <= SPACE_MAIN_CHAT_COMPACT_WINDOW
+    ? window
+    : String(SPACE_MAIN_CHAT_COMPACT_WINDOW);
 }
 
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
@@ -2634,6 +2650,14 @@ Text you write before a tool call may reach the user only as a one-line summary.
 export const CLAUDE_TASK_LIST_INSTRUCTIONS =
   "For work with 3 or more steps, keep a task list with TaskCreate and mark each task with TaskUpdate as it starts and finishes. VZN shows it to the user as a progress card.";
 
+// Only a delegated child reports back to a parent, so top-level threads skip that section.
+const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = `
+
+${t3CodeOrchestrationSections()
+  .filter((section) => section !== DELEGATED_CHILD_RESULT_INSTRUCTIONS)
+  .join("\n\n")}
+`;
+
 // Native subagents start from their task, not this session's system prompt.
 const subagentDeviceInstructions: HookCallback = () =>
   Promise.resolve({
@@ -2675,6 +2699,10 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  /** False for a top-level thread, which never reports back to a parent. */
+  readonly delegated?: boolean;
+  /** Replaces the provider's Auto-compact setting, for a thread that compacts sooner. */
+  readonly autoCompactWindow?: string;
   /** The user's crew agents: a native `Agent` run of one is denied in favour of delegate_task. */
   readonly crewAgents?: ReadonlyArray<CrewMember>;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
@@ -2730,10 +2758,11 @@ export function makeClaudeQueryOptions(input: {
       : typeof input.sdkSettings === "object" && input.sdkSettings !== null
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
+  const configuredCompactWindow = input.autoCompactWindow ?? input.settings?.autoCompactWindow;
   const autoCompactWindow =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
+    configuredCompactWindow === undefined || configuredCompactWindow.length === 0
       ? undefined
-      : input.settings.autoCompactWindow;
+      : configuredCompactWindow;
   const compactQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -2840,7 +2869,9 @@ export function makeClaudeQueryOptions(input: {
           `\n\n${CLAUDE_TASK_LIST_INSTRUCTIONS}` +
           (input.mcpServers === undefined
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+            : (input.delegated === false
+                ? TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS
+                : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -6429,11 +6460,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
+    spaceMainChat = false,
+  ) {
+    const window = yield* resolveConfiguredCompactWindow(cwd, modelSelection, launchArgSettings);
+    return window === null ? "" : capAutoCompactWindow(window, spaceMainChat);
+  });
+
+  /** The window Claude compacts at ("" for its default), or null with auto-compaction off. */
+  const resolveConfiguredCompactWindow = Effect.fnUntraced(function* (
+    cwd: string | null,
+    modelSelection: ModelSelection,
+    launchArgSettings: ClaudeSdkSettings | undefined,
   ) {
     // With auto-compaction off Claude never compacts, so there is no threshold to report.
     for (const name of ["DISABLE_COMPACT", "DISABLE_AUTO_COMPACT"]) {
       const value = yield* resolveClaudeEnv(cwd, launchArgSettings, name);
-      if (isClaudeEnvTruthy(value)) return "";
+      if (isClaudeEnvTruthy(value)) return null;
     }
     const launchEnabled = launchArgSettings?.autoCompactEnabled;
     let autoCompactEnabled = typeof launchEnabled === "boolean" ? launchEnabled : undefined;
@@ -6447,7 +6489,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         autoCompactEnabled = settings.autoCompactEnabled;
       }
     }
-    if (autoCompactEnabled === false) return "";
+    if (autoCompactEnabled === false) return null;
     if (adapterOptions.settings.autoCompactWindow !== "")
       return adapterOptions.settings.autoCompactWindow;
     const validWindow = (value: unknown) => {
@@ -14378,28 +14420,42 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
-          const [appendSystemPromptFileText, toolSearchOverride, agentInstructions, crew] =
-            yield* Effect.all(
-              [
-                readClaudeAppendSystemPromptFile({
-                  settings: adapterOptions.settings,
-                  cwd: turnInput.runtimePolicy.cwd,
-                  fileSystem,
-                  path,
-                }),
-                resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-                claudeAgentInstructionsForThread(turnInput.appThread).pipe(
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                ),
-                listClaudeAgents().pipe(
-                  Effect.map(({ agents }) => agents.map(({ name }) => ({ name }))),
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                ),
-              ],
-              { concurrency: "unbounded" },
-            );
+          const spaceMainChat = isSpaceOrchestrator(turnInput.appThread);
+          const [
+            appendSystemPromptFileText,
+            toolSearchOverride,
+            agentInstructions,
+            crew,
+            spaceCompactWindow,
+          ] = yield* Effect.all(
+            [
+              readClaudeAppendSystemPromptFile({
+                settings: adapterOptions.settings,
+                cwd: turnInput.runtimePolicy.cwd,
+                fileSystem,
+                path,
+              }),
+              resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+              claudeAgentInstructionsForThread(turnInput.appThread).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+              ),
+              listClaudeAgents().pipe(
+                Effect.map(({ agents }) => agents.map(({ name }) => ({ name }))),
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+              ),
+              spaceMainChat
+                ? resolveAutoCompactWindow(
+                    turnInput.runtimePolicy.cwd,
+                    turnInput.modelSelection,
+                    launchArgSettings,
+                    true,
+                  )
+                : Effect.succeed(""),
+            ],
+            { concurrency: "unbounded" },
+          );
           const agentAppendText = [agentInstructions, appendSystemPromptFileText]
             .filter((text): text is string => text !== undefined)
             .join("\n\n");
@@ -14443,6 +14499,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
             settings: adapterOptions.settings,
+            delegated: isDelegatedAppThread(turnInput.appThread),
+            ...(spaceCompactWindow === "" ? {} : { autoCompactWindow: spaceCompactWindow }),
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -14863,6 +14921,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               querySession.settingsCwd,
               turnInput.modelSelection,
               querySession.launchArgSettings,
+              isSpaceOrchestrator(turnInput.appThread),
             );
             const context: ActiveClaudeTurnContext = {
               input: turnInput,

@@ -22,5 +22,10 @@ beforeEach(async () => {
   await commands.resetPointer();
 });
 
+// Every test file shares one origin, so stores that load from storage (drafts, sticky
+// models) would start with what earlier files left. Setup runs before the file's imports.
+localStorage.clear();
+sessionStorage.clear();
+
 // The app initializes GT at startup; components using its hooks need the same here.
 initializeI18n(() => {});

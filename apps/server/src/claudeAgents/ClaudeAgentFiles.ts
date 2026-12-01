@@ -22,6 +22,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
 import { ensureVznModsGuide, vznModsInstructions } from "../vznMods/VznModFiles.ts";
 import { vznArtifactsInstructions } from "../vznArtifacts/VznArtifactFiles.ts";
+import { isSpaceOrchestrator } from "../orchestration-v2/spaceUpdates.ts";
 import { isDefaultVznHome, vznHomeDirectory } from "../vznHome.ts";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
@@ -479,6 +480,24 @@ export const updateProjectMemory = Effect.fn("ClaudeAgentFiles.updateProjectMemo
   return yield* readProjectNotes(input.projectId);
 });
 
+/** Memory rides in every thread's system prompt in the project, so only its newest lines go in. */
+const MEMORY_PROMPT_MAX_CHARS = 6_000;
+
+function memoryForPrompt(memory: string): string {
+  const text = memory.trim();
+  if (text === "") return "It is empty so far.";
+  if (text.length <= MEMORY_PROMPT_MAX_CHARS) return `It says:\n${text}`;
+  const tail = text.slice(-MEMORY_PROMPT_MAX_CHARS);
+  const newest = tail.slice(tail.indexOf("\n") + 1);
+  return `It is too long to include whole. Its newest lines say (read the file for the rest):\n${newest}`;
+}
+
+/** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */
+export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
+  "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
+  "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+].join("\n\n");
+
 function projectNotesInstructions(notes: {
   readonly instructions: string;
   readonly memory: string;
@@ -495,7 +514,7 @@ function projectNotesInstructions(notes: {
       : `Project instructions from the user. Follow them in this project:\n${notes.instructions.trim()}`,
     [
       `Project memory lives in ${notes.memoryPath}. It holds lasting facts about this project from earlier threads.`,
-      notes.memory.trim() === "" ? "It is empty so far." : `It says:\n${notes.memory.trim()}`,
+      memoryForPrompt(notes.memory),
       !notes.autoMemory
         ? "The user turned off auto memory for this project: read it, but do not change that file unless they ask."
         : notes.confirmMemory
@@ -510,26 +529,48 @@ function projectNotesInstructions(notes: {
     .join("\n\n");
 }
 
+/** Everything VZN appends to a Claude thread's system prompt, in order. Pure so the prompt budget can measure it. */
+export function threadInstructions(input: {
+  readonly agents: ReadonlyArray<ClaudeAgentFile>;
+  readonly thread: Parameters<typeof claudeAgentInstructions>[1] & {
+    readonly projectId?: string | undefined;
+  };
+  readonly spaceMainChat?: boolean;
+  readonly notes: Parameters<typeof projectNotesInstructions>[0] | null;
+  readonly modsGuidePath: string;
+}): string {
+  const space = input.spaceMainChat === true ? SPACE_MAIN_CHAT_INSTRUCTIONS : null;
+  const notes = input.notes === null ? null : projectNotesInstructions(input.notes);
+  const mods = vznModsInstructions(input.modsGuidePath);
+  const artifacts = input.thread.projectId === undefined ? null : vznArtifactsInstructions();
+  return [claudeAgentInstructions(input.agents, input.thread), space, notes, mods, artifacts]
+    .filter((part): part is string => part !== undefined && part !== null)
+    .join("\n\n");
+}
+
 export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
   function* (thread: {
     readonly title: string;
     readonly projectId?: string | undefined;
     readonly tags?: ReadonlyArray<string> | undefined;
+    readonly lineage?: { readonly parentThreadId: string | null } | undefined;
   }) {
     const { agents } = yield* listClaudeAgents();
     const path = yield* Path.Path;
     const notes =
       thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
         ? null
-        : projectNotesInstructions({
+        : {
             ...(yield* readProjectNotes(thread.projectId)),
             memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
-          });
-    const mods = vznModsInstructions(yield* ensureVznModsGuide());
-    const artifacts = thread.projectId === undefined ? null : vznArtifactsInstructions();
-    const parts = [claudeAgentInstructions(agents, thread), notes, mods, artifacts].filter(
-      (part): part is string => part !== undefined && part !== null,
-    );
-    return parts.join("\n\n");
+          };
+    return threadInstructions({
+      agents,
+      thread,
+      spaceMainChat:
+        thread.lineage !== undefined && isSpaceOrchestrator({ ...thread, lineage: thread.lineage }),
+      notes,
+      modsGuidePath: yield* ensureVznModsGuide(),
+    });
   },
 );

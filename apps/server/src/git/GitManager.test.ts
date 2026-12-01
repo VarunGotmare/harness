@@ -3964,6 +3964,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
 
       const { manager } = yield* makeManager({
         serverSettings: {
+          // VZN turns on only Claude by default.
+          providerInstances: {
+            [providerInstanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          },
           projectSettingsOverrides: { [projectId]: { textGenerationModelSelection: projectModel } },
         },
         textGeneration: {

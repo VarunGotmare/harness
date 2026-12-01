@@ -55,6 +55,7 @@ import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import { promptScenarios } from "../../scripts/prompt-budget.ts";
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
@@ -154,6 +155,13 @@ it.effect("agent context matches the committed budget", () =>
     const mcp = yield* McpServer.McpServer;
     const measured = {
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
+      // The whole append of each kind of VZN thread, crew and Space notes included.
+      ...Object.fromEntries(
+        Object.entries(promptScenarios()).map(([scenario, pieces]) => [
+          `vzn${scenario.replaceAll(/(?:^|\s)(\w)/g, (_, letter: string) => letter.toUpperCase())}AppendBytes`,
+          pieces.reduce((sum, { text }) => sum + utf8Bytes(text), 0),
+        ]),
+      ),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
       mcpToolListJsonBytes: utf8Bytes(
