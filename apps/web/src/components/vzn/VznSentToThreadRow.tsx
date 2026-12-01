@@ -53,7 +53,17 @@ export function VznSentToThreadRow(props: {
           hidden={!open}
           className="mt-1.5 rounded-lg border border-border/60 bg-card/40 px-3 py-2 text-sm"
         >
-          <ChatMarkdown text={props.text} cwd={ctx.markdownCwd} lineBreaks />
+          {/* The thread is what lets its images, file tiles and links resolve, as in any reply. */}
+          <ChatMarkdown
+            text={props.text}
+            cwd={ctx.markdownCwd}
+            threadRef={ctx.threadRef ?? undefined}
+            lineBreaks
+            skills={ctx.skills}
+            onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+            onRunShellCommand={ctx.onRunShellCommand}
+            onImageExpand={ctx.onImageExpand}
+          />
         </div>
       ) : null}
     </div>
