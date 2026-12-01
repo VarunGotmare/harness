@@ -74,6 +74,40 @@ describe("test counts", () => {
   });
 });
 
+describe("failure signals", () => {
+  const piped = (output: string) => card("pnpm test 2>&1 | tail -20", output);
+
+  it("fails bun runs that print N fail, and counts them", () => {
+    expect(piped(" 12 pass\n 1 fail\nRan 13 tests across 2 files.")).toMatchObject({
+      status: "failed",
+      passed: 12,
+      failed: 1,
+    });
+    expect(piped(" 13 pass\n 0 fail")).toMatchObject({ status: "done", passed: 13, failed: 0 });
+  });
+
+  it("fails go and jest runs that only print FAIL lines", () => {
+    expect(piped("--- FAIL: TestParse (0.00s)\nFAIL\nFAIL\texample.com/pkg\t0.01s").status).toBe(
+      "failed",
+    );
+    expect(piped(" FAIL  src/a.test.ts\n  ● adds").status).toBe("failed");
+    expect(piped("ok  \texample.com/pkg\t0.01s").status).toBe("done");
+  });
+
+  it("fails vitest runs that end in errors without a failed count", () => {
+    expect(
+      piped(" Test Files  1 passed (1)\n      Tests  4 passed (4)\n     Errors  1 error"),
+    ).toMatchObject({ status: "failed", passed: 4 });
+    expect(piped("⎯⎯ Unhandled Errors ⎯⎯\nTypeError: x").status).toBe("failed");
+    expect(piped("      Tests  4 passed (4)\n").status).toBe("done");
+  });
+
+  it("reads each item once, however often it renders", () => {
+    const item = command("pnpm test", "4 passed");
+    expect(testRunCard(item)).toBe(testRunCard(item));
+  });
+});
+
 describe("testRunArea", () => {
   it("reads the area from cd, filters and test file paths, never from PATH setup", () => {
     expect(testRunArea(`${SETUP}; cd /Users/x/repo/apps/server && npx vp test run`)).toBe("Server");

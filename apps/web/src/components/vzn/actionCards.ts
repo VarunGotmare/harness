@@ -159,12 +159,18 @@ export function testRunArea(command: string): string | null {
   return area;
 }
 
+// bun prints "3 pass" / "1 fail", vitest and jest "3 passed" / "1 failed".
+const OUTCOME_WORDS = { passed: "passed|pass", failed: "failed|fail" } as const;
+
 /**
  * A count from test output. One command can run several suites, each ending in a vitest-style
  * "Tests  8 passed (8)" line; those add up. Other runners report one count, so the first is used.
  */
 function testCount(output: string, outcome: "passed" | "failed"): number | null {
-  const pattern = new RegExp(String.raw`(\d+)\s+(?:tests?\s+)?${outcome}`, "i");
+  const pattern = new RegExp(
+    String.raw`(\d+)\s+(?:tests?\s+)?(?:${OUTCOME_WORDS[outcome]})\b`,
+    "i",
+  );
   const summaries = output
     .split("\n")
     .filter((line) => /^\s*Tests\s+\d/.test(line))
@@ -175,6 +181,14 @@ function testCount(output: string, outcome: "passed" | "failed"): number | null 
   const first = firstMatch(pattern, output);
   return first === null ? null : Number(first);
 }
+
+/**
+ * Whether test output reports a failure in any form a runner prints it: an uppercase FAIL line
+ * (jest, vitest, go's "FAIL pkg" and "--- FAIL: TestX"), or vitest's error-only summary
+ * ("Errors  1 error", "Unhandled Errors") when no test count fails.
+ */
+const TEST_FAILURE_SIGNAL =
+  /^\s*(?:---\s+)?FAIL\b|^\s*Errors\s+[1-9]\d*\s+errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
 
 function fromCommand(
   item: Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
@@ -234,8 +248,11 @@ function fromCommand(
     const failedCount = testCount(output, "failed");
     return {
       kind: "tests",
-      // A command piped through `tail` or `grep` exits 0 even when tests fail; the counts decide.
-      status: status !== "running" && (failedCount ?? 0) > 0 ? "failed" : status,
+      // A command piped through `tail` or `grep` exits 0 even when tests fail; the output decides.
+      status:
+        status !== "running" && ((failedCount ?? 0) > 0 || TEST_FAILURE_SIGNAL.test(output))
+          ? "failed"
+          : status,
       passed: passedCount,
       failed: failedCount,
       command: command.trim(),
@@ -313,8 +330,20 @@ function fromTool(
 }
 
 /** The card a tool call or command deserves, or null when a plain log row fits it. */
+// Turn items are immutable: a new revision is a new object. Remembering each item's card keeps a
+// running turn from rescanning every command's full output on each render.
+const cardByItem = new WeakMap<OrchestrationV2TurnItem, ActionCard | null>();
+
 export function actionCardFor(item: OrchestrationV2TurnItem | undefined): ActionCard | null {
-  if (item?.type === "command_execution") return fromCommand(item);
-  if (item?.type === "dynamic_tool") return fromTool(item);
-  return null;
+  if (item === undefined) return null;
+  const cached = cardByItem.get(item);
+  if (cached !== undefined) return cached;
+  const card =
+    item.type === "command_execution"
+      ? fromCommand(item)
+      : item.type === "dynamic_tool"
+        ? fromTool(item)
+        : null;
+  cardByItem.set(item, card);
+  return card;
 }
