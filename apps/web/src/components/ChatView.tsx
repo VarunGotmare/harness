@@ -3830,7 +3830,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
               ) : null}
 
-              {showScrollToBottom && !isThreadFindActive && (
+              {showScrollToBottom && !isThreadFindActive && artifactViewerItem === null && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}

@@ -405,7 +405,7 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
     );
   } else {
     content = (
-      <div className="flex min-h-full items-start justify-center p-6">
+      <div className="flex min-h-full items-center justify-center p-6">
         <div
           className="relative inline-block"
           style={
@@ -418,7 +418,13 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
             data-artifact-image
             src={source.url}
             alt={name}
-            className="block h-auto w-full rounded-md shadow-sm"
+            className="block h-auto rounded-md shadow-sm"
+            // At 100% the image fits the pane; zoom sizes it from its natural width.
+            style={
+              natural === null || zoom === 1
+                ? { maxWidth: "100%", maxHeight: "calc(100vh - 12rem)" }
+                : { width: "100%" }
+            }
             draggable={false}
             onLoad={(event) =>
               setNatural({
@@ -438,7 +444,7 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
     <section
       aria-label={gt("{name} viewer", { name })}
       data-artifact-pane
-      className="absolute inset-0 z-30 flex flex-col bg-background"
+      className="absolute inset-0 z-50 flex flex-col bg-background"
     >
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <ArtifactTypeBadge label={badge} />
