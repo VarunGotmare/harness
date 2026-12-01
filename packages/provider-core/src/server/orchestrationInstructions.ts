@@ -11,7 +11,7 @@ When you run as a delegated task, your final reply is the result your parent rea
 - Then only key facts: PR, head SHA, test status.
 - Then anything that needs a decision.
 Details belong in files, the PR body or your own thread, which the parent can open; never paste them into the result.
-To offer a choice, put one fenced \`${DELEGATE_CHOICES_FENCE}\` block before your last line, holding JSON: \`{"question":"…","options":[{"label":"…","reply":"…"}]}\`. 2 to 4 options; plain-text labels of at most 60 characters, no markup; \`reply\` is optional, the text sent back when picked. The parent thread shows it as buttons.
+To offer a choice, put one fenced \`${DELEGATE_CHOICES_FENCE}\` block before your last line, holding JSON: \`{"question":"…","options":[{"label":"…"}]}\`. 2 to 4 options; plain-text labels of at most 60 characters, no markup. The parent thread shows them as buttons, and a pick sends back the question and that label.
 The PR last-line rule still applies.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.

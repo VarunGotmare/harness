@@ -29,7 +29,8 @@ describe("delegated child result instructions", () => {
   it("describe the choices block the parent renders as buttons", () => {
     assert.equal(DELEGATE_CHOICES_FENCE, "vzn-choices");
     assert.include(DELEGATED_CHILD_RESULT_INSTRUCTIONS, "`vzn-choices`");
-    assert.include(DELEGATED_CHILD_RESULT_INSTRUCTIONS, '"options":[{"label":"…","reply":"…"}]');
+    assert.include(DELEGATED_CHILD_RESULT_INSTRUCTIONS, '"options":[{"label":"…"}]');
+    assert.notInclude(DELEGATED_CHILD_RESULT_INSTRUCTIONS, 'reply"');
     assert.include(DELEGATED_CHILD_RESULT_INSTRUCTIONS, "2 to 4 options");
   });
 

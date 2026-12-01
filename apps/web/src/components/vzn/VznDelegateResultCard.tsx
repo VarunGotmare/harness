@@ -1,9 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { BotIcon, ChevronDownIcon, ExternalLinkIcon, MessagesSquareIcon } from "lucide-react";
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { environmentThreadDetails } from "../../state/threads";
 import { formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
@@ -14,7 +17,8 @@ import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
   delegateCardView,
-  delegateChoiceReply,
+  delegateChoiceMessage,
+  parseDelegatedCompletion,
   type DelegateChoiceOption,
   type DelegateResult,
   type DelegateResultStatus,
@@ -28,8 +32,42 @@ const STATUS_TONE: Record<DelegateResultStatus, string> = {
   interrupted: "bg-warning/10 text-warning",
 };
 
+/**
+ * Cards for a delegated-completion message, or `fallback`. Only the server's completion delivery
+ * sets `delegatedCompletion` on a message, so another agent's message that merely looks like one,
+ * such as a `t3_thread_send`, stays plain; and only that marker's task ids become cards, with
+ * their titles, threads and statuses read from this thread's own task records.
+ */
+export function VznDelegateResultGate(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly messageId: string;
+  readonly text: string;
+  readonly createdAt: string;
+  readonly fallback: ReactNode;
+}) {
+  const completion = useAtomValue(
+    environmentThreadDetails.threadAtom(props.threadRef),
+    (thread) =>
+      thread?.projection.messages.find((message) => message.id === props.messageId)
+        ?.delegatedCompletion,
+  );
+  const tasks = useAtomValue(
+    environmentThreadDetails.threadAtom(props.threadRef),
+    (thread) => thread?.projection.subagents,
+  );
+  const results =
+    completion === undefined
+      ? null
+      : parseDelegatedCompletion(props.text, completion.taskIds, tasks ?? []);
+  return results === null ? (
+    props.fallback
+  ) : (
+    <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
+  );
+}
+
 /** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
-export function VznDelegateResultCards(props: {
+function VznDelegateResultCards(props: {
   readonly results: ReadonlyArray<DelegateResult>;
   readonly text: string;
   readonly createdAt: string;
@@ -180,7 +218,7 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
   );
 }
 
-/** A child's offer of options; a pick goes back to this thread as a message. */
+/** A child's offer of options; a pick sends the question and the label shown, nothing else. */
 function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
@@ -193,7 +231,7 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
     if (send === undefined || sending) return;
     setSending(true);
     try {
-      await send(delegateChoiceReply(result, option));
+      await send(delegateChoiceMessage(choices, option));
       setPicked(option.label);
     } catch (error) {
       toastManager.add({
@@ -216,6 +254,7 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
             variant={picked === option.label ? "default" : "outline"}
             disabled={send === undefined || sending || picked !== null}
             onClick={() => void pick(option)}
+            title={gt("Sends: {message}", { message: delegateChoiceMessage(choices, option) })}
           >
             {option.label}
           </Button>

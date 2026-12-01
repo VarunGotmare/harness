@@ -30,10 +30,8 @@ const PlainLine = (max: number) =>
     Schema.isPattern(/^[^\r\n<>]*$/),
   );
 
-const DelegateChoiceOptionSchema = Schema.Struct({
-  label: PlainLine(60),
-  reply: Schema.optional(PlainLine(500)),
-});
+// Only the label: a button sends exactly what it shows, so there is no hidden reply text.
+const DelegateChoiceOptionSchema = Schema.Struct({ label: PlainLine(60) });
 
 const DelegateChoicesSchema = Schema.Struct({
   question: PlainLine(200),
@@ -45,8 +43,6 @@ const DelegateChoicesSchema = Schema.Struct({
 
 export interface DelegateChoiceOption {
   readonly label: string;
-  /** The text sent back to the parent thread when the option is picked. */
-  readonly reply: string;
 }
 
 export interface DelegateChoices {
@@ -62,10 +58,7 @@ export function validateDelegateChoices(value: unknown): DelegateChoices | null 
     onNone: () => null,
     onSome: (choices) => ({
       question: choices.question,
-      options: choices.options.map((option) => ({
-        label: option.label,
-        reply: option.reply ?? option.label,
-      })),
+      options: choices.options.map((option) => ({ label: option.label })),
     }),
   });
 }
@@ -163,21 +156,34 @@ const lastMatch = (pattern: RegExp, text: string): string | null => {
   return found;
 };
 
-function resultFromBlock(header: RegExpExecArray, rawBody: string | null): DelegateResult {
-  const [, taskId = "", title, childThreadId, status, ending] = header;
+/** A delegated task as the parent thread's projection records it; trusted, unlike result text. */
+export interface DelegatedTaskRecord {
+  readonly id: string;
+  readonly title: string | null;
+  readonly childThreadId: string | null;
+  readonly status: string;
+}
+
+function resultFromBlock(
+  header: RegExpExecArray,
+  rawBody: string | null,
+  task: DelegatedTaskRecord | undefined,
+): DelegateResult {
+  const [, taskId = "", headerTitle, headerChildThreadId, headerStatus, ending] = header;
   const inlined = ending === ":" && rawBody !== null;
   const { choices, text } = inlined
     ? extractDelegateChoices(rawBody.trim())
     : { choices: null, text: "" };
   const summary = summaryLines(text);
-  const trimmedTitle = title?.trim() || null;
+  const trimmedTitle = (task?.title ?? headerTitle)?.trim() || null;
   const agentName = trimmedTitle ? (/^\[([^\]]+)\]/.exec(trimmedTitle)?.[1]?.trim() ?? null) : null;
+  const status = task !== undefined && isStatus(task.status) ? task.status : headerStatus;
   return {
     taskId,
     title: trimmedTitle,
     agentName: agentName || null,
     taskTitle: trimmedTitle?.replace(/^\[[^\]]+\]\s*/, "") || null,
-    childThreadId: childThreadId ?? null,
+    childThreadId: task?.childThreadId ?? headerChildThreadId ?? null,
     status: isStatus(status) ? status : null,
     body: inlined ? text : null,
     summary,
@@ -188,28 +194,49 @@ function resultFromBlock(header: RegExpExecArray, rawBody: string | null): Deleg
   };
 }
 
-/** The delegated results a completion message carries, or null when it is not one. */
-export function parseDelegatedCompletion(text: string): ReadonlyArray<DelegateResult> | null {
-  if (!text.startsWith("Delegated task ")) return null;
-  // A header only starts a block at the top or after a blank line, so result text cannot fake one.
+/**
+ * One result per task id the server recorded on the message, or null when one has no block.
+ * Blocks are matched from the last task backwards, so a header pasted into a result stays text in
+ * that result: it can never add a card or take another task's block.
+ */
+export function parseDelegatedCompletion(
+  text: string,
+  taskIds: ReadonlyArray<string>,
+  tasks: ReadonlyArray<DelegatedTaskRecord> = [],
+): ReadonlyArray<DelegateResult> | null {
+  if (taskIds.length === 0 || !text.startsWith("Delegated task ")) return null;
   const headers = [...text.matchAll(HEADER)].filter(
     (match) => match.index === 0 || text.slice(0, match.index).endsWith("\n\n"),
   );
-  if (headers.length === 0 || headers[0]!.index !== 0) return null;
-  return headers.map((header, index) => {
-    const start = header.index + header[0].length;
-    const next = headers[index + 1];
-    const end = next === undefined ? text.length : next.index;
-    const rest = text.slice(start, end);
-    return resultFromBlock(header as RegExpExecArray, rest.startsWith("\n") ? rest : null);
-  });
+  const results: DelegateResult[] = [];
+  let end = text.length;
+  for (let index = taskIds.length - 1; index >= 0; index -= 1) {
+    const taskId = taskIds[index];
+    // The first block is the message's opening line; a header the child pasted is never it.
+    const header =
+      index === 0
+        ? headers.find((match) => match.index === 0 && match[1] === taskId)
+        : headers.findLast((match) => match[1] === taskId && match.index < end && match.index > 0);
+    if (header === undefined || header.index >= end) return null;
+    const rest = text.slice(header.index + header[0].length, end);
+    results.unshift(
+      resultFromBlock(
+        header as RegExpExecArray,
+        rest.startsWith("\n") ? rest : null,
+        tasks.find((task) => task.id === taskId),
+      ),
+    );
+    end = header.index;
+  }
+  return results;
 }
 
-/** The message a picked option sends back to the parent thread. */
-export function delegateChoiceReply(result: DelegateResult, option: DelegateChoiceOption): string {
-  const about = result.taskTitle ?? result.title ?? result.taskId;
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- a message to the agent, which reads English
-  return `Re: ${about}: ${option.reply}`;
+/** The message a picked option sends: exactly the question and the label the card shows. */
+export function delegateChoiceMessage(
+  choices: DelegateChoices,
+  option: DelegateChoiceOption,
+): string {
+  return `${choices.question} ${option.label}`;
 }
 
 export interface DelegateCardView {
