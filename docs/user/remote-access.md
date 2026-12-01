@@ -21,7 +21,7 @@ Free VZN Connect accounts can link up to **3 host machines** (phones and browser
 ## Pair over a LAN or private network
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.
-- **CLI host**: Run `vzn up --lan` (background service) or `vzn serve --lan` (foreground), then run `vzn pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
+- **CLI host**: Run `vzn up --lan` (background service) or `vzn serve --lan` (foreground), then run `vzn pair` to generate a QR code / pairing URL (`vzn://pair` opens directly in the desktop app).
 - **Hosted web app (the hosted web app)**: Requires an HTTPS endpoint (VZN Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 

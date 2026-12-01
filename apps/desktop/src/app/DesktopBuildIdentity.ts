@@ -1,6 +1,6 @@
 // `--test-build` bakes __VZN_DESKTOP_TEST_BUILD__ (vite.config.ts), writes `vznTestBuild` into
 // package.json and sets bundle id com.pxlvzn.vzn.test. A packaged app starts only if all three
-// agree, so a broken test build can never fall back to VZN's data, profile or t3code:// scheme.
+// agree, so a broken test build can never fall back to VZN's data, profile or vzn:// scheme.
 declare const __VZN_DESKTOP_TEST_BUILD__: boolean | undefined;
 
 export const BAKED_DESKTOP_TEST_BUILD: boolean =

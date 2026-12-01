@@ -93,7 +93,7 @@ export function resolveDesktopBuildIdentity(testBuild: boolean): DesktopBuildIde
         productName: "VZN Test",
         artifactName: "VZN-Test-${version}-${arch}.${ext}",
         packageName: "vzn-test",
-        // Not t3code or t3code-dev, so links meant for VZN or the dev app never open this one.
+        // Not vzn or vzn-dev, so links meant for VZN or the dev app never open this one.
         urlSchemes: ["vzn-test"],
         testBuild: true,
       }
@@ -102,7 +102,7 @@ export function resolveDesktopBuildIdentity(testBuild: boolean): DesktopBuildIde
         productName: undefined,
         artifactName: "VZN-${version}-${arch}.${ext}",
         packageName: "vzn",
-        urlSchemes: ["t3code", "t3code-dev"],
+        urlSchemes: ["vzn", "vzn-dev"],
         testBuild: false,
       };
 }

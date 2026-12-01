@@ -3,10 +3,10 @@
  * release and dev builds also register their scheme with the OS for app links and sign-in.
  *
  * A local test build ("VZN Test") gets its own scheme so it never registers, opens or answers
- * `t3code://`, which belongs to the installed VZN.
+ * `vzn://`, which belongs to the installed VZN.
  */
-export const DESKTOP_RELEASE_SCHEME = "t3code";
-export const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
+export const DESKTOP_RELEASE_SCHEME = "vzn";
+export const DESKTOP_DEVELOPMENT_SCHEME = "vzn-dev";
 export const DESKTOP_TEST_SCHEME = "vzn-test";
 
 export const DESKTOP_APP_SCHEMES = [

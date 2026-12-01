@@ -108,7 +108,7 @@ describe("artifactExternalUrl", () => {
     for (const raw of [
       "javascript:alert(1)",
       "file:///etc/passwd",
-      "t3code://app/",
+      "vzn://app/",
       "mailto:a@b.c",
       "https://user:pass@example.com/",
       "not a url",

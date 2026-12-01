@@ -290,9 +290,9 @@ export async function openBrowser({ width = 1440, height = 720, args = [] } = {}
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: "dark" });
   await context.addInitScript(() => {
     // "none" is what a release build shows: no dev or nightly artwork.
-    if (!localStorage.getItem("t3code:client-settings:v1")) {
+    if (!localStorage.getItem("vzn:client-settings:v1")) {
       localStorage.setItem(
-        "t3code:client-settings:v1",
+        "vzn:client-settings:v1",
         JSON.stringify({ environmentIdentificationMode: "none" }),
       );
     }

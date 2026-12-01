@@ -44,7 +44,7 @@ const WORKFLOWS_GUIDE_URL = "https://github.com/YuvrajxGarg/vzn/blob/main/docs/u
 const EVERY_WORKFLOW = "";
 // Never a kind: the questions of no kind are filtered by the empty kind.
 const EVERY_KIND = "*";
-const QUESTION_KIND_KEY = "t3code:workflows:question-kind";
+const QUESTION_KIND_KEY = "vzn:workflows:question-kind";
 const TABS: ReadonlyArray<{ readonly value: WorkflowListTab; readonly label: string }> = [
   {
     value: "needs-you",
