@@ -57,7 +57,7 @@ function crewHandoffDenial(
   if (!options.delegateAvailable) {
     return `Blocked by VZN: work for ${name} must be handed off with delegate_task so it shows as its own thread in Activity, and delegate_task is not available in this thread. Do not run ${name} as a sub-agent or do the work as ${name} yourself. Tell the user you could not hand this to ${name} here, and stop.`;
   }
-  return `Blocked by VZN: ${name} is a crew agent, and crew work never runs as a hidden sub-agent. Hand it to them with delegate_task instead, titled "[${name}] <short task name>" (load it with tool_search first if needed), so it becomes a ${name} thread the user can see in Activity and on the handoff board. Then tell the user "Handed to ${name}: <task name>".`;
+  return `Blocked by VZN: ${name} is a crew agent, and crew work never runs as a hidden sub-agent. Hand it to them with delegate_task instead, titled "[${name}] <short task name>" (load it with tool_search first if needed), so it becomes a ${name} thread the user can see in Activity and on the handoff board. Then show the handoff to the user with a \`vzn-card\` handoff block naming ${name} and the task.`;
 }
 
 // "Task" is the tool's name in older Claude Code builds.
