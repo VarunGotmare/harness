@@ -17,6 +17,7 @@ import { useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -49,7 +50,8 @@ const IDLE_PREVIEW = 6;
 
 const STATE_ICON: Record<SpaceThreadState, { icon: LucideIcon; tone: string }> = {
   "needs-you": { icon: CircleAlertIcon, tone: "text-warning" },
-  working: { icon: LoaderCircleIcon, tone: "text-info" },
+  // The loader ring must turn, as Spinner does; the row adds the visibility observer.
+  working: { icon: LoaderCircleIcon, tone: "text-info motion-safe:visible-animate-spin" },
   idle: { icon: CircleDashedIcon, tone: "text-muted-foreground" },
   done: { icon: CircleCheckIcon, tone: "text-success" },
 };
@@ -105,7 +107,11 @@ function ThreadRow({
         className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-start hover:bg-muted/50 data-[active=true]:bg-muted"
         onClick={onOpen}
       >
-        <StateIcon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={state} />
+        <StateIcon
+          ref={state === "working" ? observeVisibleAnimation : undefined}
+          className={cn("mt-0.5 size-4 shrink-0", tone)}
+          aria-label={state}
+        />
         <span className="grid min-w-0 flex-1 gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="min-w-0 truncate text-sm">{taskTitle(thread)}</span>
