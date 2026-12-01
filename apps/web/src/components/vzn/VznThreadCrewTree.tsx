@@ -3,7 +3,8 @@ import { useGT } from "gt-react";
 
 import { useVisibleThreadShells } from "../../state/entities";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { buildCrewTree, crewThreadKey, flattenCrewTree } from "./crewTree";
+import { crewThreadKey, flattenCrewTree } from "./crewTree";
+import { useCrewTree } from "./useCrewTree";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { CrewNodeFace, CrewTree } from "./VznCrewTree";
 
@@ -20,9 +21,9 @@ export function VznThreadCrewTree(props: {
   const threads = useVisibleThreadShells();
   const key = crewThreadKey({ environmentId: props.environmentId, id: props.threadId });
   // Named across the whole crew, so a sidekick here has the same name as in Activity.
-  const self =
-    flattenCrewTree(buildCrewTree(threads, agents)).find((node) => node.key === key) ??
-    buildCrewTree(threads, agents, { roots: [key] })[0];
+  const crew = useCrewTree(threads, agents);
+  const alone = useCrewTree(threads, agents, [key]);
+  const self = flattenCrewTree(crew).find((node) => node.key === key) ?? alone[0];
   if (!self || (self.children.length === 0 && self.kind !== "sidekick")) return null;
   return (
     <ThreadDetailsSection

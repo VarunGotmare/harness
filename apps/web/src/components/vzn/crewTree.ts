@@ -1,7 +1,14 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 
-import { agentForThread, crewHandoffFor, taskState, taskTitle, type VznAgent } from "./agents";
+import {
+  agentForThread,
+  crewHandoffFor,
+  taskState,
+  taskTitle,
+  type TaskState,
+  type VznAgent,
+} from "./agents";
 import {
   assignSidekickNames,
   sidekickLook,
@@ -20,6 +27,7 @@ export interface CrewTreeNode {
   readonly key: string;
   readonly thread: EnvironmentThreadShell;
   readonly kind: CrewNodeKind;
+  readonly state: TaskState;
   /** A provider-native subagent (Claude's Agent tool): read-only, it can't take messages. */
   readonly native: boolean;
   /** The crew agent this node is (task and crew nodes), or that named it (sidekicks). */
@@ -50,10 +58,40 @@ const isNative = (thread: EnvironmentThreadShell) =>
 const byCreated = (a: EnvironmentThreadShell, b: EnvironmentThreadShell) =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
-function endedAt(thread: EnvironmentThreadShell): string | null {
+const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting", "pending"]);
+
+/** A native subagent as its parent's run reports it; its own child thread has no live run. */
+export interface NativeSubagentStatus {
+  readonly status: string;
+  readonly completedAt: string | null;
+}
+
+/**
+ * A node's state. A native subagent's child thread has no runtime of its own while its parent
+ * runs it, so the parent's subagent record (or the shell's activity run) says if it still works.
+ */
+export function crewNodeState(
+  thread: EnvironmentThreadShell,
+  native?: NativeSubagentStatus,
+): TaskState {
   const state = taskState(thread);
+  if (state !== "completed" || !isNative(thread)) return state;
+  if (native) {
+    if (ACTIVE_RUN.has(native.status)) return "running";
+    return native.status === "failed" ? "failed" : "completed";
+  }
+  const { activityRunStatus, status } = thread.source;
+  const live =
+    activityRunStatus !== undefined
+      ? activityRunStatus !== null
+      : status !== undefined && ACTIVE_RUN.has(status);
+  return live ? "running" : state;
+}
+
+function endedAt(thread: EnvironmentThreadShell, native?: NativeSubagentStatus): string | null {
+  const state = crewNodeState(thread, native);
   if (state !== "completed" && state !== "failed") return null;
-  return thread.latestRun?.completedAt ?? thread.updatedAt;
+  return native?.completedAt ?? thread.latestRun?.completedAt ?? thread.updatedAt;
 }
 
 interface Draft {
@@ -61,6 +99,8 @@ interface Draft {
   readonly kind: CrewNodeKind;
   readonly agent: VznAgent | undefined;
   readonly depth: number;
+  /** When the node's work ended, never after its parent's: a helper is done when its task is. */
+  readonly endedAt: string | null;
   readonly children: Draft[];
 }
 
@@ -73,7 +113,11 @@ interface Draft {
 export function buildCrewTree(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   agents: ReadonlyArray<VznAgent>,
-  options: { readonly roots?: ReadonlyArray<string> } = {},
+  options: {
+    readonly roots?: ReadonlyArray<string>;
+    /** Native subagents' status from their parents' runs, by child thread key. */
+    readonly native?: ReadonlyMap<string, NativeSubagentStatus>;
+  } = {},
 ): ReadonlyArray<CrewTreeNode> {
   const live = threads.filter((thread) => thread.deletedAt === null);
   const byKey = new Map(live.map((thread) => [crewThreadKey(thread), thread]));
@@ -98,6 +142,7 @@ export function buildCrewTree(
     thread: EnvironmentThreadShell,
     depth: number,
     owner: VznAgent | undefined,
+    parentEnd: string | null,
   ): Draft => {
     visited.add(crewThreadKey(thread));
     const titled = depth > 0 ? crewHandoffFor(thread.title, agents)?.agent : undefined;
@@ -105,7 +150,10 @@ export function buildCrewTree(
       depth === 0 ? "task" : titled && !isNative(thread) ? "crew" : "sidekick";
     const agent =
       kind === "task" ? agentForThread(thread, agents) : kind === "crew" ? titled : owner;
-    const node: Draft = { thread, kind, agent, depth, children: [] };
+    const ownEnd = endedAt(thread, options.native?.get(crewThreadKey(thread)));
+    const end =
+      parentEnd === null ? ownEnd : ownEnd === null || parentEnd < ownEnd ? parentEnd : ownEnd;
+    const node: Draft = { thread, kind, agent, depth, endedAt: end, children: [] };
     if (kind === "sidekick" && agent) {
       const list = sidekicksByOwner.get(agent.name) ?? [];
       list.push(node);
@@ -115,13 +163,15 @@ export function buildCrewTree(
     for (const child of (childrenOf.get(crewThreadKey(thread)) ?? []).toSorted(byCreated)) {
       // A lineage cycle would recurse forever; each thread appears once.
       if (visited.has(crewThreadKey(child))) continue;
-      node.children.push(draft(child, depth + 1, nextOwner));
+      node.children.push(draft(child, depth + 1, nextOwner, end));
     }
     return node;
   };
   const drafts = rootThreads
     .toSorted(byCreated)
-    .flatMap((thread) => (visited.has(crewThreadKey(thread)) ? [] : [draft(thread, 0, undefined)]));
+    .flatMap((thread) =>
+      visited.has(crewThreadKey(thread)) ? [] : [draft(thread, 0, undefined, null)],
+    );
 
   const reserved = agents.map((agent) => agent.label);
   const names = new Map<string, SidekickName>();
@@ -133,7 +183,7 @@ export function buildCrewTree(
       list.map((node) => ({
         key: crewThreadKey(node.thread),
         startedAt: node.thread.createdAt,
-        endedAt: endedAt(node.thread),
+        endedAt: node.endedAt,
       })),
       reserved,
     );
@@ -149,6 +199,7 @@ export function buildCrewTree(
       key: crewThreadKey(node.thread),
       thread: node.thread,
       kind: node.kind,
+      state: crewNodeState(node.thread, options.native?.get(crewThreadKey(node.thread))),
       native: isNative(node.thread),
       agent: node.agent,
       sidekick,
@@ -169,7 +220,7 @@ export function flattenCrewTree(nodes: ReadonlyArray<CrewTreeNode>): ReadonlyArr
 
 /** Whether a node or anything under it is running or waiting on you. */
 export function crewNodeIsLive(node: CrewTreeNode): boolean {
-  const state = taskState(node.thread);
+  const { state } = node;
   return (
     state === "running" ||
     state === "queued" ||

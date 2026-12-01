@@ -3,9 +3,10 @@ import { T, useGT } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { taskRouteParams, taskState } from "./agents";
+import { taskRouteParams } from "./agents";
 import { CrewNodeFace, CrewTree } from "./VznCrewTree";
-import { buildCrewTree, crewNodeIsLive, flattenCrewTree, type CrewTreeNode } from "./crewTree";
+import { useCrewTree } from "./useCrewTree";
+import { crewNodeIsLive, flattenCrewTree, type CrewTreeNode } from "./crewTree";
 import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { handoffCountsLine, HandoffBoard } from "./VznHandoffBoard";
@@ -44,7 +45,7 @@ function activityEvents(
         node,
         who: node,
       });
-      const state = taskState(thread);
+      const { state } = node;
       const completedAt = thread.latestRun?.completedAt;
       if (state === "needs-you")
         list.push({ at: thread.updatedAt, kind: "needs-you", node, who: node });
@@ -131,7 +132,7 @@ export function VznActivityPage() {
   const gt = useGT();
   const { agents, threads, allThreads, sendToThread } = useAgentWorkspace();
   const handoffs = listHandoffs(threads, allThreads, agents);
-  const tree = buildCrewTree(allThreads, agents);
+  const tree = useCrewTree(allThreads, agents);
   // Live work first; finished tasks with helpers stay a while so a run can be read back.
   const treeRoots = [
     ...tree.filter(crewNodeIsLive),

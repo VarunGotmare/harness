@@ -20,7 +20,6 @@ import {
   AGENT_STATE_TONE,
   formatElapsed,
   modelLabel,
-  taskState,
   type AgentState,
   type TaskState,
   type VznAgent,
@@ -90,11 +89,11 @@ export function CrewNodeFace({
   size = 18,
   animated = false,
 }: {
-  readonly node: Pick<CrewTreeNode, "look" | "agent" | "thread">;
+  readonly node: Pick<CrewTreeNode, "look" | "agent" | "state">;
   readonly size?: number;
   readonly animated?: boolean;
 }) {
-  const state = FACE_STATE[taskState(node.thread)];
+  const state = FACE_STATE[node.state];
   if (node.look && node.agent) {
     return (
       <SidekickFace
@@ -301,7 +300,7 @@ function CrewNodeRow({
   const gt = useGT();
   const navigate = useNavigate();
   const stateLabel = useTaskStateLabel();
-  const state = taskState(node.thread);
+  const state = node.state;
   const live = state === "running" || state === "queued" || state === "needs-you";
   const { model, effort } = modelFacts(node.thread);
   const open = () =>

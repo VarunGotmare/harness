@@ -37,7 +37,8 @@ import { listSpaces } from "./spaces";
 import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { CrewTree } from "./VznCrewTree";
-import { buildCrewTree, crewNodeIsLive } from "./crewTree";
+import { crewNodeIsLive } from "./crewTree";
+import { useCrewTree } from "./useCrewTree";
 import { useSidekickDesignPass } from "./sidekicks/useSidekickDesignPass";
 import { HandoffPreview } from "./VznHandoffBoard";
 import { VznAgentToasts } from "./VznApprovals";
@@ -426,7 +427,8 @@ export function VznAgentsRail() {
   const { agents, allThreads, byAgent, threads, sendToThread } = useAgentWorkspace();
   const handoffs = listHandoffs(threads, allThreads, agents);
   // Each agent's live helpers, nested under it: sidekicks, native subagents and handed-on work.
-  const liveTree = buildCrewTree(allThreads, agents).filter(crewNodeIsLive);
+  const crewTree = useCrewTree(allThreads, agents);
+  const liveTree = crewTree.filter(crewNodeIsLive);
   const helpersOf = (agent: VznAgent) =>
     liveTree
       .filter((node) => node.agent?.name === agent.name)
