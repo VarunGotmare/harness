@@ -3,6 +3,7 @@ import { ProviderInstanceId, ProviderThreadId } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
+  heldBackgroundWorkLabel,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
@@ -14,6 +15,30 @@ describe("backgroundWorkHoldsCompletion", () => {
     ["a subagent", true, [{ taskId: "review", kind: "subagent" }]],
   ] as const)("with %s pending, holds completion: %s", (_case, holds, tasks) => {
     expect(backgroundWorkHoldsCompletion(tasks)).toBe(holds);
+  });
+});
+
+describe("heldBackgroundWorkLabel", () => {
+  it("names only the work that holds the thread", () => {
+    expect(
+      heldBackgroundWorkLabel([
+        { taskId: "dev", kind: "command", description: "Dev server" },
+        { taskId: "build", kind: "command", awaited: true, description: "Release  build" },
+      ]),
+    ).toBe("Release build");
+  });
+
+  it("falls back to the command and counts the rest", () => {
+    expect(
+      heldBackgroundWorkLabel([
+        { taskId: "poll", kind: "command", awaited: true, command: "gh run watch 42" },
+        { taskId: "review", kind: "subagent", description: "Review" },
+      ]),
+    ).toBe("gh run watch 42 +1 more");
+  });
+
+  it("is null when nothing holds the thread", () => {
+    expect(heldBackgroundWorkLabel([{ taskId: "dev", kind: "command" }])).toBeNull();
   });
 });
 

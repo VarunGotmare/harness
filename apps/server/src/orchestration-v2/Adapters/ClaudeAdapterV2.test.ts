@@ -18304,6 +18304,122 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  const startAwaitedWakeTask = (harness: Effect.Success<typeof makeWakeHarness>, attempt: string) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make(attempt),
+          text: "Run the release build in the background and tell me when it ends.",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(wakeTaskStarted);
+      const marked = yield* harness.runtime.awaitBackgroundTasks!({
+        providerThread: harness.providerThread,
+        taskIds: [WAKE_TASK_ID],
+        awaited: true,
+      });
+      assert.deepStrictEqual(marked.matched, [WAKE_TASK_ID]);
+      yield* Queue.offer(harness.sdkMessages, turnOneResult);
+      yield* harness.awaitTerminal(1);
+    });
+
+  it.effect("prompts the agent when an awaited task ends and Claude stays idle", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      yield* startAwaitedWakeTask(harness, "attempt-claude-awaited-wake");
+
+      yield* harness.offerAndWait(wakeNotification);
+      assert.lengthOf(harness.continuationRequests, 0);
+
+      yield* TestClock.adjust(ClaudeAdapterV2.CLAUDE_AWAITED_TASK_WAKE_GRACE);
+      yield* harness.awaitContinuation(1);
+      const request = harness.continuationRequests[0];
+      assert.equal(request?.threadId, harness.threadId);
+      assert.equal(request?.delivery, "message_text");
+      assert.include(
+        request?.detail ?? "",
+        `"${WAKE_TASK_DESCRIPTION}", which you were waiting on, finished.`,
+      );
+      assert.include(request?.detail ?? "", WAKE_SUMMARY);
+      assert.equal(request?.notification?.outcome, "completed");
+      assert.equal(request?.notification?.source.kind, "command");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("leaves an awaited task's wake to Claude when it opens the wake turn itself", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      yield* startAwaitedWakeTask(harness, "attempt-claude-awaited-native-wake");
+
+      yield* harness.offerAndWait(wakeNotification);
+      yield* Queue.offer(harness.sdkMessages, wakeAssistant);
+      yield* harness.awaitContinuation(1);
+      assert.notEqual(harness.continuationRequests[0]?.delivery, "message_text");
+
+      yield* TestClock.adjust(ClaudeAdapterV2.CLAUDE_AWAITED_TASK_WAKE_GRACE);
+      yield* harness.offerAndWait(wakeResult);
+      assert.lengthOf(harness.continuationRequests, 1);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("does not prompt the agent for a task it never awaited", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-unawaited-wake"),
+          text: "Start the dev server.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offer(harness.sdkMessages, wakeTaskStarted);
+      yield* Queue.offer(harness.sdkMessages, turnOneResult);
+      yield* harness.awaitTerminal(1);
+      yield* harness.offerAndWait(wakeNotification);
+      yield* TestClock.adjust(ClaudeAdapterV2.CLAUDE_AWAITED_TASK_WAKE_GRACE);
+      yield* harness.offerAndWait(wakeTurnInit);
+      assert.isFalse(
+        harness.continuationRequests.some((request) => request.delivery === "message_text"),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("starts the wake run when Claude opens the wake turn, before its output", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;

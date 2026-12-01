@@ -404,6 +404,31 @@ const CLAUDE_BOOT_TIMEOUT = "5 minutes";
 // Claude can consume a subagent result before the launching turn ends, leaving
 // its notification with no native wake turn to answer the continuation.
 const CLAUDE_WAKE_TURN_START_DEADLINE = "2 minutes";
+// How long an awaited task's notification may sit while Claude stays idle before VZN prompts
+// the agent itself. Claude's own wake turn opens within a second or two when it comes at all.
+export const CLAUDE_AWAITED_TASK_WAKE_GRACE = "10 seconds";
+
+function claudeAwaitedTaskWakeText(
+  message: { readonly status: string; readonly summary: string; readonly output_file: string },
+  label: string | undefined,
+): string {
+  const name = label === undefined || label.trim() === "" ? "A background task" : `"${label}"`;
+  const verb =
+    message.status === "completed"
+      ? "finished"
+      : message.status === "stopped"
+        ? "was stopped"
+        : "failed";
+  const summary = message.summary.trim();
+  return [
+    `${name}, which you were waiting on, ${verb}.`,
+    summary === "" ? null : summary,
+    message.output_file === "" ? null : `Its output is in ${message.output_file}.`,
+    "Read the result and continue.",
+  ]
+    .filter((line) => line !== null)
+    .join(" ");
+}
 // Claude Code flushes transcript writes every 100 ms, so a workflow member's
 // reply can land after the progress frame that settles it. Its transcript
 // stays the source of its answer this long after it settles.
@@ -11134,6 +11159,79 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
         });
 
+        // A task the agent marked awaited (t3_background_wait) must wake the thread when it ends.
+        // Claude usually opens a wake turn by itself, but an idle CLI can also hold the
+        // notification until the next prompt, so nobody hears the work finished. Read before the
+        // notification clears the task from the roster.
+        const awaitedTaskWakeCandidate = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          message: Extract<SDKMessage, { readonly subtype: "task_notification" }>,
+        ) {
+          const awaited = (yield* Ref.get(awaitedBackgroundTasksByNativeThread)).get(
+            nativeThreadId,
+          );
+          if (awaited === undefined || !awaited.has(message.task_id)) return null;
+          const task = rosterForNativeThread(
+            yield* Ref.get(pendingBackgroundTasksByNativeThread),
+            nativeThreadId,
+          ).get(message.task_id);
+          if (task === undefined || task.kind === "subagent") return null;
+          return {
+            report: {
+              kind: task.kind,
+              label: task.description,
+              outcome: claudeTaskOutcome(message.status),
+            } satisfies BackgroundWorkReport,
+          };
+        });
+
+        const scheduleAwaitedTaskWake = Effect.fnUntraced(function* (wake: {
+          readonly nativeThreadId: string;
+          readonly querySession: ClaudeLiveQueryContext;
+          readonly message: Extract<SDKMessage, { readonly subtype: "task_notification" }>;
+          readonly report: BackgroundWorkReport;
+        }) {
+          const { nativeThreadId, querySession, message, report } = wake;
+          yield* Effect.sleep(CLAUDE_AWAITED_TASK_WAKE_GRACE).pipe(
+            Effect.andThen(
+              sdkMessageLock.withPermits(1)(
+                Effect.gen(function* () {
+                  if (
+                    (yield* Ref.get(queryContext)) !== querySession ||
+                    querySession.stopping ||
+                    (yield* Ref.get(activeTurn)) !== null ||
+                    (yield* Ref.get(requestedContinuations)).has(nativeThreadId)
+                  )
+                    return;
+                  // Claude opened its own wake, or a user turn took the notice, if it left the buffer
+                  // or a root frame followed it.
+                  const buffered =
+                    (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
+                  const index = buffered.indexOf(message);
+                  if (index === -1 || buffered.slice(index + 1).some(isClaudeRootTurnFrame)) return;
+                  const route = (yield* Ref.get(lastTurnRouteByNativeThread)).get(nativeThreadId);
+                  if (route === undefined) return;
+                  yield* Effect.logInfo("orchestration-v2.claude-awaited-task-wake", {
+                    providerSessionId: input.providerSessionId,
+                    threadId: route.threadId,
+                    taskId: message.task_id,
+                  });
+                  yield* continuationRequests.offer({
+                    threadId: route.threadId,
+                    providerThreadId: route.providerThreadId,
+                    driver: CLAUDE_PROVIDER,
+                    // Claude starts a turn from this text and the CLI adds its queued notice.
+                    delivery: "message_text",
+                    detail: claudeAwaitedTaskWakeText(message, report.label),
+                    notification: backgroundWorkNotification([report]),
+                  });
+                }),
+              ),
+            ),
+            Effect.forkIn(sessionScope),
+          );
+        });
+
         // Drops what the unstarted continuation would have shown. Starts of subagents still running stay
         // because later child frames and notifications resolve their owner from them.
         const retireOfferedWake = Effect.fnUntraced(function* (
@@ -11695,7 +11793,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* applyWorkflowProgressWithoutTurn(message);
             // Buffer wake evidence before clearing the task from the roster.
             if (message.type === "system" && message.subtype === "task_notification") {
+              const awaitedWake = yield* awaitedTaskWakeCandidate(
+                liveQuery.nativeThreadId,
+                message,
+              );
               yield* bufferWakeMessage({ nativeThreadId: liveQuery.nativeThreadId, message });
+              if (awaitedWake !== null) {
+                yield* scheduleAwaitedTaskWake({
+                  nativeThreadId: liveQuery.nativeThreadId,
+                  querySession: liveQuery,
+                  message,
+                  ...awaitedWake,
+                });
+              }
               yield* applyBackgroundTaskRosterMessage({
                 nativeThreadId: liveQuery.nativeThreadId,
                 message,
