@@ -1162,7 +1162,7 @@ function UserMessageIntentMarker({
       label={
         unread
           ? gt(
-              "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+              "Waiting for the agent to read this. It reads steers between steps, after a running command finishes. To have it read a message right away, send it with Interrupt and send (Alt/Option-click Send).",
             )
           : intent === "promoted_queued_to_steer"
             ? gt("Originally queued, then promoted to steer the active turn")

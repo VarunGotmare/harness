@@ -208,6 +208,18 @@ export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
 // A string, not a literal: linked environments on other versions send their own wording.
 const OrchestratorMcpRunningTaskNext = Schema.String;
 
+// Set when a wait ends early because the user sent a message into the caller's running turn.
+// The provider reads that steer only between steps, so a blocking wait would hold it unread.
+export const ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT =
+  "The user sent a new message. Read it before continuing. What you waited on keeps running.";
+// Optional: linked environments on older versions omit it.
+const OrchestratorMcpNewUserMessage = Schema.optional(
+  Schema.Boolean.annotate({
+    description:
+      "True when the wait ended early because the user sent a new message. Read it before continuing; the work keeps running.",
+  }),
+);
+
 // Optional: linked environments on older versions omit it.
 const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
   description:
@@ -253,6 +265,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   waitTimedOut: Schema.Boolean.annotate({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
+  newUserMessage: OrchestratorMcpNewUserMessage,
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
@@ -607,6 +620,7 @@ export const OrchestratorMcpThreadWaitResult = Schema.Struct({
   runId: Schema.NullOr(RunId),
   status: OrchestratorMcpThreadStatus,
   timedOut: Schema.Boolean,
+  newUserMessage: OrchestratorMcpNewUserMessage,
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
   /** With untilDelegatedWorkSettled, once settled: the run whose reply is the thread's result. */
   resultRun: Schema.optional(Schema.Struct({ runId: RunId, status: OrchestrationV2RunStatus })),
