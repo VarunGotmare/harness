@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { actionCardFor } from "../vzn/actionCards";
+import { replyThreadIds } from "../vzn/replyThreads";
 import { testRunCard } from "../vzn/testRuns";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -665,6 +666,8 @@ type MessagesTimelineRowContent =
       groupedWithPrevious?: boolean;
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
+      /** The thread an assistant reply answers for, shown as a chip above it. */
+      replyThreadId?: ThreadId;
     }
   | {
       kind: "assistant-meta";
@@ -700,6 +703,8 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       text: string;
+      /** The thread the text went to with `t3_thread_send`; unset for `send_to_user`. */
+      recipientThreadId?: ThreadId;
     }
   | {
       kind: "mcp-app";
@@ -2508,6 +2513,9 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         text: timelineEntry.text,
+        ...(timelineEntry.recipientThreadId === undefined
+          ? {}
+          : { recipientThreadId: timelineEntry.recipientThreadId }),
       });
       continue;
     }
@@ -2701,7 +2709,12 @@ export function deriveMessagesTimelineRows(
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
+  const replyThreads = replyThreadIds(timelineEntries);
   return result.map((row, index) => {
+    if (row.kind === "message" && row.message.role === "assistant") {
+      const replyThreadId = replyThreads.get(row.message.id);
+      return replyThreadId === undefined ? row : { ...row, replyThreadId };
+    }
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
     }
@@ -3148,7 +3161,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "sent-message": {
       const bs = b as typeof a;
-      return a.createdAt === bs.createdAt && a.text === bs.text;
+      return (
+        a.createdAt === bs.createdAt &&
+        a.text === bs.text &&
+        a.recipientThreadId === bs.recipientThreadId
+      );
     }
 
     case "mcp-app": {
@@ -3216,7 +3233,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
-        a.continuesSteer === bm.continuesSteer
+        a.continuesSteer === bm.continuesSteer &&
+        a.replyThreadId === bm.replyThreadId
       );
     }
   }

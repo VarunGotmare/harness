@@ -19,6 +19,7 @@ import {
   renderClaudeAgentFile,
   saveClaudeAgent,
   sharesAgentsWithInstalledApp,
+  LEAD_REPLY_INSTRUCTIONS,
   SPACE_MAIN_CHAT_INSTRUCTIONS,
   threadInstructions,
 } from "./ClaudeAgentFiles.ts";
@@ -143,7 +144,7 @@ describe("Claude agent files", () => {
     expect(claudeAgentInstructions([], { title: "Fix the build" })).toBeUndefined();
   });
 
-  it("opens lead and crew-aware chats with the hard handoff rule and a receipt line", () => {
+  it("opens lead and crew-aware chats with the hard handoff rule and a handoff card", () => {
     const agents = [
       { name: "atlas", description: "Leads.", prompt: "Plan first.", lead: true, filePath: "a" },
       { name: "thanos", description: "Security.", prompt: "Audit.", filePath: "t" },
@@ -151,7 +152,7 @@ describe("Claude agent files", () => {
     const plain = claudeAgentInstructions(agents, { title: "VZN" })!;
     expect(plain.startsWith("Hard rule: any work for a crew agent (Atlas, Thanos)")).toBe(true);
     expect(plain).toContain("Never run a crew agent as an inline or hidden sub-agent");
-    expect(plain).toContain('"Handed to Atlas: <task title>"');
+    expect(plain).toContain('{"type":"handoff","items":[{"agent":"atlas"');
     const lead = claudeAgentInstructions(agents, { title: "Fix it", tags: ["agent:atlas"] })!;
     expect(lead.startsWith("Hard rule: any work for a crew agent (Thanos)")).toBe(true);
     const member = claudeAgentInstructions(agents, { title: "[Thanos] Audit" })!;
@@ -242,6 +243,23 @@ describe("Space main chat instructions", () => {
     const other = threadInstructions({ agents: [], thread, notes, modsGuidePath: "/mods.md" });
     expect(main).toContain(SPACE_MAIN_CHAT_INSTRUCTIONS);
     expect(other).not.toContain(SPACE_MAIN_CHAT_INSTRUCTIONS);
+  });
+
+  it("gives every lead, built-in or custom, the short-replies-plus-cards rule", () => {
+    const agents = [
+      { name: "nova", description: "Leads.", prompt: "Plan.", lead: true, filePath: "n" },
+      { name: "bob", description: "Builds.", prompt: "Build.", filePath: "b" },
+    ];
+    const at = (input: Partial<Parameters<typeof threadInstructions>[0]>) =>
+      threadInstructions({ agents, thread, notes, modsGuidePath: "/mods.md", ...input });
+    expect(at({ spaceMainChat: true })).toContain(LEAD_REPLY_INSTRUCTIONS);
+    expect(at({ thread: { title: "Plan the week", tags: ["agent:nova"] } })).toContain(
+      LEAD_REPLY_INSTRUCTIONS,
+    );
+    expect(at({ thread: { title: "[Bob] Fix it", tags: ["agent:nova"] } })).not.toContain(
+      LEAD_REPLY_INSTRUCTIONS,
+    );
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
   });
 
   it("puts only the newest lines of a long memory into the prompt", () => {

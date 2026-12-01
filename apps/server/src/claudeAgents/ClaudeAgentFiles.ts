@@ -344,7 +344,7 @@ function crewHandoffRule(crew: ReadonlyArray<ClaudeAgentFile>): string {
   const example = label(crew[0]!.name);
   return [
     `Hard rule: any work for a crew agent (${names}) MUST go through delegate_task, titled with their name in brackets like "[${example}] Security audit". Never run a crew agent as an inline or hidden sub-agent with your native Agent tool, and never do their work yourself in their name. This overrides any advice to use native subagents. VZN blocks those sub-agent calls. If delegate_task is not available, say so and stop.`,
-    `After each handoff, end your reply with one receipt line per task: "Handed to ${example}: <task title>". If a handoff failed, say that instead. Never say work is with an agent unless delegate_task returned a task for it.`,
+    `After each handoff, end your reply with one fenced \`${LEAD_CARD_FENCE}\` block instead of receipt lines: {"type":"handoff","items":[{"agent":"${crew[0]!.name}","task":"<task title>","threadId":"<childThreadId>"}]}, one item per task. If a handoff failed, say that instead. Never say work is with an agent unless delegate_task returned a task for it.`,
   ].join("\n");
 }
 
@@ -353,19 +353,36 @@ function crewHandoffRule(crew: ReadonlyArray<ClaudeAgentFile>): string {
  * `agent:<name>` tag. Any other thread learns the crew so the user can hand work off from any chat.
  * Kept in the system prompt so the user's message stays their own words.
  */
-export function claudeAgentInstructions(
+/** The agent a thread runs as: its "[Name]" title first, then its agent tag. */
+function agentOfThread(
   agents: ReadonlyArray<ClaudeAgentFile>,
   thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
-): string | undefined {
+): ClaudeAgentFile | undefined {
   const tagged = thread.tags?.find((tag) => tag.startsWith(AGENT_TAG))?.slice(AGENT_TAG.length);
   const bracketed = BRACKET_TITLE.exec(thread.title)?.[1]
     ?.trim()
     .toLowerCase()
     .replace(/\s+/g, "-");
   // The title wins: a delegated thread inherits its lead's tags but is titled for its own agent.
-  const agent =
+  return (
     agents.find((candidate) => candidate.name === bracketed) ??
-    agents.find((candidate) => candidate.name === tagged);
+    agents.find((candidate) => candidate.name === tagged)
+  );
+}
+
+/** A thread that runs as the crew's lead agent, built-in or custom. */
+function runsAsLead(
+  agents: ReadonlyArray<ClaudeAgentFile>,
+  thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
+): boolean {
+  return agentOfThread(agents, thread)?.lead === true;
+}
+
+export function claudeAgentInstructions(
+  agents: ReadonlyArray<ClaudeAgentFile>,
+  thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
+): string | undefined {
+  const agent = agentOfThread(agents, thread);
   if (agent === undefined) {
     if (agents.length === 0) return undefined;
     const example = label(agents.find((member) => !member.lead)?.name ?? agents[0]!.name);
@@ -388,7 +405,7 @@ export function claudeAgentInstructions(
     crewHandoffRule(crew),
     ...persona,
     `Your crew:\n${crew.map((member) => `- ${label(member.name)}: ${member.description}`).join("\n")}`,
-    `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. When more than one of them will change files at the same time, pass isolation "worktree" so each works in its own checkout and none overwrites another. Do small things yourself, and finish with a short summary of what each agent did.`,
+    `Hand work that suits a crew member to them with delegate_task. Start the title with their name in brackets, like "[${example}] Research pricing pages", and that thread runs as them. When more than one of them will change files at the same time, pass isolation "worktree" so each works in its own checkout and none overwrites another. Do small things yourself.`,
   ].join("\n\n");
 }
 
@@ -492,10 +509,29 @@ function memoryForPrompt(memory: string): string {
   return `It is too long to include whole. Its newest lines say (read the file for the rest):\n${newest}`;
 }
 
+/** The fenced block a Space's main chat answers a status question with; the chat shows a live card. */
+const SPACE_STATUS_FENCE = "vzn-status";
+/** The fenced block a lead writes a card with; the chat shows it instead of prose. */
+const LEAD_CARD_FENCE = "vzn-card";
+
+/**
+ * How every lead replies, built-in or custom: a Space's main chat and any lead agent's thread.
+ * The chat shows short replies and cards; details stay in threads and reports.
+ */
+export const LEAD_REPLY_INSTRUCTIONS = [
+  "You lead here, so this chat holds 1-3 short sentences plus cards. Details live in threads and reports: never paste a thread's report, long lists or logs; point to the thread instead. A reply about one thread shows that thread above it, so don't restate it. Longer replies fold to two lines.",
+  `Cards are fenced blocks of one-line JSON, plain text only:
+- \`${LEAD_CARD_FENCE}\` handoff after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix the loader","threadId":"…"}]}
+- \`${LEAD_CARD_FENCE}\` done when a thread finishes: {"type":"done","threadId":"…","result":"one line","pr":"https://github.com/o/r/pull/57"}
+- \`${LEAD_CARD_FENCE}\` needs_you for a decision: {"type":"needs_you","threadId":"…","question":"…","options":["Merge","Wait"]}
+- \`${LEAD_CARD_FENCE}\` stat for numbers: {"type":"stat","title":"Today","items":[{"label":"Threads","value":"4"}]}
+- \`${SPACE_STATUS_FENCE}\` when asked for status: {"summary":"One thing is moving.","threads":[{"threadId":"…","state":"working","note":"one-liner"}]}; state is working, waiting, parked (finished, awaiting review) or done. It stays live.`,
+].join("\n\n");
+
 /** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */
 export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
   "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
-  "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a live card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
 ].join("\n\n");
 
 function projectNotesInstructions(notes: {
@@ -540,10 +576,14 @@ export function threadInstructions(input: {
   readonly modsGuidePath: string;
 }): string {
   const space = input.spaceMainChat === true ? SPACE_MAIN_CHAT_INSTRUCTIONS : null;
+  const lead =
+    input.spaceMainChat === true || runsAsLead(input.agents, input.thread)
+      ? LEAD_REPLY_INSTRUCTIONS
+      : null;
   const notes = input.notes === null ? null : projectNotesInstructions(input.notes);
   const mods = vznModsInstructions(input.modsGuidePath);
   const artifacts = input.thread.projectId === undefined ? null : vznArtifactsInstructions();
-  return [claudeAgentInstructions(input.agents, input.thread), space, notes, mods, artifacts]
+  return [claudeAgentInstructions(input.agents, input.thread), space, lead, notes, mods, artifacts]
     .filter((part): part is string => part !== undefined && part !== null)
     .join("\n\n");
 }

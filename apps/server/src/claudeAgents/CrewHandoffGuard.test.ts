@@ -80,7 +80,9 @@ describe("crewHandoffGuardHooks", () => {
     };
     expect(result.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(result.hookSpecificOutput.permissionDecisionReason).toContain('"[Thanos] ');
-    expect(result.hookSpecificOutput.permissionDecisionReason).toContain("Handed to Thanos");
+    expect(result.hookSpecificOutput.permissionDecisionReason).toContain(
+      "handoff block naming Thanos",
+    );
   });
 
   it("tells the agent to stop when delegate_task is missing", async () => {

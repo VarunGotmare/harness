@@ -1,0 +1,274 @@
+import { ThreadId } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { BotIcon, CheckCircle2Icon, CircleAlertIcon } from "lucide-react";
+import { use, useEffect, useRef, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { TimelineRowCtx } from "../chat/timelineRowContext";
+import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+import { AgentFace } from "./AgentFace";
+import { crewHandoffFor } from "./agents";
+import {
+  pullRequestAction,
+  pullRequestActionable,
+  pullRequestLabel,
+  type LeadCard,
+} from "./leadCards";
+import { shipBurst } from "./ShipMoment";
+import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
+import { useVznAgents } from "./useAgentWorkspace";
+
+const CARD = "animate-step-in rounded-xl border border-border/70 bg-card/60 px-3.5 py-3";
+
+/** The cards a lead's reply carries, under its 1-3 sentences. */
+export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> }) {
+  return (
+    <div className="mt-2 grid gap-2" data-lead-cards="">
+      {props.cards.map((card) => {
+        // A reply's cards never change, so their content is a stable key.
+        const key = JSON.stringify(card);
+        switch (card.type) {
+          case "handoff":
+            return <HandoffCard key={key} card={card} />;
+          case "done":
+            return <DoneCard key={key} card={card} />;
+          case "needs_you":
+            return <NeedsYouCard key={key} card={card} />;
+          case "stat":
+            return <StatCard key={key} card={card} />;
+        }
+      })}
+    </div>
+  );
+}
+
+/** Sends a button's message into the lead's chat, as the person. */
+function useSend() {
+  const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const [sent, setSent] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const send = ctx.onSendAppMessage;
+  const run = async (message: string) => {
+    if (send === undefined || sending) return;
+    setSending(true);
+    try {
+      await send(message);
+      setSent(message);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not send your choice"),
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+    setSending(false);
+  };
+  return { run, sent, disabled: send === undefined || sending || sent !== null };
+}
+
+function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff" }> }) {
+  const gt = useGT();
+  const { agents } = useVznAgents();
+  return (
+    <article className={CARD} data-lead-card="handoff">
+      <p className="mb-2 text-muted-foreground text-xs">{gt("Handed off")}</p>
+      <ul className="grid gap-1.5">
+        {props.card.items.map((item) => {
+          const crew = crewHandoffFor(`[${item.agent}] ${item.task}`, agents);
+          const { threadId } = item;
+          return (
+            <li key={`${item.agent}:${item.task}`} className="flex min-w-0 items-center gap-2">
+              {crew ? (
+                <AgentFace agent={crew.agent} size={22} animated />
+              ) : (
+                <BotIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="shrink-0 font-medium text-sm">
+                {crew?.agent.label ?? item.agent}
+              </span>
+              <ProjectThreadText threadId={threadId} text={item.task} />
+            </li>
+          );
+        })}
+      </ul>
+    </article>
+  );
+}
+
+function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> }) {
+  const gt = useGT();
+  const m = useMessages();
+  const open = useOpenThread();
+  const { run, sent, disabled } = useSend();
+  const { threadId: rawThreadId, pr } = props.card;
+  // Only a thread in this project links or vouches for a pull request; see inSameProject.
+  const shell = useProjectThread(
+    rawThreadId === undefined ? undefined : ThreadId.make(rawThreadId),
+  );
+  const threadId = shell?.id;
+  const prState =
+    pr === undefined
+      ? null
+      : (shell?.pullRequests?.find((link) => link.url.replace(/\/$/, "") === pr.replace(/\/$/, ""))
+          ?.snapshot?.state ?? null);
+  const merged = prState === "merged";
+  // Confetti only for a merge seen while the card is on screen, never for an old one.
+  const cardRef = useRef<HTMLElement>(null);
+  const mergedAtMount = useRef(merged);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays the confetti canvas, outside React, once when the PR merges
+  useEffect(() => {
+    if (merged && !mergedAtMount.current) {
+      mergedAtMount.current = true;
+      shipBurst(cardRef.current);
+    }
+  }, [merged]);
+  const prLabel = pr === undefined ? null : pullRequestLabel(pr);
+  return (
+    <article ref={cardRef} className={CARD} data-lead-card="done">
+      {threadId === undefined ? null : <VznReplyThreadChip threadId={threadId} />}
+      <p className="flex items-start gap-2 text-sm">
+        <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+        <span>{props.card.result}</span>
+      </p>
+      {pr === undefined ? null : (
+        <a
+          href={pr}
+          target="_blank"
+          rel="noreferrer"
+          className={cn(
+            "mt-2 flex items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs",
+            prState === null
+              ? "text-muted-foreground"
+              : PULL_REQUEST_STATE_PRESENTATION[prState].toneClassName,
+          )}
+        >
+          {prState === null ? (
+            <PullRequestGlyph.pullRequest className="size-3.5 shrink-0" aria-hidden />
+          ) : (
+            (() => {
+              const StateIcon = PULL_REQUEST_STATE_PRESENTATION[prState].Icon;
+              return <StateIcon className="size-3.5 shrink-0" aria-hidden />;
+            })()
+          )}
+          <span className="font-mono">{prLabel}</span>
+          <span className="flex-1" />
+          {prState === null ? null : (
+            <span>{m(PULL_REQUEST_STATE_PRESENTATION[prState].label)}</span>
+          )}
+        </a>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {threadId === undefined ? null : (
+          <Button size="xs" variant="outline" onClick={() => open(threadId)}>
+            {gt("Open thread")}
+          </Button>
+        )}
+        {pr === undefined || !pullRequestActionable(prState) ? null : (
+          <>
+            <Button
+              size="xs"
+              variant={sent === pullRequestAction("merge", pr) ? "default" : "outline"}
+              disabled={disabled}
+              onClick={() => void run(pullRequestAction("merge", pr))}
+            >
+              {gt("Merge", { $context: "verb, merges a pull request" })}
+            </Button>
+            <Button
+              size="xs"
+              variant={sent === pullRequestAction("review", pr) ? "default" : "outline"}
+              disabled={disabled}
+              onClick={() => void run(pullRequestAction("review", pr))}
+            >
+              {gt("Review", { $context: "verb, reviews a pull request" })}
+            </Button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_you" }> }) {
+  const gt = useGT();
+  const open = useOpenThread();
+  const { run, sent, disabled } = useSend();
+  const { question, options } = props.card;
+  const threadId = useProjectThread(
+    props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
+  )?.id;
+  return (
+    <article className={cn(CARD, "border-warning/40")} data-lead-card="needs_you">
+      <p className="mb-1 flex items-center gap-1.5 text-warning text-xs">
+        <CircleAlertIcon className="size-3.5" aria-hidden />
+        {gt("Needs you")}
+      </p>
+      <p className="text-sm">{question}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const message = `${question} ${option}`;
+          return (
+            <Button
+              key={option}
+              size="xs"
+              variant={sent === message ? "default" : "outline"}
+              disabled={disabled}
+              onClick={() => void run(message)}
+              title={gt("Sends: {message}", { message })}
+            >
+              {option}
+            </Button>
+          );
+        })}
+        {threadId === undefined ? null : (
+          <Button size="xs" variant="ghost" onClick={() => open(threadId)}>
+            {gt("Open thread")}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function StatCard(props: { readonly card: Extract<LeadCard, { type: "stat" }> }) {
+  return (
+    <article className={CARD} data-lead-card="stat">
+      {props.card.title ? (
+        <p className="mb-2 text-muted-foreground text-xs">{props.card.title}</p>
+      ) : null}
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-3">
+        {props.card.items.map((item) => (
+          <div key={item.label} className="flex flex-col-reverse gap-0.5">
+            <dt className="text-muted-foreground text-xs">{item.label}</dt>
+            <dd className="font-semibold text-xl tabular-nums">{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+  );
+}
+
+/** A task title that opens its thread when that thread is in this project, else plain text. */
+function ProjectThreadText(props: {
+  readonly threadId: string | undefined;
+  readonly text: string;
+}) {
+  const open = useOpenThread();
+  const shell = useProjectThread(
+    props.threadId === undefined ? undefined : ThreadId.make(props.threadId),
+  );
+  if (shell === null) {
+    return <span className="min-w-0 truncate text-muted-foreground text-sm">{props.text}</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => open(shell.id)}
+      className="min-w-0 truncate text-start text-muted-foreground text-sm underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
+    >
+      {props.text}
+    </button>
+  );
+}

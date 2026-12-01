@@ -82,6 +82,7 @@ import { markdownProseDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
+import { isCoordinatorThread } from "../vzn/agents";
 import { VznDelegateResultGate } from "../vzn/VznDelegateResultCard";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
@@ -511,11 +512,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
   const userMessage = resolveUserMessagePresentation(row.message);
+  const fromAgent = userMessage.attribution === "agent";
+  const senderShell = useQuietThreadShell(fromAgent ? senderRef : null);
+  // The Space's main chat relaying the user's words into a thread: a short one reads as theirs.
+  const forwarded = fromAgent && senderShell !== null && isCoordinatorThread(senderShell);
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
+  const folded = fromAgent && !(forwarded && isShortForward(userMessage.text));
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
-  const senderShell = useQuietThreadShell(folded ? senderRef : null);
   const senderTitle = senderShell?.title.trim() || row.message.linkedSender?.title.trim();
   const senderLabel =
     senderTitle || gt("Agent", { $context: "sender of a message from another agent" });
@@ -969,7 +973,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText ? null : (
           <MessageAuthorHeading>
-            {folded
+            {fromAgent
               ? senderLabel
               : userMessage.guestName === undefined
                 ? gt("You", { $context: "author of the user's own message" })
@@ -1141,6 +1145,20 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         className="max-w-[80%] justify-end pe-1"
       />
       <UserMessageProjectedStatus row={row} />
+      {forwarded ? (
+        <button
+          type="button"
+          className="me-1 text-2xs text-muted-foreground/80 hover:text-foreground"
+          onClick={() =>
+            senderRef && canOpenSender
+              ? ctx.onOpenThread(senderRef.threadId, senderRef.environmentId)
+              : undefined
+          }
+          data-user-message-forwarded=""
+        >
+          <T>Forwarded from project chat</T>
+        </button>
+      ) : null}
       {!folded || expanded ? (
         <div
           className={cn(
@@ -1154,6 +1172,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       ) : null}
     </div>
   );
+}
+
+/** A relayed message short enough to read as the user's own bubble instead of a folded row. */
+function isShortForward(text: string): boolean {
+  return text.trim().length <= 280 && text.trim().split(/\r?\n/).length <= 4;
 }
 
 const ACTIONS_REVEAL_CLASS_NAME =

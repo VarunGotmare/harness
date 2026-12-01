@@ -1,4 +1,5 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -1319,12 +1320,14 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
 }) {
   const gt = useGT();
+  // A lead's status and card blocks read as short Markdown here instead of raw JSON.
+  const markdown = leadBlocksToMarkdown(props.markdown);
   const liveMarkdown = useLiveThreadLinkLabels(
-    props.markdown,
+    markdown,
     props.environmentId,
     useLinkedEnvironments(
-      hasThreadLinks(props.markdown) ? props.environmentId : null,
-      linkedThreadEnvironmentIds(props.markdown, props.environmentId),
+      hasThreadLinks(markdown) ? props.environmentId : null,
+      linkedThreadEnvironmentIds(markdown, props.environmentId),
     ),
   );
   const [quoteSelection, setQuoteSelection] = useState<{
@@ -1343,7 +1346,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       ...selector,
     });
   };
-  const models = useModelMentions(props.environmentId, props.markdown);
+  const models = useModelMentions(props.environmentId, markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
   const onImagePress = props.linkHandlers.onImagePress;

@@ -25,6 +25,17 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { extractLeadCards } from "../vzn/leadCards";
+import { extractStatusBlock } from "../vzn/statusList";
+import { VznLeadCards } from "../vzn/VznLeadCards";
+import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
+import {
+  useReportsToLead,
+  VznLeadReplyGuard,
+  VznReplyHoverPill,
+  VznReplyThreadChip,
+} from "../vzn/VznReplyThread";
+import { VznSentToThreadRow } from "../vzn/VznSentToThreadRow";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -34,43 +45,82 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
-  const text = liveText ?? row.message.text;
+  const rawText = liveText ?? row.message.text;
+  // A finished reply can carry a live status list in place of prose.
+  const { status, text: withoutStatus } = row.message.streaming
+    ? { status: null, text: rawText }
+    : extractStatusBlock(rawText);
+  // ...and cards: handoffs, a finished thread, a decision, a few numbers.
+  const { cards, text } = row.message.streaming
+    ? { cards: [], text: withoutStatus }
+    : extractLeadCards(withoutStatus);
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    text ||
+    (row.message.streaming || row.suppressEmptyResponse || status !== null || cards.length > 0
+      ? ""
+      : gt("(empty response)"));
+  // A delegated child's final reply is the report its lead reads, so it folds like one.
+  const lead = useReportsToLead();
+  if (lead !== null && row.showAssistantMeta && !row.message.streaming && rawText.trim() !== "") {
+    return (
+      <div className="min-w-0">
+        <VznSentToThreadRow recipientThreadId={lead} text={rawText} />
+        <AssistantMessageMeta
+          className="mt-1 px-1"
+          projectedItem={row.projectedItem}
+          message={row.message}
+          showCopyButton={row.showAssistantCopyButton}
+          copyStreaming={row.assistantCopyStreaming}
+        />
+      </div>
+    );
+  }
 
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>VZN</MessageAuthorHeading>
-        <div data-thread-find-text="true">
-          <AssistantCitationSource
-            messageId={row.message.id}
-            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-            itemKey={row.id}
-            request={ctx.citationRequest}
-            listRef={ctx.listRef}
-          >
-            <ChatMarkdown
-              text={messageText}
-              renderInsights
-              cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                  : []
-              }
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-            />
-          </AssistantCitationSource>
-        </div>
+        {row.message.streaming ? null : (
+          <VznReplyHoverPill threadId={row.replyThreadId} text={rawText} />
+        )}
+        {row.replyThreadId === undefined ? null : (
+          <VznReplyThreadChip threadId={row.replyThreadId} />
+        )}
+        <VznLeadReplyGuard text={text} threadId={row.replyThreadId}>
+          <div data-thread-find-text="true">
+            <AssistantCitationSource
+              messageId={row.message.id}
+              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+              itemKey={row.id}
+              request={ctx.citationRequest}
+              listRef={ctx.listRef}
+            >
+              <ChatMarkdown
+                text={messageText}
+                renderInsights
+                cwd={ctx.markdownCwd}
+                agentDirectories={() =>
+                  ctx.threadRef && row.projectedItem
+                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                    : []
+                }
+                threadRef={ctx.threadRef ?? undefined}
+                isStreaming={Boolean(row.message.streaming)}
+                streamingId={row.message.id}
+                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+                skills={ctx.skills}
+                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                onRunShellCommand={ctx.onRunShellCommand}
+                onImageExpand={ctx.onImageExpand}
+              />
+            </AssistantCitationSource>
+          </div>
+        </VznLeadReplyGuard>
+        {status === null ? null : (
+          <VznLiveStatusCard entries={status.entries} summary={status.summary} />
+        )}
+        {cards.length === 0 ? null : <VznLeadCards cards={cards} />}
         <MessageReactionChips
           messageId={row.message.id}
           reactions={row.message.reactions}
@@ -103,6 +153,9 @@ export function SentMessageTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
 
+  if (row.recipientThreadId !== undefined) {
+    return <VznSentToThreadRow recipientThreadId={row.recipientThreadId} text={row.text} />;
+  }
   return (
     <div className="min-w-0 px-1 py-0.5">
       <MessageAuthorHeading>VZN</MessageAuthorHeading>
