@@ -121,14 +121,22 @@ describe("threadsByAgent lead ownership", () => {
       runtime: options.status ? { status: options.status, lastError: null } : null,
     }) as unknown as EnvironmentThreadShell;
 
-  it("gives a running untagged chat to the lead, so the lead reads as working", () => {
+  it("reads the lead as working while its orchestrator chat runs", () => {
     const byAgent = threadsByAgent(
-      [thread("a", "Fix the status line", { status: "running" })],
+      [
+        thread("a", "Fix the status line", { status: "running" }),
+        thread("bb", "[Bob] Build it", { parent: "a" }),
+      ],
       agents,
     );
     const lead = byAgent.get("kratos") ?? [];
     expect(lead.map((item) => item.id)).toEqual(["a"]);
     expect(agentState(lead)).toBe("working");
+  });
+
+  it("leaves a running chat that never coordinated alone", () => {
+    const byAgent = threadsByAgent([thread("a", "Quick question", { status: "running" })], agents);
+    expect(byAgent.get("kratos")).toBeUndefined();
   });
 
   it("gives the lead a chat that handed work to the crew, and the crew its task", () => {

@@ -248,22 +248,13 @@ export function crewCardTask(threads: ReadonlyArray<EnvironmentThreadShell>): Cr
 
 /** Threads grouped by the agent that owns them, newest first; unowned threads are left out. */
 /**
- * A top-level chat with no agent of its own runs as the lead when it coordinates: it is a project's
- * coordinator, it handed work to the crew, or it is running right now. Without this the lead reads
- * "Ready" while its own chat works.
+ * A top-level chat with no agent of its own runs as the lead when it is the lead's orchestrator: a
+ * project's coordinator, or a chat that handed work to the crew. Without this the lead reads
+ * "Ready" while its own thread works.
  */
-function isLeadThread(
-  thread: EnvironmentThreadShell,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  owners: ReadonlyMap<string, VznAgent | undefined>,
-): boolean {
+function isLeadThread(thread: EnvironmentThreadShell, crewParentIds: ReadonlySet<string>): boolean {
   if (thread.lineage.parentThreadId !== null) return false;
-  if ((thread.source.tags ?? []).includes(COORDINATOR_TAG)) return true;
-  const state = taskState(thread);
-  if (state === "running" || state === "queued" || state === "needs-you") return true;
-  return threads.some(
-    (child) => child.lineage.parentThreadId === thread.id && owners.get(child.id) !== undefined,
-  );
+  return (thread.source.tags ?? []).includes(COORDINATOR_TAG) || crewParentIds.has(thread.id);
 }
 
 export function threadsByAgent(
@@ -274,8 +265,14 @@ export function threadsByAgent(
   const owners = new Map(threads.map((thread) => [thread.id, agentForThread(thread, agents)]));
   const lead = leadAgent(agents);
   if (lead !== undefined) {
+    // Parents of crew-owned threads, gathered once so each check is a lookup.
+    const crewParentIds = new Set<string>();
     for (const thread of threads) {
-      if (owners.get(thread.id) === undefined && isLeadThread(thread, threads, owners)) {
+      const parentId = thread.lineage.parentThreadId;
+      if (parentId !== null && owners.get(thread.id) !== undefined) crewParentIds.add(parentId);
+    }
+    for (const thread of threads) {
+      if (owners.get(thread.id) === undefined && isLeadThread(thread, crewParentIds)) {
         owners.set(thread.id, lead);
       }
     }

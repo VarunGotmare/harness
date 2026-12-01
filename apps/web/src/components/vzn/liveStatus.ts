@@ -124,7 +124,8 @@ function commandPhraseText(phrase: CommandPhrase, gt: LiveTranslate): string {
 
 /** An agent's own summary of a command reads well; anything that looks like shell text does not. */
 function readableDescription(description: string | undefined): string | null {
-  const text = clip(description ?? "");
+  // Zero-width and bidi controls can hide or reorder text, so they never reach the screen.
+  const text = clip((description ?? "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, ""));
   if (text.length === 0) return null;
   if (/[$`|;&<>{}]|=\S|\/[\w.-]+\/|~\//.test(text)) return null;
   return text;

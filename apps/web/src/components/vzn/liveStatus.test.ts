@@ -87,6 +87,17 @@ describe("liveFromProjection", () => {
     ).toBe("Run the live status tests");
   });
 
+  it("strips zero-width and bidi characters from a description", () => {
+    expect(
+      detailOf([
+        command("pnpm test", { description: "Run\u200b the \u202Etests\u202C\u2066 now\u2069" }),
+      ]),
+    ).toBe("Run the tests now");
+    expect(detailOf([command("pnpm test", { description: "\u200b\u200f\u2067" })])).toBe(
+      "Running tests",
+    );
+  });
+
   it("maps a command without a description to a plain phrase", () => {
     expect(detailOf([command("pnpm test")])).toBe("Running tests");
     expect(detailOf([command("pnpm install")])).toBe("Installing packages");
