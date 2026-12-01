@@ -3055,7 +3055,17 @@ describe("ClaudeAdapterV2 attachments", () => {
               { type: "text" as const, text: command + attachmentNotes },
             ]
           : [expectedImageBlock, ...(!resumed ? [expectedDocumentBlock] : []), requestBlock];
-        assert.deepEqual(offeredMessages[0]?.message.content, expectedContent);
+        // A resumed session with no instruction record first hears its instructions changed.
+        const offeredContent = offeredMessages[0]?.message.content;
+        assert.deepEqual(
+          Array.isArray(offeredContent)
+            ? offeredContent.filter(
+                (block) =>
+                  !(block.type === "text" && block.text.startsWith("<vzn_instructions_update>")),
+              )
+            : offeredContent,
+          expectedContent,
+        );
 
         const providerTurnId = idAllocator.derive.providerTurn({
           driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
@@ -8191,6 +8201,100 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         freshQueueOnReopen: true,
       });
       assert.notInclude(yield* startTurn(after, persisted!, 1), note);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // regression: a Space main chat opened before an update kept answering in the old format: its
+  // resumed system prompt changed quietly, and its own history outweighed it.
+  it.effect("tells an open thread once which VZN instructions an app update changed", () =>
+    Effect.gen(function* () {
+      const startTurn = Effect.fnUntraced(function* (
+        harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+        providerThread: OrchestrationV2ProviderThread,
+        ordinal: number,
+      ) {
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`instructions-${ordinal}`),
+            providerTurnOrdinal: ordinal,
+            text: "Where are we?",
+            attachments: [],
+          }),
+        );
+        const content = harness.offeredMessages.at(-1)?.message.content;
+        return typeof content === "string"
+          ? content
+          : (content ?? []).map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      });
+      const finish = Effect.fnUntraced(function* (
+        harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+        ordinal: number,
+      ) {
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: `instructions-result-${ordinal}`, result: "Done." }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        return harness.events.filter((event) => event.type === "provider_thread.updated").at(-1)!
+          .providerThread;
+      });
+      const restart = () =>
+        makeWakeHarnessWithOptions({
+          close: (sdkMessages) => Queue.shutdown(sdkMessages),
+          freshQueueOnReopen: true,
+        });
+
+      // A new conversation's system prompt already holds everything.
+      const before = yield* restart();
+      assert.notInclude(yield* startTurn(before, before.providerThread, 0), "vzn_instructions");
+      const persisted = yield* finish(before, 0);
+      const digests = persisted.nativeMetadata?.claudeInstructionDigests;
+      assert.isDefined(digests?.tasks);
+
+      // The app updates: the thread was given an older task-list section than this build has.
+      const updated = yield* restart();
+      const olderBuild = {
+        ...persisted,
+        nativeMetadata: {
+          ...persisted.nativeMetadata,
+          claudeInstructionDigests: { ...digests, tasks: "digest-from-an-older-build" },
+        },
+      };
+      // From ordinal 2 the turn resumes the session, as after a restart.
+      const afterUpdate = yield* startTurn(updated, olderBuild, 2);
+      assert.include(afterUpdate, "<vzn_instructions_update>");
+      assert.include(afterUpdate, ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS);
+      // Unchanged sections are not resent.
+      assert.notInclude(afterUpdate, "## How VZN runs this thread");
+      const recorded = yield* finish(updated, 2);
+      assert.equal(recorded.nativeMetadata?.claudeInstructionDigests?.tasks, digests?.tasks);
+      // Once is enough: the next turn carries no note.
+      assert.notInclude(yield* startTurn(updated, recorded, 3), "vzn_instructions");
+      yield* finish(updated, 3);
+
+      // A thread from before VZN kept this record hears that its instructions changed.
+      const legacy = yield* restart();
+      const { claudeInstructionDigests: _digests, ...legacyMetadata } =
+        recorded.nativeMetadata ?? {};
+      const legacyNote = yield* startTurn(
+        legacy,
+        { ...recorded, nativeMetadata: legacyMetadata },
+        4,
+      );
+      assert.include(legacyNote, "Your system prompt holds the current version of:");
+      assert.notInclude(legacyNote, ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS);
     }).pipe(
       Effect.scoped,
       Effect.provide(

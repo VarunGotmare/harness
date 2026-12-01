@@ -7,6 +7,7 @@ import {
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
+  CLAUDE_COMPUTER_USE_INSTRUCTIONS,
   claudeComputerUse,
   computerUseAllowedInPermissionMode,
   computerUseServerConfig,
@@ -177,9 +178,15 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
-  claudeAgentInstructionsForThread,
+  claudeInstructionSectionsForThread,
   listClaudeAgents,
+  type VznInstructionSection,
 } from "../../claudeAgents/ClaudeAgentFiles.ts";
+import {
+  instructionDigests,
+  instructionRefresh,
+  type InstructionDigests,
+} from "./ClaudeInstructionRefresh.ts";
 import { crewHandoffGuardHooks, type CrewMember } from "../../claudeAgents/CrewHandoffGuard.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
@@ -2682,6 +2689,43 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+/** VZN's own system prompt text for a Claude thread, before the thread's crew, Space and notes. */
+function claudeRuntimeInstructionTexts(input: ClaudeQueryOptionsInput) {
+  const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  return {
+    runtime: buildRuntimeInstructions({
+      harness: "Claude Code",
+      agentFeedback,
+      runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+    }),
+    tasks: CLAUDE_TASK_LIST_INSTRUCTIONS,
+    orchestration:
+      input.mcpServers === undefined
+        ? undefined
+        : (input.delegated === false
+            ? TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS
+            : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
+          CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
+          CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+          (deviceInstructions ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n` : ""),
+    computer: input.computerUseServer === undefined ? undefined : CLAUDE_COMPUTER_USE_INSTRUCTIONS,
+  };
+}
+
+/** The sections of VZN's own system prompt text, named so a change to one can be told apart. */
+function claudeRuntimeInstructionSections(
+  input: ClaudeQueryOptionsInput,
+): ReadonlyArray<VznInstructionSection> {
+  const texts = claudeRuntimeInstructionTexts(input);
+  return (["runtime", "tasks", "orchestration", "computer"] as const).flatMap((key) => {
+    const text = texts[key]?.trim();
+    return text === undefined || text === "" ? [] : [{ key, text }];
+  });
+}
+
+type ClaudeQueryOptionsInput = Parameters<typeof makeClaudeQueryOptions>[0];
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2822,7 +2866,7 @@ export function makeClaudeQueryOptions(input: {
     computerUse === undefined
       ? input.mcpServers
       : { ...input.mcpServers, ...computerUse.mcpServers };
-  const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const runtimeSections = claudeRuntimeInstructionTexts(input);
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // VZN names threads; a supplied title skips Claude's redundant naming request.
@@ -2876,23 +2920,10 @@ export function makeClaudeQueryOptions(input: {
       type: "preset" as const,
       preset: "claude_code" as const,
       append: [
-        buildRuntimeInstructions({
-          harness: "Claude Code",
-          agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-        }) +
-          `\n\n${CLAUDE_TASK_LIST_INSTRUCTIONS}` +
-          (input.mcpServers === undefined
-            ? ""
-            : (input.delegated === false
-                ? TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS
-                : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
-              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
-              (deviceInstructions
-                ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
-        ...(computerUse === undefined ? [] : [computerUse.instructions]),
+        runtimeSections.runtime +
+          `\n\n${runtimeSections.tasks}` +
+          (runtimeSections.orchestration ?? ""),
+        ...(runtimeSections.computer === undefined ? [] : [runtimeSections.computer]),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -3648,6 +3679,32 @@ const withClaudeAppContext = (
       ...message.message,
       content: [
         ...contextBlocks,
+        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+      ],
+    },
+  };
+};
+
+// VZN's own instruction update leads the prompt as one hidden block. A slash command runs only
+// when it opens a plain-text prompt, so its update waits for the next turn.
+// Returns `message` itself when it adds nothing.
+const withClaudeInstructionNote = (
+  message: SDKUserMessage,
+  note: string | null,
+  reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
+): SDKUserMessage => {
+  const content = message.message.content;
+  if (note === null || (typeof content === "string" && content.startsWith("/"))) return message;
+  const block = { type: "text" as const, text: note };
+  const bytes = Buffer.byteLength(encodeClaudeJson([block]));
+  reservation.budget.pending.bytes += bytes;
+  reservation.bytes += bytes;
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content: [
+        block,
         ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
       ],
     },
@@ -5820,6 +5877,8 @@ interface ActiveClaudeTurnContext {
   promptEcho: "pending" | "confirmed";
   // MCP app notes this turn's prompt carries, recorded as delivered only if the turn completes.
   appContextOffered?: ReadonlyMap<string, string> | undefined;
+  // The VZN instruction sections the session knows once this turn's prompt lands.
+  instructionsOffered?: InstructionDigests | undefined;
   promptStarted: boolean;
   nativeWakeStarted: boolean;
   gatedFramesBeforeEcho: number;
@@ -5877,6 +5936,11 @@ interface ActiveClaudeSubagent {
 }
 
 interface ClaudeLiveQueryContext {
+  // VZN's own sections of this process's system prompt, which stays fixed while it lives.
+  readonly runtimeSections: ReadonlyArray<VznInstructionSection>;
+  readonly systemPromptInstructions: InstructionDigests;
+  // The thread's sections read at open, used by the first turn instead of reading them again.
+  openedThreadSections: ReadonlyArray<VznInstructionSection> | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   readonly nativeThreadId: string;
   readonly settingsCwd: string | null;
@@ -6745,6 +6809,48 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         // Digests of MCP app notes already in each native session's history, by key. Cleared when it
         // compacts; persisted in native metadata so a restarted server does not resend them.
         const deliveredAppContext = new Map<string, ReadonlyMap<string, string>>();
+        // Digests of the VZN instruction sections each native session has been given, by its system
+        // prompt or a hidden note. Persisted so an update or restart sends only what changed.
+        const seenInstructions = new Map<string, InstructionDigests>();
+        // What each native session's live system prompt holds; a compaction drops notes, not this.
+        const systemPromptInstructions = new Map<string, InstructionDigests>();
+        /** After a compaction or reset, the session keeps only its system prompt's sections. */
+        const forgetInstructionNotes = (nativeThreadId: string) => {
+          const inPrompt = systemPromptInstructions.get(nativeThreadId);
+          if (inPrompt === undefined) seenInstructions.delete(nativeThreadId);
+          else seenInstructions.set(nativeThreadId, inPrompt);
+        };
+        /**
+         * What this turn's prompt must carry so the session follows VZN's current instructions:
+         * the sections that changed since it was last given them, once. Undefined when the thread's
+         * sections cannot be read, so nothing is recorded and the next turn tries again.
+         */
+        const instructionUpdateForTurn = Effect.fnUntraced(function* (
+          live: ClaudeLiveQueryContext,
+          appThread: Parameters<typeof claudeInstructionSectionsForThread>[0],
+          forked: boolean,
+        ) {
+          const opened = live.openedThreadSections;
+          live.openedThreadSections = undefined;
+          // A reused process re-reads them: memory, notes or the crew may have changed since.
+          const threadSections =
+            opened ??
+            (yield* claudeInstructionSectionsForThread(appThread).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed(() => undefined),
+            ));
+          if (threadSections === undefined) return undefined;
+          return instructionRefresh({
+            current: [...live.runtimeSections, ...threadSections],
+            // A fork starts from its source's history under a current system prompt; only a chat
+            // from before this record is told its instructions changed.
+            seen:
+              seenInstructions.get(live.nativeThreadId) ??
+              (forked ? live.systemPromptInstructions : undefined),
+            systemPrompt: live.systemPromptInstructions,
+          });
+        });
         const latestPlanByKind = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact>());
         // Claude 5 task tools edit one list per native session, across turns.
         const taskListsByNativeThread = yield* Ref.make(
@@ -7108,23 +7214,43 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const hasAppliedTitle = appliedSessionTitles.has(nativeThreadId);
           const recordedTitle = providerThread.nativeMetadata?.title;
           const delivered = deliveredAppContext.get(nativeThreadId);
+          const instructions = seenInstructions.get(nativeThreadId);
           if (
             budget === undefined &&
             !hasAppliedTitle &&
             recordedTitle === undefined &&
-            delivered === undefined
+            delivered === undefined &&
+            instructions === undefined
           ) {
             return providerThread;
           }
-          const { claudeDeliveredAppContext: _recorded, ...nativeMetadata } =
-            providerThread.nativeMetadata ?? {};
+          const {
+            claudeDeliveredAppContext: _recorded,
+            claudeInstructionDigests: _recordedInstructions,
+            ...nativeMetadata
+          } = providerThread.nativeMetadata ?? {};
           return {
             ...providerThread,
             nativeMetadata: {
-              ...(delivered === undefined ? providerThread.nativeMetadata : nativeMetadata),
-              ...(delivered === undefined || delivered.size === 0
-                ? {}
-                : { claudeDeliveredAppContext: Object.fromEntries(delivered) }),
+              ...nativeMetadata,
+              ...(delivered === undefined
+                ? providerThread.nativeMetadata?.claudeDeliveredAppContext === undefined
+                  ? {}
+                  : {
+                      claudeDeliveredAppContext:
+                        providerThread.nativeMetadata.claudeDeliveredAppContext,
+                    }
+                : delivered.size === 0
+                  ? {}
+                  : { claudeDeliveredAppContext: Object.fromEntries(delivered) }),
+              ...(instructions === undefined
+                ? providerThread.nativeMetadata?.claudeInstructionDigests === undefined
+                  ? {}
+                  : {
+                      claudeInstructionDigests:
+                        providerThread.nativeMetadata.claudeInstructionDigests,
+                    }
+                : { claudeInstructionDigests: Object.fromEntries(instructions) }),
               ...(budget === undefined
                 ? {}
                 : {
@@ -10411,6 +10537,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (input.status === "completed" && input.context.appContextOffered !== undefined) {
             deliveredAppContext.set(input.context.nativeThreadId, input.context.appContextOffered);
           }
+          if (input.status === "completed" && input.context.instructionsOffered !== undefined) {
+            seenInstructions.set(input.context.nativeThreadId, input.context.instructionsOffered);
+          }
           // A live Claude still runs a steer queued at a completed result, and Stop drops them unread
           // with a notice below. A steer whose process exited stays pending: nothing can read it now,
           // so the orchestrator sends it as the next turn.
@@ -12302,6 +12431,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (message.type === "conversation_reset") {
             deliveredAppContext.set(context.nativeThreadId, new Map());
             context.appContextOffered = undefined;
+            forgetInstructionNotes(context.nativeThreadId);
+            context.instructionsOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             context.compactionTokens = 0;
             yield* emitContextUsage(context, 0);
@@ -12373,6 +12504,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             deliveredAppContext.set(context.nativeThreadId, new Map());
             context.appContextOffered = undefined;
+            forgetInstructionNotes(context.nativeThreadId);
+            context.instructionsOffered = undefined;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -14439,7 +14572,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const [
             appendSystemPromptFileText,
             toolSearchOverride,
-            agentInstructions,
+            threadSections,
             crew,
             spaceCompactWindow,
           ] = yield* Effect.all(
@@ -14451,7 +14584,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 path,
               }),
               resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-              claudeAgentInstructionsForThread(turnInput.appThread).pipe(
+              claudeInstructionSectionsForThread(turnInput.appThread).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
               ),
@@ -14471,7 +14604,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ],
             { concurrency: "unbounded" },
           );
-          const agentAppendText = [agentInstructions, appendSystemPromptFileText]
+          const agentAppendText = [
+            ...threadSections.map((section) => section.text),
+            appendSystemPromptFileText,
+          ]
             .filter((text): text is string => text !== undefined)
             .join("\n\n");
           const closedExistingNativeThreadId = existing !== null ? existing.nativeThreadId : null;
@@ -14500,7 +14636,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (yield* computerUseEnabled)
               ? computerUseServerConfig(yield* HostProcess.ExecutablePath)
               : undefined;
-          const queryOptions = makeClaudeQueryOptions({
+          const queryOptionsInput: ClaudeQueryOptionsInput = {
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
@@ -14553,7 +14689,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(agentAppendText === "" ? {} : { appendSystemPromptFileText: agentAppendText }),
             ...(crew.length === 0 ? {} : { crewAgents: crew }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
-          });
+          };
+          const queryOptions = makeClaudeQueryOptions(queryOptionsInput);
+          const runtimeSections = claudeRuntimeInstructionSections(queryOptionsInput);
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
@@ -14646,7 +14784,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ),
             emittedMessageUuids: new Set(),
             transcriptPath: undefined,
+            runtimeSections,
+            systemPromptInstructions: instructionDigests([...runtimeSections, ...threadSections]),
+            openedThreadSections: threadSections,
           };
+          systemPromptInstructions.set(nativeThreadId, context.systemPromptInstructions);
+          // A new conversation's system prompt carries every current section.
+          if (!shouldResume) seenInstructions.set(nativeThreadId, context.systemPromptInstructions);
           // One step, so the replaced process cannot exit between the install and the handoff.
           yield* Ref.update(queryContext, (replaced) => {
             if (replaced !== null) {
@@ -14858,6 +15002,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               const used = turnInput.providerThread.nativeMetadata?.claudeAttachmentBudget;
               pdfBudgets.set(nativeThreadId, makeClaudeAttachmentBudget(used));
             }
+            if (!seenInstructions.has(nativeThreadId)) {
+              const recorded = turnInput.providerThread.nativeMetadata?.claudeInstructionDigests;
+              if (recorded !== undefined) {
+                seenInstructions.set(nativeThreadId, new Map(Object.entries(recorded)));
+              }
+            }
             if (!deliveredAppContext.has(nativeThreadId)) {
               const recorded = turnInput.providerThread.nativeMetadata?.claudeDeliveredAppContext;
               if (recorded !== undefined) {
@@ -14894,7 +15044,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
             let appContextSent = false;
-            const userMessage =
+            const promptMessage =
               promptUuid === null
                 ? null
                 : turnInput.resume
@@ -14935,6 +15085,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(Path.Path, path),
                     );
             const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
+            // A resumed turn re-offers nothing new, so its update waits for the next prompt.
+            const instructionUpdate =
+              promptMessage === null || turnInput.resume
+                ? undefined
+                : yield* instructionUpdateForTurn(
+                    querySession,
+                    turnInput.appThread,
+                    turnInput.providerThread.forkedFrom !== null,
+                  );
+            const userMessage =
+              promptMessage === null || instructionUpdate === undefined
+                ? promptMessage
+                : withClaudeInstructionNote(promptMessage, instructionUpdate.note, pdfReservation);
+            const instructionsLanded =
+              instructionUpdate !== undefined &&
+              (instructionUpdate.note === null || userMessage !== promptMessage);
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
@@ -15092,6 +15258,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               pdfReservation.commit();
               if (appContextSent) {
                 context.appContextOffered = claudeAppContextDigests(appContext);
+              }
+              if (instructionsLanded) {
+                context.instructionsOffered = instructionUpdate.seenAfter;
               }
             };
             const offerUserMessage =

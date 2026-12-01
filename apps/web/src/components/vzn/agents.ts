@@ -378,6 +378,30 @@ export const STARTER_CREW: ReadonlyArray<ClaudeAgentDefinition> = [
   },
 ];
 
+/**
+ * Prompts earlier builds wrote for a starter agent. A file still holding one was never edited, so it
+ * is brought up to the current starter prompt; any other text is the user's and stays.
+ */
+const EARLIER_STARTER_PROMPTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  homelander: [
+    "Your name in VZN is Homelander, and you are the lead agent. Read the task, make a short plan, then hand each part to the crew member best suited for it. Do small things yourself. Ask before anything irreversible, and finish with a short summary of what each agent did.",
+    "Your name in VZN is Homelander, and you are the lead agent. Read the task, make a short plan, then hand each part to the crew member best suited for it. Do small things yourself. Ask before anything irreversible. Keep each reply to 1-3 sentences plus cards, and leave the details in the threads.",
+  ],
+};
+
+/** Starter agent files nobody edited whose prompt an update changed, rewritten to the current one. */
+export function outdatedStarterAgents(
+  agents: ReadonlyArray<ClaudeAgentFile>,
+): ReadonlyArray<ClaudeAgentDefinition> {
+  return agents.flatMap(({ filePath: _filePath, ...agent }) => {
+    const starter = STARTER_CREW.find((candidate) => candidate.name === agent.name);
+    if (starter === undefined || agent.prompt.trim() === starter.prompt) return [];
+    return EARLIER_STARTER_PROMPTS[agent.name]?.includes(agent.prompt.trim())
+      ? [{ ...agent, prompt: starter.prompt }]
+      : [];
+  });
+}
+
 export const COORDINATOR_TAG = "vzn:coordinator";
 
 /** Delegated threads inherit their lead's tags, so only a top-level thread is the coordinator. */

@@ -566,8 +566,28 @@ function projectNotesInstructions(notes: {
     .join("\n\n");
 }
 
-/** Everything VZN appends to a Claude thread's system prompt, in order. Pure so the prompt budget can measure it. */
-export function threadInstructions(input: {
+/** One named part of what VZN adds to a thread's system prompt, so a change to it can be told apart. */
+export interface VznInstructionSection {
+  readonly key: string;
+  readonly text: string;
+}
+
+/** The names a hidden update note gives each section, by key. */
+export const VZN_INSTRUCTION_SECTION_TITLES: Readonly<Record<string, string>> = {
+  runtime: "How VZN runs this thread",
+  tasks: "Task checklist",
+  orchestration: "Delegation, background work and messages to the user",
+  computer: "Computer use",
+  crew: "Your role and crew",
+  space: "Space main chat",
+  lead: "Lead replies and cards",
+  project: "Project notes and memory",
+  mods: "Mods",
+  artifacts: "Artifacts",
+};
+
+/** Everything VZN appends to a Claude thread's system prompt for this thread, in order. */
+export function threadInstructionSections(input: {
   readonly agents: ReadonlyArray<ClaudeAgentFile>;
   readonly thread: Parameters<typeof claudeAgentInstructions>[1] & {
     readonly projectId?: string | undefined;
@@ -575,43 +595,52 @@ export function threadInstructions(input: {
   readonly spaceMainChat?: boolean;
   readonly notes: Parameters<typeof projectNotesInstructions>[0] | null;
   readonly modsGuidePath: string;
-}): string {
-  const space = input.spaceMainChat === true ? SPACE_MAIN_CHAT_INSTRUCTIONS : null;
-  const lead =
-    input.spaceMainChat === true || runsAsLead(input.agents, input.thread)
-      ? LEAD_REPLY_INSTRUCTIONS
-      : null;
-  const notes = input.notes === null ? null : projectNotesInstructions(input.notes);
-  const mods = vznModsInstructions(input.modsGuidePath);
-  const artifacts = input.thread.projectId === undefined ? null : vznArtifactsInstructions();
-  return [claudeAgentInstructions(input.agents, input.thread), space, lead, notes, mods, artifacts]
-    .filter((part): part is string => part !== undefined && part !== null)
+}): ReadonlyArray<VznInstructionSection> {
+  // Every Space main chat leads, whatever agent (or none) it runs as.
+  const lead = input.spaceMainChat === true || runsAsLead(input.agents, input.thread);
+  const sections: ReadonlyArray<readonly [string, string | null | undefined]> = [
+    ["crew", claudeAgentInstructions(input.agents, input.thread)],
+    ["space", input.spaceMainChat === true ? SPACE_MAIN_CHAT_INSTRUCTIONS : null],
+    ["lead", lead ? LEAD_REPLY_INSTRUCTIONS : null],
+    ["project", input.notes === null ? null : projectNotesInstructions(input.notes)],
+    ["mods", vznModsInstructions(input.modsGuidePath)],
+    ["artifacts", input.thread.projectId === undefined ? null : vznArtifactsInstructions()],
+  ];
+  return sections.flatMap(([key, text]) =>
+    text === undefined || text === null || text === "" ? [] : [{ key, text }],
+  );
+}
+
+/** Everything VZN appends to a Claude thread's system prompt, in order. Pure so the prompt budget can measure it. */
+export function threadInstructions(input: Parameters<typeof threadInstructionSections>[0]): string {
+  return threadInstructionSections(input)
+    .map((section) => section.text)
     .join("\n\n");
 }
 
-export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
-  function* (thread: {
-    readonly title: string;
-    readonly projectId?: string | undefined;
-    readonly tags?: ReadonlyArray<string> | undefined;
-    readonly lineage?: { readonly parentThreadId: string | null } | undefined;
-  }) {
-    const { agents } = yield* listClaudeAgents();
-    const path = yield* Path.Path;
-    const notes =
-      thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
-        ? null
-        : {
-            ...(yield* readProjectNotes(thread.projectId)),
-            memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
-          };
-    return threadInstructions({
-      agents,
-      thread,
-      spaceMainChat:
-        thread.lineage !== undefined && isSpaceOrchestrator({ ...thread, lineage: thread.lineage }),
-      notes,
-      modsGuidePath: yield* ensureVznModsGuide(),
-    });
-  },
-);
+export const claudeInstructionSectionsForThread = Effect.fn(
+  "ClaudeAgentFiles.instructionSectionsForThread",
+)(function* (thread: {
+  readonly title: string;
+  readonly projectId?: string | undefined;
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly lineage?: { readonly parentThreadId: string | null } | undefined;
+}) {
+  const { agents } = yield* listClaudeAgents();
+  const path = yield* Path.Path;
+  const notes =
+    thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
+      ? null
+      : {
+          ...(yield* readProjectNotes(thread.projectId)),
+          memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
+        };
+  return threadInstructionSections({
+    agents,
+    thread,
+    spaceMainChat:
+      thread.lineage !== undefined && isSpaceOrchestrator({ ...thread, lineage: thread.lineage }),
+    notes,
+    modsGuidePath: yield* ensureVznModsGuide(),
+  });
+});

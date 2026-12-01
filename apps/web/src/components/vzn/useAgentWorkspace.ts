@@ -12,7 +12,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { claudeAgentsList, claudeAgentsRemove, claudeAgentsSave } from "../../state/claudeAgents";
@@ -32,6 +32,7 @@ import {
   agentModel,
   agentRuntimeMode,
   agentTag,
+  outdatedStarterAgents,
   sortAgents,
   taskState,
   threadsByAgent,
@@ -55,6 +56,22 @@ export function useVznAgents() {
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const remove = useAtomCommand(claudeAgentsRemove);
   const refresh = () => registry.refresh(atom);
+
+  // An update to a starter agent's prompt reaches files the user never edited. A dev or test build
+  // shares the installed app's agents folder, so it leaves them alone.
+  const refreshedStarters = useRef(new Set<string>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the agent files on disk in step with the current starter prompts, once per loaded list.
+  useEffect(() => {
+    if (environmentId === null || list === null || list.sharedWithInstalledApp) return;
+    const outdated = outdatedStarterAgents(list.agents).filter(
+      (agent) => !refreshedStarters.current.has(`${environmentId}:${agent.name}`),
+    );
+    if (outdated.length === 0) return;
+    for (const agent of outdated) refreshedStarters.current.add(`${environmentId}:${agent.name}`);
+    void Promise.all(outdated.map((agent) => save({ environmentId, input: { agent } }))).then(() =>
+      registry.refresh(atom),
+    );
+  }, [atom, environmentId, list, registry, save]);
 
   return {
     agents: sortAgents((list?.agents ?? []).map((file) => toVznAgent(file, list?.styles))),

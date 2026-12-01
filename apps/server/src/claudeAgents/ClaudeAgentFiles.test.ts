@@ -22,6 +22,7 @@ import {
   LEAD_REPLY_INSTRUCTIONS,
   SPACE_MAIN_CHAT_INSTRUCTIONS,
   threadInstructions,
+  threadInstructionSections,
 } from "./ClaudeAgentFiles.ts";
 
 describe("Claude agent files", () => {
@@ -261,6 +262,54 @@ describe("Space main chat instructions", () => {
     );
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain('{"type":"report"');
+  });
+
+  // regression: a main chat whose lead is a custom agent from ~/.claude/agents (not marked lead),
+  // or no agent at all, wrote plain text because nothing told it the card format.
+  it("gives every Space main chat the lead block, whatever agent it runs as", () => {
+    const kratos = {
+      name: "kratos",
+      description: "Lead agent.",
+      prompt: "Plan and hand off.",
+      filePath: "/home/user/.claude/agents/kratos.md",
+    };
+    const bob = { name: "bob", description: "Builds.", prompt: "Build.", filePath: "b" };
+    const keys = (input: Partial<Parameters<typeof threadInstructionSections>[0]>) =>
+      threadInstructionSections({
+        agents: [kratos, bob],
+        thread,
+        notes,
+        modsGuidePath: "/mods.md",
+        ...input,
+      }).map((section) => section.key);
+    // An older main chat: titled for its custom agent, only the coordinator tag.
+    const oldMain = { title: "[Kratos] Coordinator", projectId: "acme", tags: ["vzn:coordinator"] };
+    expect(keys({ thread: oldMain, spaceMainChat: true })).toEqual([
+      "crew",
+      "space",
+      "lead",
+      "project",
+      "mods",
+      "artifacts",
+    ]);
+    expect(keys({ agents: [], spaceMainChat: true })).toContain("lead");
+    // A custom lead agent outside a Space leads too.
+    expect(
+      keys({
+        agents: [{ ...kratos, lead: true }, bob],
+        thread: { title: "Plan", tags: ["agent:kratos"] },
+      }),
+    ).toContain("lead");
+    expect(keys({ thread: { title: "[Bob] Fix it" } })).not.toContain("lead");
+  });
+
+  it("joins its sections into the prompt text", () => {
+    const input = { agents: [], thread, spaceMainChat: true, notes, modsGuidePath: "/mods.md" };
+    expect(threadInstructions(input)).toBe(
+      threadInstructionSections(input)
+        .map((section) => section.text)
+        .join("\n\n"),
+    );
   });
 
   it("puts only the newest lines of a long memory into the prompt", () => {

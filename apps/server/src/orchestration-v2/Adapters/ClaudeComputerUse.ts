@@ -11,7 +11,7 @@ const OBSERVE_ACTIONS: ReadonlySet<unknown> = new Set([
   "mouse_move",
 ]);
 
-const CLAUDE_COMPUTER_USE_INSTRUCTIONS = `## VZN computer use
+export const CLAUDE_COMPUTER_USE_INSTRUCTIONS = `## VZN computer use
 
 You can see and control this computer with \`${TOOL}\`. Load it with ToolSearch \`select:${TOOL}\`. Use it only when the task needs a desktop app or what is on screen; prefer the shell, files and the browser tools otherwise.
 
