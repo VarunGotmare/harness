@@ -18,7 +18,8 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
+import { StepCountLabel } from "./TaskProgressCard";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -365,21 +366,57 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   ) : (
     <T>Working...</T>
   );
+  const labelText = (
+    <span
+      ref={shimmer ? observeVisibleAnimation : undefined}
+      className="relative shrink-0 overflow-hidden whitespace-nowrap"
+    >
+      {label}
+      {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+    </span>
+  );
   return (
     <div className="border-b border-border/60 pb-2 pt-1">
       <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span
-          ref={shimmer ? observeVisibleAnimation : undefined}
-          className="relative shrink-0 overflow-hidden whitespace-nowrap"
-        >
-          {label}
-          {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-        </span>
+        {row.fold ? <WorkingFoldToggle fold={row.fold}>{labelText}</WorkingFoldToggle> : labelText}
         {backgroundWorktreeSetup ? (
           <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** While a turn runs, its finished work folds under the working row, which opens it. */
+function WorkingFoldToggle({
+  fold,
+  children,
+}: {
+  fold: NonNullable<Extract<TimelineRow, { kind: "working" }>["fold"]>;
+  children: ReactNode;
+}) {
+  const { onToggleTurnFold } = use(TimelineRowCtx);
+  return (
+    <button
+      type="button"
+      aria-expanded={fold.expanded}
+      data-scroll-anchor-ignore
+      onClick={() => onToggleTurnFold(fold.runId)}
+      className="-mx-1 flex min-w-0 cursor-pointer select-none items-baseline gap-1 rounded-md px-1 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+    >
+      {children}
+      {fold.stepCount > 0 ? (
+        <span className="shrink-0 whitespace-nowrap">
+          {" · "}
+          <StepCountLabel count={fold.stepCount} />
+        </span>
+      ) : null}
+      {fold.expanded ? (
+        <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+      ) : (
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+      )}
+    </button>
   );
 }
 

@@ -538,6 +538,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "collapse-agent-work",
+    title: msg("Collapse agent work"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("collapse fold worked for steps tool calls narration work log expand show everything"),
+    ],
+  },
+  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",
