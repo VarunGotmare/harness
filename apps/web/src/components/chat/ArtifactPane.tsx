@@ -75,6 +75,8 @@ interface Draft {
   /** Where the pin goes, as fractions of the page or image. */
   readonly x: number;
   readonly y: number;
+  readonly pageX?: number | undefined;
+  readonly pageY?: number | undefined;
   readonly hostDrawn: boolean;
   readonly target: ArtifactPinTarget;
 }
@@ -224,7 +226,9 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
 
   // Pages draw pins themselves, so they scroll with the content; host-drawn ones stay out.
   const markerKey = JSON.stringify(
-    pins.filter((pin) => !pin.hostDrawn).map(({ x, y, state }) => ({ x, y, state })),
+    pins
+      .filter((pin) => !pin.hostDrawn)
+      .map(({ x, y, pageX, pageY, state }) => ({ x, y, pageX, pageY, state })),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sandboxed page draws the pins, and a reloaded page needs them again
   useEffect(() => {
@@ -275,20 +279,31 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
     }
     const frame = layerElement.parentElement?.querySelector("iframe");
     if (!frame) return;
-    // CSS pixels inside the frame, whatever zoom the pane applies.
-    const scale = rect.width / Math.max(frame.clientWidth, 1);
-    const probe = await probeArtifactFrame(
-      frame,
-      (event.clientX - rect.left) / scale,
-      (event.clientY - rect.top) / scale,
-    );
+    // Measured on the frame itself, in CSS pixels inside it, whatever zoom the pane applies.
+    const frameRect = frame.getBoundingClientRect();
+    if (frameRect.width === 0 || frameRect.height === 0) return;
+    const scale = frameRect.width / Math.max(frame.clientWidth, 1);
+    const viewportX = (event.clientX - frameRect.left) / scale;
+    const viewportY = (event.clientY - frameRect.top) / scale;
+    const viewport = {
+      x: Math.min(1, Math.max(0, (event.clientX - frameRect.left) / frameRect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - frameRect.top) / frameRect.height)),
+    };
+    const probe = await probeArtifactFrame(frame, viewportX, viewportY);
     setDraft({
       left,
       top,
-      x: probe?.x ?? fx,
-      y: probe?.y ?? fy,
+      x: probe?.x ?? viewport.x,
+      y: probe?.y ?? viewport.y,
+      pageX: probe?.pageX,
+      pageY: probe?.pageY,
       hostDrawn: probe === null,
-      target: { kind: "page", viewport: { x: fx, y: fy }, probe },
+      target: {
+        kind: "page",
+        viewport,
+        viewportSize: { width: frame.clientWidth, height: frame.clientHeight },
+        probe,
+      },
     });
   };
   const commentLayer = commenting ? (
@@ -326,6 +341,8 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
       itemKey,
       x: draft.x,
       y: draft.y,
+      pageX: draft.pageX,
+      pageY: draft.pageY,
       comment: text,
       revision: source.revision,
       state: "pending",
@@ -379,7 +396,12 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
           threadRef={item.threadRef}
           projectId={item.projectId}
           artifactId={item.artifactId}
-          frameOverlay={commentLayer}
+          frameOverlay={
+            <>
+              <HostPins pins={hostPins} />
+              {commentLayer}
+            </>
+          }
         />
       </div>
     );
