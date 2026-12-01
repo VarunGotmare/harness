@@ -474,10 +474,26 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(ttl(env, null));
     assert.isUndefined(ttl(env, "fork"));
     assert.equal(ttl({ ...env, CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" }, "subagent"), "1h");
-    assert.strictEqual(
-      ClaudeAdapterV2.claudeQueryEnvironment(env, lineage("subagent"), undefined),
-      env,
+    assert.isUndefined(
+      ClaudeAdapterV2.claudeQueryEnvironment(env, lineage("subagent"), undefined)
+        .CLAUDE_CODE_PROMPT_CACHE_TTL,
     );
+  });
+
+  it("turns on Claude Code's task tools for every session so VZN can show progress", () => {
+    const lineage = (relationshipToParent: "fork" | "subagent" | null) => ({
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent,
+        rootThreadId: ThreadId.make("thread-root"),
+      },
+    });
+    const todoTools = (environment: NodeJS.ProcessEnv, relationship: "subagent" | null) =>
+      ClaudeAdapterV2.claudeQueryEnvironment(environment, lineage(relationship), undefined)
+        .CLAUDE_CODE_ENABLE_TODO_TOOLS;
+    assert.equal(todoTools({ PATH: "/bin" }, null), "1");
+    assert.equal(todoTools({ PATH: "/bin" }, "subagent"), "1");
+    assert.equal(todoTools({ CLAUDE_CODE_ENABLE_TODO_TOOLS: "0" }, null), "0");
   });
 
   it("makes a resumed Claude session wait for its MCP servers before the first request", () => {
@@ -932,6 +948,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
+    assert.include(systemPrompt.append ?? "", ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS);
     assert.notInclude(systemPrompt.append ?? "", "## VZN devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
