@@ -5,12 +5,15 @@ import {
   type OrchestrationV2PlanStep,
   type OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts";
+import { DateTime } from "effect";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { initializeI18n } from "~/i18n/initializeI18n";
 import { render } from "../../../test/render";
+import type { TurnItemSource } from "../chat/timelineRowContext";
 import { progressChecklistSteps } from "./progressChecklist";
 import { VznLiveActivityCard } from "./VznTestRuns";
 
@@ -54,6 +57,7 @@ async function renderCard(
     items?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
     fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
     finished?: boolean;
+    source?: TurnItemSource;
   },
   keepStored = false,
 ) {
@@ -69,6 +73,7 @@ async function renderCard(
           finished={props.finished ?? false}
           startedAt={null}
           environmentId={EnvironmentId.make("environment-1")}
+          source={props.source}
         />
       </div>
     </GTProvider>,
@@ -219,5 +224,61 @@ describe("VznLiveActivityCard checks", () => {
     await expect.poll(() => suites(screen.container)).toHaveLength(0);
     expect(stepRows(screen.container)).toHaveLength(3);
     expect(screen.container.querySelector("[data-checks]")?.textContent).toContain("1 failing");
+  });
+
+  it("judges the header by each row's loaded result, not the trimmed wire item", async () => {
+    // The wire leaves the output out; only the loaded detail shows the failure.
+    const wire = {
+      type: "command_execution",
+      status: "completed",
+      input: serverTests,
+      output: "",
+      outputOmitted: true,
+      exitCode: 0,
+      updatedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+    };
+    const projected = {
+      position: 0,
+      visibility: "local",
+      sourceThreadId: "thread-1",
+      sourceItemId: "run-omitted",
+      item: wire,
+    } as unknown as OrchestrationV2ProjectedTurnItem;
+    const source = {
+      detail: () =>
+        Atom.make(
+          AsyncResult.success({
+            item: { ...wire, output: "40 passed | 2 failed", outputOmitted: false },
+          }),
+        ),
+    } as unknown as TurnItemSource;
+    await using screen = await renderCard({ items: [taskList, projected], source });
+    await open(screen.container);
+    const checks = () => screen.container.querySelector<HTMLElement>("[data-checks]")!;
+    await expect.poll(() => suites(screen.container)[0]?.dataset.checkSuite).toBe("failed");
+    await expect.poll(() => checks().dataset.checks).toBe("failed");
+    checks().querySelector<HTMLButtonElement>("[data-checks-toggle]")!.click();
+    await expect.poll(() => checks().textContent).toContain("1 failing");
+  });
+
+  it("shows a one-file re-run as its own row, next to the failed full run", async () => {
+    await using screen = await renderCard({
+      items: [
+        taskList,
+        testRun(serverTests, "20 passed | 1 failed"),
+        testRun(`${serverTests} src/a.test.ts`, "3 passed"),
+      ],
+    });
+    await open(screen.container);
+    expect(suites(screen.container).map((row) => row.dataset.checkSuite)).toEqual([
+      "failed",
+      "done",
+    ]);
+    expect(suites(screen.container)[1]!.querySelector("[data-check-target]")?.textContent).toBe(
+      " · a.test.ts",
+    );
+    expect(screen.container.querySelector<HTMLElement>("[data-checks]")?.dataset.checks).toBe(
+      "failed",
+    );
   });
 });

@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "lucide-react";
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { tickTextContent } from "../../lib/tickTextContent";
@@ -28,8 +28,10 @@ import {
   testRunCard,
   testRunCounts,
   testRunName,
+  testRunTargetLabel,
   testRunTitle,
   type TestRunCard,
+  type TestRunSuite,
 } from "./testRuns";
 
 interface DetailScope {
@@ -302,10 +304,75 @@ export function VznLiveActivityCard({
   );
 }
 
+interface LoadedSuite {
+  readonly suite: TestRunSuite<OrchestrationV2ProjectedTurnItem>;
+  /** The suite's newest run, from its full output once it settles. */
+  readonly card: TestRunCard;
+}
+
+type RenderLoadedSuites = (loaded: ReadonlyArray<LoadedSuite>) => ReactNode;
+
+/** Loads each suite's newest result in turn, one hook per suite, then renders them together. */
+function LoadedSuites({
+  suites,
+  index,
+  loaded,
+  scope,
+  render,
+}: {
+  readonly suites: ReadonlyArray<TestRunSuite<OrchestrationV2ProjectedTurnItem>>;
+  /** The next suite to load. */
+  readonly index: number;
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+  readonly render: RenderLoadedSuites;
+}) {
+  const suite = suites[index];
+  if (suite === undefined) return render(loaded);
+  return (
+    <LoadSuite
+      key={suite.key}
+      suite={suite}
+      suites={suites}
+      index={index}
+      loaded={loaded}
+      scope={scope}
+      render={render}
+    />
+  );
+}
+
+function LoadSuite({
+  suite,
+  suites,
+  index,
+  loaded,
+  scope,
+  render,
+}: {
+  readonly suite: TestRunSuite<OrchestrationV2ProjectedTurnItem>;
+  readonly suites: ReadonlyArray<TestRunSuite<OrchestrationV2ProjectedTurnItem>>;
+  readonly index: number;
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+  readonly render: RenderLoadedSuites;
+}) {
+  const card = useTestRunCard(suite.runs.at(-1)!, scope);
+  return (
+    <LoadedSuites
+      suites={suites}
+      index={index + 1}
+      loaded={card === null ? loaded : [...loaded, { suite, card }]}
+      scope={scope}
+      render={render}
+    />
+  );
+}
+
 /**
  * The turn's test runs, apart from the steps: one row per suite with its newest result and how
  * many times it ran. It folds on its own and scrolls past a few suites, so runs never push the
- * steps out of view.
+ * steps out of view. The header and the rows read the same loaded results, so they never disagree.
  */
 function ChecksSection({
   items,
@@ -314,13 +381,28 @@ function ChecksSection({
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   readonly scope: DetailScope;
 }) {
+  const suites = groupTestRunsBySuite(items, (projected) => testRunCard(projected.item));
+  return (
+    <LoadedSuites
+      suites={suites}
+      index={0}
+      loaded={[]}
+      scope={scope}
+      render={(loaded) => <ChecksBody loaded={loaded} scope={scope} />}
+    />
+  );
+}
+
+function ChecksBody({
+  loaded,
+  scope,
+}: {
+  readonly loaded: ReadonlyArray<LoadedSuite>;
+  readonly scope: DetailScope;
+}) {
   const gt = useGT();
   const [collapsed, setCollapsed] = useCardCollapsed("live-checks", false);
-  const suites = groupTestRunsBySuite(items, (projected) => testRunCard(projected.item));
-  const latest = suites.flatMap((suite) => {
-    const card = testRunCard(suite.runs.at(-1)?.item);
-    return card === null ? [] : [card];
-  });
+  const latest = loaded.map((entry) => entry.card);
   const status = checksStatus(latest);
   if (status === null) return null;
   const failing = latest.filter(
@@ -368,8 +450,8 @@ function ChecksSection({
       </button>
       {collapsed ? null : (
         <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
-          {suites.map((suite) => (
-            <CheckSuiteRow key={suite.key} runs={suite.runs} scope={scope} />
+          {loaded.map(({ suite, card }) => (
+            <CheckSuiteRow key={suite.key} runs={suite.runs} card={card} scope={scope} />
           ))}
         </ol>
       )}
@@ -380,20 +462,29 @@ function ChecksSection({
 /** One suite: its newest run's result, ×N when it ran more than once; opens to every run. */
 function CheckSuiteRow({
   runs,
+  card,
   scope,
 }: {
   readonly runs: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly card: TestRunCard;
   readonly scope: DetailScope;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const card = useTestRunCard(runs.at(-1)!, scope);
-  if (card === null) return null;
+  const target = testRunTargetLabel(card);
   const repeated = runs.length > 1;
   const row = (
     <>
       <StatusIcon status={card.status} />
-      <span className="min-w-0 flex-1 truncate text-foreground/90">{testRunName(card, gt)}</span>
+      <span className="min-w-0 flex-1 truncate text-foreground/90">
+        {testRunName(card, gt)}
+        {target === null ? null : (
+          <span className="text-muted-foreground" data-check-target>
+            {" · "}
+            {target}
+          </span>
+        )}
+      </span>
       <Counts card={card} />
       {repeated ? (
         <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums">
