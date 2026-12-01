@@ -13563,7 +13563,7 @@
   "655ace1b049d1c8e": "Checks",
   "55dedffcb5635059": "{count} failing",
   "64745a9941e60d17": "All passing",
-  "e9c73afe0ad20f5f": "{count, plural, one {{count} run} other {{count} runs}}",
+  "684edfa515b9961b": "{count, plural, one {Mostrar {count} execução} other {Mostrar {count} execuções}}",
   "364f515237dea67d": "Run {number}",
   "b85ce102f0e11389": "Crew",
   "596cbf4633176283": "sidekick of {agent}",
