@@ -61,11 +61,62 @@ const COLOUR_VALUE = new RegExp(
 );
 // Font lists such as `"Inter", system-ui, sans-serif`: names, quotes, commas and spaces only.
 const FONT_VALUE = /^[\w\s"',.-]+$/;
+// A plain length or number: `0`, `.75rem`, `12px`, `1.5em`, `50%`.
+const LENGTH_VALUE = /^-?(?:\d+|\d*\.\d+)(?:px|rem|em|%)?$/i;
+
+// Splits at top-level separators, leaving the insides of `rgb(...)` and the like whole.
+function splitTopLevel(value: string, separator: "," | " "): Array<string> {
+  const parts: Array<string> = [];
+  let depth = 0;
+  let current = "";
+  for (const char of value) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    const splits = separator === " " ? /\s/.test(char) : char === ",";
+    if (depth === 0 && splits) {
+      if (current.trim() !== "") parts.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim() !== "") parts.push(current.trim());
+  return parts;
+}
+
+// Up to four lengths, as in `--radius: .75rem` or `--spacing: 4px 8px`.
+function isLengthList(value: string): boolean {
+  const parts = splitTopLevel(value, " ");
+  return parts.length >= 1 && parts.length <= 4 && parts.every((part) => LENGTH_VALUE.test(part));
+}
+
+// A box-shadow made only of lengths, colours and `inset`, up to four layers.
+function isSimpleShadow(value: string): boolean {
+  if (value.toLowerCase() === "none") return true;
+  const layers = splitTopLevel(value, ",");
+  if (layers.length === 0 || layers.length > 4) return false;
+  return layers.every((layer) => {
+    const parts = splitTopLevel(layer, " ");
+    const lengths = parts.filter((part) => LENGTH_VALUE.test(part)).length;
+    const colours = parts.filter(
+      (part) =>
+        !LENGTH_VALUE.test(part) && part.toLowerCase() !== "inset" && COLOUR_VALUE.test(part),
+    ).length;
+    const insets = parts.filter((part) => part.toLowerCase() === "inset").length;
+    return (
+      lengths >= 2 &&
+      lengths <= 4 &&
+      colours <= 1 &&
+      insets <= 1 &&
+      lengths + colours + insets === parts.length
+    );
+  });
+}
 
 /**
- * Whether a theme value is safe to put in a stylesheet of VZN's own page. Only colours (and font
- * lists for `--*font*` tokens) pass, so a theme cannot load `url(...)`, `image-set(...)` or escaped
- * text that would make the renderer fetch a remote address.
+ * Whether a theme value is safe to put in a stylesheet of VZN's own page: colours, font lists for
+ * `--*font*` tokens, lengths for radius and spacing tokens, and plain shadows for `--*shadow*`
+ * tokens. Nothing that could load `url(...)` or `image-set(...)` or hide text behind escapes.
  */
 export function isSafeThemeToken(name: string, value: unknown): value is string {
   if (!/^--[a-z0-9-]+$/.test(name) || typeof value !== "string") return false;
@@ -73,7 +124,10 @@ export function isSafeThemeToken(name: string, value: unknown): value is string 
   if (trimmed === "" || trimmed.length > 200) return false;
   if (/url\(|image-set\(|image\(|\\|[;{}<>@]/i.test(trimmed)) return false;
   if (COLOUR_VALUE.test(trimmed)) return true;
-  return name.includes("font") && FONT_VALUE.test(trimmed);
+  if (name.includes("font")) return FONT_VALUE.test(trimmed);
+  if (/radius|spac|gap/.test(name)) return isLengthList(trimmed);
+  if (name.includes("shadow")) return isSimpleShadow(trimmed);
+  return false;
 }
 
 function tokenCss(tokens: Readonly<Record<string, string>>): string {

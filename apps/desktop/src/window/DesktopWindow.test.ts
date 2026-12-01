@@ -554,7 +554,6 @@ describe("DesktopWindow", () => {
       isMainFrame: false,
       isSameDocument: false,
       frameUrl: "about:srcdoc",
-      initiatorUrl: "about:srcdoc",
     };
     for (const navigationUrl of [
       "https://evil.example/?d=secret",
@@ -567,12 +566,12 @@ describe("DesktopWindow", () => {
         navigationUrl,
       );
     }
-    // A srcdoc frame that steers a child frame it holds is also stopped.
-    assert.isTrue(
+    // Frames a srcdoc page nests (as MCP Apps do) are left to that page's CSP.
+    assert.isFalse(
       DesktopWindow.shouldBlockSrcdocFrameNavigation({
         ...base,
         frameUrl: "about:blank",
-        navigationUrl: "https://evil.example/",
+        navigationUrl: "https://maps.example/embed",
       }),
     );
     // VZN replacing the page, anchors in the page and frames VZN itself navigates still work.
@@ -591,7 +590,6 @@ describe("DesktopWindow", () => {
         isMainFrame: false,
         isSameDocument: false,
         frameUrl: "https://example.com/",
-        initiatorUrl: "t3code://app/",
         navigationUrl: "https://example.com/next",
       }),
     );

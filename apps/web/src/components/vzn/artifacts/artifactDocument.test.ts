@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ARTIFACT_CSP,
+  artifactExternalUrl,
   artifactFileName,
   buildArtifactDocument,
   makeArtifactCompleteLimiter,
@@ -96,5 +97,24 @@ describe("makeArtifactCompleteLimiter", () => {
     const call = makeArtifactCompleteLimiter(limits, () => 0).begin("a", "x".repeat(11));
     expect(call.ok).toBe(false);
     if (!call.ok) expect(call.reason).toBe("too-long");
+  });
+});
+
+describe("artifactExternalUrl", () => {
+  it("allows only plain http and https addresses", () => {
+    expect(artifactExternalUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
+    expect(artifactExternalUrl("http://example.com")).toBe("http://example.com/");
+    for (const raw of [
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "t3code://app/",
+      "mailto:a@b.c",
+      "https://user:pass@example.com/",
+      "not a url",
+      `https://example.com/${"a".repeat(3000)}`,
+      42,
+    ]) {
+      expect(artifactExternalUrl(raw), String(raw)).toBeNull();
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef, VznArtifact, VznArtifactType } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   BotIcon,
@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   Maximize2Icon,
   Minimize2Icon,
   MoreHorizontalIcon,
@@ -24,6 +25,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "rea
 import { useComposerDraftStore } from "../../../composerDraftStore";
 import { cn } from "../../../lib/utils";
 import { useRightPanelStore } from "../../../rightPanelStore";
+import { readLocalApi } from "../../../localApi";
 import { vznArtifactsComplete } from "../../../state/claudeAgents";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { Button } from "../../ui/button";
@@ -35,6 +37,7 @@ import {
   answerArtifactStorage,
   ARTIFACT_COMPLETE_LIMITS,
   ARTIFACT_SANDBOX,
+  artifactExternalUrl,
   artifactFileName,
   artifactMayCallClaude,
   buildArtifactDocument,
@@ -94,6 +97,11 @@ function ArtifactFrame({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const complete = useAtomCommand(vznArtifactsComplete, { reportFailure: false });
   const [asking, setAsking] = useState<((allowed: boolean) => void) | null>(null);
+  const [opening, setOpening] = useState<{
+    readonly url: string;
+    readonly answer: (allowed: boolean) => void;
+  } | null>(null);
+  const openingRef = useRef(false);
   const srcDoc = buildArtifactDocument(artifact.type, content);
 
   const askToUseClaude = () =>
@@ -101,7 +109,25 @@ function ArtifactFrame({
       ? Promise.resolve(true)
       : new Promise<boolean>((resolve) => setAsking(() => resolve));
 
+  const openLink = async (raw: unknown): Promise<boolean> => {
+    const url = artifactExternalUrl(raw);
+    if (url === null) throw new Error(gt("Artifacts can only open http and https links."));
+    if (openingRef.current) throw new Error(gt("This page is already waiting to open a link."));
+    openingRef.current = true;
+    const allowed = await new Promise<boolean>((answer) => setOpening({ url, answer })).finally(
+      () => {
+        openingRef.current = false;
+      },
+    );
+    if (!allowed) return false;
+    const api = readLocalApi();
+    if (!api) throw new Error(gt("Link opening is unavailable."));
+    await api.shell.openExternal(url);
+    return true;
+  };
+
   const run = async (request: ArtifactRequest): Promise<unknown> => {
+    if (request.method === "openExternal") return openLink(request.params.url);
     if (request.method !== "complete") {
       return answerArtifactStorage(artifactKey, request.method, request.params);
     }
@@ -189,6 +215,35 @@ function ArtifactFrame({
             }}
           >
             <T>Allow</T>
+          </Button>
+        </div>
+      ) : null}
+      {opening ? (
+        <div className="flex items-center gap-2 border-b bg-card px-3 py-2 text-sm">
+          <ExternalLinkIcon className="size-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1">
+            <T>
+              This page wants to open <Var>{opening.url}</Var> in your browser.
+            </T>
+          </span>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              opening.answer(false);
+              setOpening(null);
+            }}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => {
+              opening.answer(true);
+              setOpening(null);
+            }}
+          >
+            <T>Open</T>
           </Button>
         </div>
       ) : null}

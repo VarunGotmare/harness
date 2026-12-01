@@ -32,6 +32,19 @@ export const ARTIFACT_CSP = [
  */
 export const ARTIFACT_SANDBOX = "allow-scripts allow-modals allow-downloads";
 
+/** The http(s) address an artifact asked to open, or null when it may not be opened. */
+export function artifactExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 2048) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username !== "" || url.password !== "") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 /** How much of the user's Claude plan one artifact page may spend through `window.claude`. */
 export const ARTIFACT_COMPLETE_LIMITS = {
   maxConcurrent: 2,
@@ -96,6 +109,7 @@ const ARTIFACT_METHODS = [
   "storage.set",
   "storage.delete",
   "storage.list",
+  "openExternal",
 ] as const;
 export type ArtifactMethod = (typeof ARTIFACT_METHODS)[number];
 
@@ -119,7 +133,24 @@ const BRIDGE = `(() => {
   addEventListener("error", (event) => report(event.error && event.error.stack ? event.error.stack : event.message));
   addEventListener("unhandledrejection", (event) => report(event.reason && event.reason.stack ? event.reason.stack : event.reason));
   window.__vznReport = report;
-  window.claude = Object.freeze({ complete: (prompt) => call("complete", { prompt: String(prompt) }) });
+  const openExternal = (url) => call("openExternal", { url: String(url) });
+  window.claude = Object.freeze({
+    complete: (prompt) => call("complete", { prompt: String(prompt) }),
+    openExternal,
+  });
+  // The frame has no popups and cannot navigate away, so web links go to VZN, which asks first.
+  // Only absolute addresses: a srcdoc page's base is VZN's own URL, so "#top" must stay in the page.
+  const absolute = (url) => { try { return new URL(String(url)).href; } catch { return null; } };
+  window.open = (url) => { const href = absolute(url); if (href) openExternal(href).catch(() => {}); return null; };
+  addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button > 1) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!link || link.hasAttribute("download")) return;
+    const href = absolute(link.getAttribute("href"));
+    if (!href || !/^https?:/i.test(href)) return;
+    event.preventDefault();
+    openExternal(href).catch(() => {});
+  });
   window.storage = Object.freeze({
     get: (key) => call("storage.get", { key: String(key) }),
     set: (key, value) => call("storage.set", { key: String(key), value: String(value) }),
