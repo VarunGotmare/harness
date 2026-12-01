@@ -6,31 +6,25 @@ import {
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { FileCodeIcon, Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
-import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { HtmlRenderDialog } from "./HtmlRenderDialog";
-import { observeResize } from "~/lib/observeResize";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
-  HTML_RENDER_THUMBNAIL_HEIGHT,
-  HTML_RENDER_THUMBNAIL_SCALE,
-  HTML_RENDER_THUMBNAIL_WIDTH,
-  htmlRenderDisplay,
-  htmlRenderThumbnailFrameHeight,
-  type HtmlRenderDisplay,
-} from "./htmlRenderDisplay";
+  ArtifactTile,
+  ARTIFACT_TILE_THUMBNAIL_HEIGHT,
+  ARTIFACT_TILE_THUMBNAIL_WIDTH,
+} from "./ArtifactTile";
+import { HtmlRenderDialog } from "./HtmlRenderDialog";
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 const MAX_MEASURED_CONTENT_HEIGHTS = 200;
+const TILE_SCALE = ARTIFACT_TILE_THUMBNAIL_WIDTH / HTML_RENDER_COLUMN_WIDTH;
 
-// The height each render's page last reported, so a remounted frame opens at it before its page loads.
+// The height each render's page last reported, so a remounted tile reports it before its page loads.
 const measuredContentHeights = new Map<string, number>();
 
 function rememberContentHeight(attachmentId: string, height: number) {
@@ -42,38 +36,34 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
+/** The page height the tile's frame needs: just enough to fill the scaled-down box. */
+function htmlRenderTileFrameHeight(reference: HtmlRenderReference, contentHeight?: number) {
+  return Math.min(
+    Math.ceil(ARTIFACT_TILE_THUMBNAIL_HEIGHT / TILE_SCALE),
+    htmlRenderFrameHeight(reference, HTML_RENDER_COLUMN_WIDTH, contentHeight),
+  );
+}
+
+/**
+ * An agent's rendered page in the chat: a tile with a scaled-down live thumbnail. It opens in the
+ * full-pane viewer beside the thread, or in a dialog where there is no thread to dock.
+ */
 export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
+  readonly createdAt?: string | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
-  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
-  const observeBox = (box: HTMLDivElement) => {
-    setWidth(box.clientWidth);
-    return observeResize(box, ([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
-    });
-  };
-  // Client fonts can exceed the server-measured height and cause nested scrolling.
   const [contentHeight, setContentHeight] = useState(() =>
     measuredContentHeights.get(attachmentId),
   );
-  const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
-  // Tall pages show as a card that opens the page; see HTML_RENDER_INLINE_MAX_HEIGHT.
-  const [display, setDisplay] = useState<HtmlRenderDisplay>(() =>
-    htmlRenderDisplay(props.htmlRender, width, contentHeight),
-  );
-  const nextDisplay = htmlRenderDisplay(props.htmlRender, width, contentHeight, display);
-  if (nextDisplay !== display) setDisplay(nextDisplay);
-  const card = nextDisplay === "card";
-  const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
     attachmentId,
-    fileName,
+    fileName: htmlRenderFileName(title),
     mimeType: "text/html",
     disposition: "inline" as const,
   };
@@ -88,7 +78,7 @@ export function HtmlRenderFrame(props: {
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
   const { onFullscreenChange } = props;
-  const open = async () => {
+  const openDialog = async () => {
     const url =
       loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
         ? loaded.src
@@ -101,7 +91,7 @@ export function HtmlRenderFrame(props: {
         description: gt("Reconnect to the environment and try again."),
       });
   };
-  // Tied to the viewer's lifetime: unmounting while expanded must still release
+  // Tied to the dialog's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
   const expanded = expandedSrc !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the parent's fullscreen pin while expanded and releases it on collapse or unmount
@@ -111,119 +101,73 @@ export function HtmlRenderFrame(props: {
     return () => onFullscreenChange?.(false);
   }, [expanded, onFullscreenChange]);
 
-  const page =
+  const thumbnail =
     src !== null ? (
-      <HtmlRenderDocument
-        src={src}
-        title={title}
-        threadRef={props.threadRef}
-        className="block size-full"
-        containScroll
-        onContentHeight={(height) => {
-          rememberContentHeight(attachmentId, height);
-          setContentHeight(height);
+      <span
+        className="block origin-top-left"
+        style={{
+          width: HTML_RENDER_COLUMN_WIDTH,
+          height: htmlRenderTileFrameHeight(props.htmlRender, contentHeight),
+          transform: `scale(${TILE_SCALE})`,
         }}
-        onFullscreenChange={onFullscreenChange}
-      />
+      >
+        <HtmlRenderDocument
+          src={src}
+          title={title}
+          threadRef={props.threadRef}
+          className="block size-full"
+          containScroll
+          onContentHeight={(height) => {
+            rememberContentHeight(attachmentId, height);
+            setContentHeight(height);
+          }}
+        />
+      </span>
     ) : failed ? (
-      <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+      <span className="flex size-full items-center justify-center p-2 text-center text-2xs text-muted-foreground">
         <T>
           Unable to load <Var>{title}</Var>
         </T>
-      </p>
+      </span>
     ) : null;
 
-  // Both layouts keep the document at the same place in the tree, so a page that grows past the
-  // inline limit after load turns into a card without reloading.
+  const threadRef = props.threadRef;
   return (
-    <div
-      ref={observeBox}
-      className="group/html-render relative"
-      data-html-render-display={nextDisplay}
-      style={card ? undefined : { height }}
-    >
-      <div
-        className={
-          card
-            ? "flex min-w-0 items-center gap-3 rounded-xl border border-border/70 bg-card p-2 text-card-foreground"
-            : "size-full"
-        }
-      >
-        <div
-          className={
-            card
-              ? "relative shrink-0 cursor-pointer overflow-hidden rounded-lg border border-border/60 bg-background"
-              : "size-full"
-          }
-          style={
-            card
-              ? { width: HTML_RENDER_THUMBNAIL_WIDTH, height: HTML_RENDER_THUMBNAIL_HEIGHT }
-              : undefined
-          }
-          onClick={card && src !== null ? () => void open() : undefined}
-          aria-hidden={card || undefined}
+    <div data-html-render-tile={attachmentId}>
+      {threadRef === undefined ? (
+        <button
+          type="button"
+          aria-label={gt("Open {name}", { name: title })}
+          disabled={src === null}
+          className="my-1 flex flex-col gap-1.5 rounded-xl border border-border/70 bg-card p-1.5 text-start"
+          onClick={() => void openDialog()}
         >
-          {/* The thumbnail is a scaled-down live page; inert, so it never takes focus or input. */}
-          <div
-            className={card ? "pointer-events-none origin-top-left" : "size-full"}
-            inert={card}
-            style={
-              card
-                ? {
-                    width: HTML_RENDER_COLUMN_WIDTH,
-                    height: htmlRenderThumbnailFrameHeight(props.htmlRender, contentHeight),
-                    transform: `scale(${HTML_RENDER_THUMBNAIL_SCALE})`,
-                  }
-                : undefined
-            }
+          <span
+            className="pointer-events-none relative block overflow-hidden rounded-lg border border-border/60 bg-background"
+            style={{ width: ARTIFACT_TILE_THUMBNAIL_WIDTH, height: ARTIFACT_TILE_THUMBNAIL_HEIGHT }}
+            inert
           >
-            {page}
-          </div>
-        </div>
-        {card ? (
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-1">
-            <div className="flex min-w-0 max-w-full items-center gap-1.5">
-              <FileCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate font-medium text-sm">{title}</span>
-            </div>
-            <span className="text-muted-foreground text-xs">
-              {gt("HTML page · {height} px tall", { height: Math.round(height) })}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-1"
-              disabled={src === null}
-              onClick={() => void open()}
-            >
-              <Maximize2Icon />
-              <T>Open</T>
-            </Button>
-          </div>
-        ) : null}
-      </div>
-      {!card && src !== null ? (
-        <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
-          <SharedTooltipTrigger
-            render={
-              <Button
-                aria-label={gt("Open full screen")}
-                size="icon-xs"
-                variant="glass"
-                onClick={() => void open()}
-              />
-            }
-            label={
-              <>
-                <T>Open full screen</T>
-              </>
-            }
-            side="left"
+            {thumbnail}
+          </span>
+          <span
+            className="block truncate px-0.5 text-xs"
+            style={{ maxWidth: ARTIFACT_TILE_THUMBNAIL_WIDTH }}
           >
-            <Maximize2Icon className="size-3.5" />
-          </SharedTooltipTrigger>
-        </div>
-      ) : null}
+            {title}
+          </span>
+        </button>
+      ) : (
+        <ArtifactTile
+          item={{
+            kind: "html-render",
+            threadRef,
+            htmlRender: props.htmlRender,
+            ...(props.createdAt === undefined ? {} : { createdAt: props.createdAt }),
+          }}
+        >
+          {thumbnail}
+        </ArtifactTile>
+      )}
       {expandedSrc !== null ? (
         <HtmlRenderDialog
           src={expandedSrc}

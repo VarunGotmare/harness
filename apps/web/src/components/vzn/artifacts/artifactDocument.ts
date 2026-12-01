@@ -1,4 +1,5 @@
 import type { VznArtifactType } from "@t3tools/contracts";
+import { ARTIFACT_PIN_SCRIPT } from "@t3tools/shared/artifactPin";
 
 /**
  * HTML, SVG and React artifacts run in an iframe with `sandbox="allow-scripts"` and no same-origin
@@ -183,7 +184,7 @@ const BRIDGE = `(() => {
 })();`;
 
 function head(extra = ""): string {
-  return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${BRIDGE}</script>${extra}`;
+  return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><script>${BRIDGE}${ARTIFACT_PIN_SCRIPT}</script>${extra}`;
 }
 
 // Any CSP, refresh or base the page declares, in its head or body, is dropped so it cannot loosen

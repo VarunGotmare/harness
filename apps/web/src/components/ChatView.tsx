@@ -150,6 +150,8 @@ import {
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
+import { ArtifactPane } from "./chat/ArtifactPane";
+import { artifactViewerItemKey, useArtifactViewerStore } from "../artifactViewerStore";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -502,6 +504,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const artifactViewerItem = useArtifactViewerStore((state) => state.item);
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -3819,6 +3822,13 @@ export default function ChatView(props: ChatViewProps) {
                     : { historyControls: threadHistoryControls })}
                 />
               </WorkspaceMutationIdContext>
+
+              {!embedded && artifactViewerItem !== null ? (
+                <ArtifactPane
+                  key={artifactViewerItemKey(artifactViewerItem)}
+                  item={artifactViewerItem}
+                />
+              ) : null}
 
               {showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton

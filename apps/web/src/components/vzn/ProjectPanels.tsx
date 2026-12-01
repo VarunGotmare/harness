@@ -61,6 +61,9 @@ import { useResolveThread } from "./useResolveThread";
 import { useTaskLive } from "./useTaskLive";
 import { BackgroundHintLabel } from "./VznParts";
 import { ProjectContext } from "./ProjectContext";
+import { ArtifactThumbnail } from "../chat/ArtifactTile";
+import { useArtifactViewerStore } from "../../artifactViewerStore";
+import { SpaceArtifactsStrip, type SpaceOutput, useSpaceOutputs } from "./SpaceArtifactsStrip";
 
 export { ProjectContext };
 
@@ -102,11 +105,14 @@ function ThreadRow({
   thread,
   status,
   active,
+  output,
   onOpen,
 }: {
   readonly thread: EnvironmentThreadShell;
   readonly status: string;
   readonly active: boolean;
+  /** The thread's latest output, shown as a thumbnail once it stops working. */
+  readonly output?: SpaceOutput | undefined;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
@@ -119,6 +125,7 @@ function ThreadRow({
   const unread = state !== "working" && hasUnseenCompletion(thread);
   // The same plain-words line as the Agents rail; only a running row subscribes to its thread.
   const live = useTaskLive(thread, taskState(thread) === "running");
+  const settled = state === "review" || state === "done";
   return (
     <li className="group/row relative">
       <button
@@ -139,12 +146,25 @@ function ThreadRow({
           </span>
           <span
             className={cn(
-              "line-clamp-2 text-xs [overflow-wrap:anywhere]",
+              "text-xs [overflow-wrap:anywhere]",
+              settled ? "line-clamp-1" : "line-clamp-2",
               state === "needs-you" ? "text-warning-foreground" : "text-muted-foreground",
             )}
           >
             {live?.detail ?? status}
           </span>
+          {settled && output ? (
+            <span
+              role="presentation"
+              className="mt-0.5 justify-self-start"
+              onClick={(event) => {
+                event.stopPropagation();
+                useArtifactViewerStore.getState().open(output.item);
+              }}
+            >
+              <ArtifactThumbnail item={output.item} width={128} height={72} />
+            </span>
+          ) : null}
           <PullRequestChip thread={thread} />
           <BackgroundHintLabel thread={thread} />
         </span>
@@ -203,10 +223,13 @@ function BoardSection({
 export function SpaceThreadBoard({
   threads,
   activeThreadId,
+  outputs,
   onOpen,
 }: {
   readonly threads: Space["threads"];
   readonly activeThreadId?: string | undefined;
+  /** What the threads made, newest first; shows the Artifacts strip and row thumbnails. */
+  readonly outputs?: ReadonlyArray<SpaceOutput> | undefined;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
   const gt = useGT();
@@ -216,9 +239,13 @@ export function SpaceThreadBoard({
   const labels: Record<SpaceThreadState, string> = {
     "needs-you": gt("Waiting for you"),
     working: gt("Working"),
-    review: gt("In review"),
-    done: gt("Finished"),
+    review: gt("Idle"),
+    done: gt("Resolved"),
   };
+  const latestOutput = new Map<string, SpaceOutput>();
+  for (const output of outputs ?? []) {
+    if (!latestOutput.has(output.threadId)) latestOutput.set(output.threadId, output);
+  }
   const search = query.trim().toLowerCase();
   const rows = threads.map((thread) => ({ thread, status: statusOf(thread) }));
   const shown =
@@ -242,6 +269,7 @@ export function SpaceThreadBoard({
           }}
         />
       </label>
+      {outputs && search === "" ? <SpaceArtifactsStrip outputs={outputs} /> : null}
       {threads.length === 0 ? (
         <p className="px-3 py-6 text-center text-muted-foreground text-sm">
           <T>
@@ -275,6 +303,7 @@ export function SpaceThreadBoard({
                     thread={thread}
                     status={status}
                     active={thread.id === activeThreadId}
+                    output={latestOutput.get(String(thread.id))}
                     onOpen={() => onOpen(thread)}
                   />
                 ))}
@@ -510,6 +539,16 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
         entry.project.environmentId === threadRef.environmentId &&
         entry.threads.some((thread) => thread.id === threadRef.threadId),
     )?.threads;
+  const host = allThreads.find(
+    (thread) =>
+      thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
+  );
+  const outputs = useSpaceOutputs(
+    threadRef.environmentId,
+    host?.projectId ?? null,
+    threads ?? [],
+    String(threadRef.threadId),
+  );
   if (!threads) {
     return (
       <p className="px-3 py-6 text-center text-muted-foreground text-sm">
@@ -521,6 +560,7 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
     <div className="h-full overflow-y-auto p-2">
       <SpaceThreadBoard
         threads={threads}
+        outputs={outputs}
         activeThreadId={threadRef.threadId}
         onOpen={(thread) =>
           thread.id === threadRef.threadId
