@@ -2,14 +2,18 @@ import {
   BellIcon,
   BlocksIcon,
   BrainIcon,
+  FileTextIcon,
   GitBranchIcon,
   HistoryIcon,
   LinkIcon,
+  ListChecksIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  MessageSquareIcon,
   MicIcon,
   MonitorIcon,
   PanelLeftIcon,
+  PinIcon,
   PlugIcon,
   PanelRightIcon,
   PanelRightOpenIcon,
@@ -18,6 +22,7 @@ import {
   ShieldCheckIcon,
   SmartphoneIcon,
   SmileIcon,
+  TimerIcon,
   UsersIcon,
   WifiIcon,
   WindIcon,
@@ -56,6 +61,57 @@ export interface WhatsNewRelease {
  * versions sees every release they missed.
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
+  {
+    version: "0.5.10",
+    steps: [
+      {
+        id: "choice-cards",
+        icon: ListChecksIcon,
+        title: msg("Answer with one tap"),
+        body: msg(
+          "When an agent asks you something, its options show as a lettered choice card. Tap one or press its letter instead of typing a reply.",
+        ),
+      },
+      {
+        id: "lead-chat-cards",
+        icon: MessageSquareIcon,
+        title: msg("A shorter lead chat"),
+        body: msg(
+          "Leads now answer in a few sentences plus cards, with a chip that opens the thread and its live status. Details stay in the threads.",
+        ),
+      },
+      {
+        id: "thread-checklist",
+        icon: ListChecksIcon,
+        title: msg("A live checklist above the composer"),
+        body: msg(
+          "Agents keep a checklist of their steps again, and one live card above the message box shows what is running right now.",
+        ),
+      },
+      {
+        id: "artifact-tiles",
+        icon: PinIcon,
+        title: msg("Artifact tiles, a viewer and pin-to-edit"),
+        body: msg(
+          "Images and pages an agent makes show as small tiles that open in a full viewer. Drop a pin on any spot to ask for a change there, now on HTML pages too.",
+        ),
+      },
+      {
+        id: "open-report-card",
+        icon: FileTextIcon,
+        title: msg("Open report"),
+        body: msg("When a lead finishes a report, an Open report card takes you straight to it."),
+      },
+      {
+        id: "choice-expiry",
+        icon: TimerIcon,
+        title: msg("Old choices expire"),
+        body: msg(
+          "A choice card that is out of date is marked as expired, so a late tap can no longer send an old answer.",
+        ),
+      },
+    ],
+  },
   {
     version: "0.5.9",
     steps: [
