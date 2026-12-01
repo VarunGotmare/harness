@@ -64,13 +64,18 @@ export function useVznAgents() {
   useEffect(() => {
     if (environmentId === null || list === null || list.sharedWithInstalledApp) return;
     const outdated = outdatedStarterAgents(list.agents).filter(
-      (agent) => !refreshedStarters.current.has(`${environmentId}:${agent.name}`),
+      ({ agent }) => !refreshedStarters.current.has(`${environmentId}:${agent.name}`),
     );
     if (outdated.length === 0) return;
-    for (const agent of outdated) refreshedStarters.current.add(`${environmentId}:${agent.name}`);
-    void Promise.all(outdated.map((agent) => save({ environmentId, input: { agent } }))).then(() =>
-      registry.refresh(atom),
-    );
+    for (const { agent } of outdated) {
+      refreshedStarters.current.add(`${environmentId}:${agent.name}`);
+    }
+    // The server writes only while the file still holds the prompt read here.
+    void Promise.all(
+      outdated.map(({ agent, expectedPrompt }) =>
+        save({ environmentId, input: { agent, expectedPrompt } }),
+      ),
+    ).then(() => registry.refresh(atom));
   }, [atom, environmentId, list, registry, save]);
 
   return {

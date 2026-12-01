@@ -177,7 +177,10 @@ describe("outdatedStarterAgents", () => {
 
   it("brings a starter file nobody edited up to the current prompt, keeping its other fields", () => {
     expect(outdatedStarterAgents([file(`${olderPrompt}\n`)])).toEqual([
-      { ...lead, faceStyle: "comic", prompt: lead.prompt },
+      {
+        agent: { ...lead, faceStyle: "comic", prompt: lead.prompt },
+        expectedPrompt: `${olderPrompt}\n`,
+      },
     ]);
   });
 

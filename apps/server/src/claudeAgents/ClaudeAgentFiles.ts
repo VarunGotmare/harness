@@ -297,6 +297,12 @@ export const saveClaudeAgent = Effect.fn("ClaudeAgentFiles.save")(function* (
       .pipe(Effect.mapError(() => fail(`Couldn't write ${filePath}.`)));
     return { agent: parseClaudeAgentFile(contents, filePath, agent.name)! };
   }
+  if (input.expectedPrompt !== undefined) {
+    const current = yield* readOptional(fileSystem, filePath);
+    const parsed = current === null ? null : parseClaudeAgentFile(current, filePath, agent.name);
+    if (parsed === null) return yield* fail(`There is no agent named ${agent.name}.`);
+    if (parsed.prompt.trim() !== input.expectedPrompt.trim()) return { agent: parsed };
+  }
   const previousPath =
     input.previousName && input.previousName !== agent.name
       ? path.join(directory, `${input.previousName}.md`)

@@ -183,6 +183,7 @@ import {
   type VznInstructionSection,
 } from "../../claudeAgents/ClaudeAgentFiles.ts";
 import {
+  escapeInstructionNoteTag,
   instructionDigests,
   instructionRefresh,
   type InstructionDigests,
@@ -15034,7 +15035,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               persistAttachmentBudget(nativeThreadId),
             );
             const promptText = applyClaudePromptEffortPrefix(
-              withDelegatedTaskListLine(turnInput.message.text, {
+              withDelegatedTaskListLine(escapeInstructionNoteTag(turnInput.message.text), {
                 delegated: isDelegatedAppThread(turnInput.appThread),
                 firstTurn:
                   turnInput.providerTurnOrdinal === 1 && turnInput.nativeThreadHasTurns !== true,
@@ -15640,7 +15641,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 : undefined;
             const steerMessage = yield* makeClaudeUserMessageWithAttachments({
               text: applyClaudePromptEffortPrefix(
-                turnInput.message.text,
+                escapeInstructionNoteTag(turnInput.message.text),
                 (
                   liveSteerSelection ??
                   compileClaudeModelSelection(currentTurn.input.modelSelection, modelCatalog)

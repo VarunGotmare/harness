@@ -389,15 +389,18 @@ const EARLIER_STARTER_PROMPTS: Readonly<Record<string, ReadonlyArray<string>>> =
   ],
 };
 
-/** Starter agent files nobody edited whose prompt an update changed, rewritten to the current one. */
+/**
+ * Starter agent files nobody edited whose prompt an update changed, rewritten to the current one.
+ * `expectedPrompt` is the prompt read, so the save skips a file edited since.
+ */
 export function outdatedStarterAgents(
   agents: ReadonlyArray<ClaudeAgentFile>,
-): ReadonlyArray<ClaudeAgentDefinition> {
+): ReadonlyArray<{ readonly agent: ClaudeAgentDefinition; readonly expectedPrompt: string }> {
   return agents.flatMap(({ filePath: _filePath, ...agent }) => {
     const starter = STARTER_CREW.find((candidate) => candidate.name === agent.name);
     if (starter === undefined || agent.prompt.trim() === starter.prompt) return [];
     return EARLIER_STARTER_PROMPTS[agent.name]?.includes(agent.prompt.trim())
-      ? [{ ...agent, prompt: starter.prompt }]
+      ? [{ agent: { ...agent, prompt: starter.prompt }, expectedPrompt: agent.prompt }]
       : [];
   });
 }

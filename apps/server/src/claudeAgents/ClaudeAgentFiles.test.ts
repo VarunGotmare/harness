@@ -219,6 +219,30 @@ describe("designed sidekicks", () => {
       expect(yield* fileSystem.readFileString(file)).not.toContain("Other");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  effectIt.effect("updates a starter prompt only while the file still holds the one read", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(directory, "agents", "homelander.md");
+      yield* fileSystem.makeDirectory(path.join(directory, "agents"), { recursive: true });
+      const agent = { name: "homelander", description: "Lead.", prompt: "Current prompt." };
+      // The user edited the file after the list was read: the update leaves it alone.
+      yield* fileSystem.writeFileString(
+        file,
+        "---\nname: homelander\ndescription: Lead.\n---\n\nMy own prompt\n",
+      );
+      yield* saveClaudeAgent({ agent, expectedPrompt: "Old prompt." });
+      expect(yield* fileSystem.readFileString(file)).toContain("My own prompt");
+      // Still the prompt read: it is replaced.
+      yield* fileSystem.writeFileString(
+        file,
+        "---\nname: homelander\ndescription: Lead.\n---\n\nOld prompt.\n",
+      );
+      yield* saveClaudeAgent({ agent, expectedPrompt: "Old prompt." });
+      expect(yield* fileSystem.readFileString(file)).toContain("Current prompt.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("Space main chat instructions", () => {
