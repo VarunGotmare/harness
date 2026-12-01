@@ -2,8 +2,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
-import { agentForThread, taskState, type VznAgent } from "./agents";
-import { SPACE_DONE_TAG } from "./spaces";
+import { agentForThread, type VznAgent } from "./agents";
+import { taskState } from "./lanes";
 
 /** Where a handed-off task stands, left to right on the board. */
 export type HandoffStage = "handed" | "working" | "needs-you" | "review" | "shipped";
@@ -42,19 +42,17 @@ function handoffPullRequest(thread: EnvironmentThreadShell): ThreadPullRequestLi
   return newest.find((link) => link.snapshot?.state === "open") ?? newest[0] ?? null;
 }
 
-export function handoffStage(
-  thread: EnvironmentThreadShell,
-  pullRequest = handoffPullRequest(thread),
-): { readonly stage: HandoffStage; readonly stuck: boolean } {
+export function handoffStage(thread: EnvironmentThreadShell): {
+  readonly stage: HandoffStage;
+  readonly stuck: boolean;
+} {
   const state = taskState(thread);
   if (state === "needs-you") return { stage: "needs-you", stuck: false };
   if (state === "failed") return { stage: "needs-you", stuck: true };
   if (state === "running") return { stage: "working", stuck: false };
   if (state === "queued" || thread.latestRun === null) return { stage: "handed", stuck: false };
-  const done =
-    pullRequest?.snapshot?.state === "merged" ||
-    (thread.source.tags ?? []).includes(SPACE_DONE_TAG);
-  return { stage: done ? "shipped" : "review", stuck: false };
+  // Finished: you resolved it, its pull request merged or closed, or it settled after idling.
+  return { stage: state === "finished" ? "shipped" : "review", stuck: false };
 }
 
 /** Every open agent task as a handoff, newest activity first. */
@@ -78,7 +76,7 @@ export function listHandoffs(
         agent: agentForThread(thread, agents),
         from: (parent ? agentForThread(parent, agents) : undefined) ?? "you",
         pullRequest,
-        ...handoffStage(thread, pullRequest),
+        ...handoffStage(thread),
       } satisfies Handoff;
     })
     .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt));

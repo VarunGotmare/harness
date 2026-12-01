@@ -13,13 +13,13 @@ const ORDER: ReadonlyArray<SpaceThreadUpdate["state"]> = ["needs_you", "failed",
 const TONE: Record<SpaceThreadUpdate["state"], string> = {
   needs_you: "text-warning",
   failed: "text-destructive",
-  done: "text-success",
+  done: "text-violet-500",
   working: "text-info",
 };
 
 /**
- * A Space orchestrator's update on its threads: what finished, failed or needs the user, and what
- * is still going. Each thread opens beside the chat, like on the Threads board.
+ * A Space orchestrator's update on its threads: what is ready for review, failed or needs the
+ * user, and what is still going. A finished run stays open In review until the user resolves it. Each thread opens beside the chat, like on the Threads board.
  */
 export function VznSpaceUpdateCard(props: {
   readonly threads: ReadonlyArray<SpaceThreadUpdate>;
@@ -28,9 +28,9 @@ export function VznSpaceUpdateCard(props: {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const heading: Record<SpaceThreadUpdate["state"], string> = {
-    needs_you: gt("Needs you"),
+    needs_you: gt("Waiting for you"),
     failed: gt("Failed"),
-    done: gt("Done"),
+    done: gt("In review"),
     working: gt("Still working"),
   };
   const open = (threadId: ThreadId) => {

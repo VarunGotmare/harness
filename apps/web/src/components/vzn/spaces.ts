@@ -1,6 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
-import { COORDINATOR_TAG, isCoordinatorThread, taskState } from "./agents";
+import { COORDINATOR_TAG, isCoordinatorThread } from "./agents";
+import { threadLane, type ThreadLane } from "./lanes";
 
 /**
  * A Space is a project's orchestrator chat plus every thread it opens. Its threads are not chats:
@@ -43,24 +44,31 @@ export function isSpaceThread(
   return orchestrators.has(`${thread.environmentId}:${thread.lineage.rootThreadId}`);
 }
 
-export type SpaceThreadState = "needs-you" | "working" | "idle" | "done";
+export type SpaceThreadState = "needs-you" | "working" | "review" | "done";
 
 export const SPACE_STATE_ORDER: ReadonlyArray<SpaceThreadState> = [
   "needs-you",
   "working",
-  "idle",
+  "review",
   "done",
 ];
 
-/** The user's mark on a finished thread. Not VZN's settle, which every delegated thread gets. */
+/**
+ * The tag older builds put on a thread you marked done. Marking done now settles the thread, so
+ * the tag is only cleared on reopen.
+ */
 export const SPACE_DONE_TAG = "vzn:done";
 
-/** Where a thread sits in the Threads panel. A failed run needs you; a thread you closed is done. */
+const SPACE_STATE_OF_LANE: Record<ThreadLane, SpaceThreadState> = {
+  waiting: "needs-you",
+  working: "working",
+  review: "review",
+  finished: "done",
+};
+
+/** Where a thread sits in the Threads panel: the board's lane under the Space's names. */
 export function spaceThreadState(thread: EnvironmentThreadShell): SpaceThreadState {
-  const state = taskState(thread);
-  if (state === "needs-you" || state === "failed") return "needs-you";
-  if (state === "running" || state === "queued") return "working";
-  return (thread.source.tags ?? []).includes(SPACE_DONE_TAG) ? "done" : "idle";
+  return SPACE_STATE_OF_LANE[threadLane(thread)];
 }
 
 /**
@@ -116,6 +124,7 @@ export function listSpaces(
         working:
           states.filter((state) => state === "working").length +
           (spaceThreadState(orchestrator) === "working" ? 1 : 0),
+        inReview: states.filter((state) => state === "review").length,
       };
     })
     .toSorted((a, b) => b.lastActivity.localeCompare(a.lastActivity));
@@ -221,6 +230,7 @@ export function listSpaceEntries<P extends SpaceProject>(
           lastActivity,
           needsYou: space?.needsYou ?? states.filter((state) => state === "needs-you").length,
           working: space?.working ?? states.filter((state) => state === "working").length,
+          inReview: space?.inReview ?? states.filter((state) => state === "review").length,
           pinned: project.pinnedAt != null,
           archived: project.archivedAt != null,
           ownFolder,

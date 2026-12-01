@@ -37,7 +37,7 @@ it("groups a Space update and opens a thread beside the chat", async () => {
     </TimelineRowCtx.Provider>,
   );
   const text = document.querySelector("[data-space-update]")?.textContent ?? "";
-  expect(text.indexOf("Needs you")).toBeLessThan(text.indexOf("Done"));
+  expect(text.indexOf("Waiting for you")).toBeLessThan(text.indexOf("In review"));
   expect(text.indexOf("Done")).toBeLessThan(text.indexOf("Still working"));
   expect(text).toContain("Opened PR #12, tests pass");
 

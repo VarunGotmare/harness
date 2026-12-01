@@ -1,8 +1,10 @@
 // oxlint-disable t3code/no-untranslated-copy -- agent prompts and starter files are model-facing text written to Claude Code
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition, ClaudeAgentFile, RuntimeMode } from "@t3tools/contracts";
 
+import { taskState } from "./lanes";
+
+export { taskState, type TaskState } from "./lanes";
 import { characterSkin, type CharacterSkin } from "./portraits/characters";
 import {
   faceShape as resolveFaceShape,
@@ -204,16 +206,6 @@ export function agentRuntimeMode(agent: Pick<VznAgent, "permissionMode">): Runti
 }
 
 export type AgentState = "working" | "needs-you" | "blocked" | "idle";
-
-export type TaskState = "running" | "needs-you" | "failed" | "completed" | "queued";
-
-export function taskState(thread: EnvironmentThreadShell): TaskState {
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return "needs-you";
-  if (thread.runtime?.status === "queued") return "queued";
-  if (threadRuntimeIsActive(thread.runtime)) return "running";
-  if (thread.runtime?.lastError) return "failed";
-  return "completed";
-}
 
 export function agentState(threads: ReadonlyArray<EnvironmentThreadShell>): AgentState {
   const states = threads.filter((thread) => thread.archivedAt === null).map(taskState);

@@ -37,7 +37,8 @@ const thread = (
       lastErrorClass: options.lastErrorClass ?? null,
     },
     updatedAt: iso(options.updatedAt ?? NOW - 60_000),
-    source: { tags: options.done ? ["vzn:done"] : [] },
+    source: { tags: [] },
+    settledOverride: options.done ? "settled" : null,
     pullRequests:
       options.mergedAt === undefined
         ? []

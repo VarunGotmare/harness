@@ -97,18 +97,18 @@ export function spaceUpdateNotification(
   const failed = of("failed");
   const reported = [...needsYou, ...failed, ...done];
   const parts = [
-    needsYou.length > 0 ? `${count(needsYou.length, "needs", "need")} you` : null,
+    needsYou.length > 0 ? `${count(needsYou.length, "waits", "wait")} for you` : null,
     failed.length > 0 ? `${failed.length} failed` : null,
-    done.length > 0 ? `${done.length} done` : null,
+    done.length > 0 ? `${done.length} in review` : null,
   ].filter((part): part is string => part !== null);
   const summary =
     reported.length === 1 && reported[0] !== undefined
       ? `“${reported[0].title}” ${
           reported[0].state === "done"
-            ? "is done"
+            ? "is ready for review"
             : reported[0].state === "failed"
               ? "failed"
-              : "needs you"
+              : "is waiting for you"
         }`
       : `Thread updates: ${parts.join(", ")}`;
   return {
@@ -119,9 +119,9 @@ export function spaceUpdateNotification(
 }
 
 const GROUPS: ReadonlyArray<readonly [SpaceThreadUpdate["state"], string]> = [
-  ["needs_you", "Needs you"],
+  ["needs_you", "Waiting for you"],
   ["failed", "Failed"],
-  ["done", "Done"],
+  ["done", "In review"],
   ["working", "Still working"],
 ];
 

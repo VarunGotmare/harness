@@ -12,7 +12,14 @@ import { useAgentWorkspace } from "./useAgentWorkspace";
 import { handoffCountsLine, HandoffBoard } from "./VznHandoffBoard";
 import { SectionTitle, VznPage } from "./VznParts";
 
-type ActivityKind = "assigned" | "handed" | "started" | "finished" | "failed" | "needs-you";
+type ActivityKind =
+  | "assigned"
+  | "handed"
+  | "started"
+  | "review"
+  | "finished"
+  | "failed"
+  | "needs-you";
 type ActivityEvent = {
   readonly at: string;
   readonly kind: ActivityKind;
@@ -51,8 +58,11 @@ function activityEvents(
         list.push({ at: thread.updatedAt, kind: "needs-you", node, who: node });
       else if (state === "failed")
         list.push({ at: thread.updatedAt, kind: "failed", node, who: node });
-      else if (state === "completed" && completedAt) {
-        list.push({ at: completedAt, kind: "finished", node, who: node });
+      else if (state === "review" && completedAt) {
+        list.push({ at: completedAt, kind: "review", node, who: node });
+      } else if (state === "finished") {
+        if (completedAt) list.push({ at: completedAt, kind: "review", node, who: node });
+        list.push({ at: thread.settledAt ?? thread.updatedAt, kind: "finished", node, who: node });
       }
       return list;
     })
@@ -82,6 +92,8 @@ export function ActivityList({
         return gt("Handed {task} to {to}", { task, to });
       case "started":
         return gt("Started {task}", { task });
+      case "review":
+        return gt("{task} is ready for review", { task });
       case "finished":
         return gt("Finished {task}", { task });
       case "failed":

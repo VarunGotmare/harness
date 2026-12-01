@@ -41,12 +41,14 @@ function isWaiting(thread: EnvironmentThreadShell) {
 function lastShippedAt(threads: ReadonlyArray<EnvironmentThreadShell>): number | null {
   let latest: number | null = null;
   for (const thread of threads) {
-    for (const link of visibleThreadPullRequests(thread.pullRequests)) {
+    const links = visibleThreadPullRequests(thread.pullRequests);
+    for (const link of links) {
       if (link.snapshot?.state !== "merged") continue;
       const at = parseMs(link.snapshot.mergedAt) ?? parseMs(link.snapshot.updatedAt);
       if (at !== null && (latest === null || at > latest)) latest = at;
     }
-    if (handoffStage(thread, null).stage === "shipped") {
+    // A task with no pull request ships when you resolve it.
+    if (links.length === 0 && handoffStage(thread).stage === "shipped") {
       const at = parseMs(thread.updatedAt);
       if (at !== null && (latest === null || at > latest)) latest = at;
     }
@@ -80,6 +82,9 @@ export function agentMood(
       STUCK_CLASSES.has(runtime?.lastErrorClass ?? "") || Boolean(runtime?.usageLimitResetAt);
     return stuck ? "blocked" : "sweating";
   }
+  // A run that ended but still waits on a PR watch or background work is In review, not working,
+  // yet its agent is still waiting on something.
+  if (live.some((thread) => thread.runtime?.status === "waiting")) return "patient";
   const shipped = lastShippedAt(threads);
   if (shipped !== null && nowMs - shipped >= 0 && nowMs - shipped < SMUG_MS) return "smug";
   if (threads.length === 0) return "idle";

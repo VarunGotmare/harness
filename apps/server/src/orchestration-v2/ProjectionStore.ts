@@ -246,9 +246,11 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
 > &
-  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
+  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt" | "creationSource" | "delegatedFrom"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
     readonly latestResumingMessageAt: DateTime.Utc | null;
+    /** A child whose parent here was settled, archived or deleted: it closes with its parent. */
+    readonly parentClosed?: boolean;
   };
 
 const ProjectionCheckpointContext = Schema.Struct({
@@ -1323,6 +1325,7 @@ type SettlementThreadRow = Pick<
   | "latest_user_message_at"
 > & {
   readonly latest_resuming_message_at: string | null;
+  readonly parent_closed: number | null;
 };
 
 type ShellRunItemCountRow = {
@@ -8959,7 +8962,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   )
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_resuming_message_at
+              ) AS latest_resuming_message_at,
+              (
+                -- Only a delegated subagent closes with its parent. A fork names the thread it
+                -- forked from as its parent, and a task delegated from another machine has no
+                -- parent here: a missing parent is not a closed one.
+                json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+                AND json_extract(t.payload_json, '$.delegatedFrom') IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_threads parent
+                  WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    AND (
+                      parent.deleted_at IS NOT NULL
+                      OR json_extract(parent.payload_json, '$.archivedAt') IS NOT NULL
+                      OR json_extract(parent.payload_json, '$.settledOverride') = 'settled'
+                    )
+                )
+              ) AS parent_closed
             FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
               SELECT latest.run_id FROM orchestration_v2_projection_runs latest
@@ -9079,6 +9098,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
                   pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
+                  parentClosed: row.parent_closed === 1,
                   pendingBackgroundTasks: derivePendingBackgroundWork({
                     latestRun:
                       latestRunId === null || status === "idle"

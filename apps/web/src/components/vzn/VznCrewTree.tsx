@@ -33,7 +33,8 @@ const STATE_TONE: Record<TaskState, string> = {
   queued: AGENT_STATE_TONE.working,
   "needs-you": AGENT_STATE_TONE["needs-you"],
   failed: AGENT_STATE_TONE.blocked,
-  completed: AGENT_STATE_TONE.idle,
+  review: AGENT_STATE_TONE.idle,
+  finished: AGENT_STATE_TONE.idle,
 };
 
 const FACE_STATE: Record<TaskState, AgentState> = {
@@ -41,7 +42,8 @@ const FACE_STATE: Record<TaskState, AgentState> = {
   queued: "working",
   "needs-you": "needs-you",
   failed: "blocked",
-  completed: "idle",
+  review: "idle",
+  finished: "idle",
 };
 
 function formatTokens(tokens: number) {
@@ -133,7 +135,8 @@ function useTaskStateLabel() {
       queued: gt("Queued"),
       "needs-you": gt("Needs you"),
       failed: gt("Stopped on an error"),
-      completed: gt("Done"),
+      review: gt("In review"),
+      finished: gt("Finished"),
     })[state];
 }
 
