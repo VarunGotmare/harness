@@ -11,7 +11,8 @@ export interface SpaceOutput {
 
 /**
  * What a Space's threads made, newest first: its saved artifacts, the files and pages the chat
- * showed this session, and anything the reader pinned.
+ * showed this session, and anything the reader pinned. Pinned outputs come first. The Threads strip
+ * and the Context list both render this exact list.
  */
 export function mergeSpaceOutputs(input: {
   readonly artifacts: ReadonlyArray<SpaceOutput>;
@@ -35,5 +36,9 @@ export function mergeSpaceOutputs(input: {
     const existing = byKey.get(output.key);
     if (existing === undefined || existing.at < output.at) byKey.set(output.key, output);
   }
-  return [...byKey.values()].toSorted((left, right) => right.at - left.at);
+  const pinnedKeys = new Set(input.pinned.map((entry) => entry.key));
+  return [...byKey.values()].toSorted(
+    (left, right) =>
+      Number(pinnedKeys.has(right.key)) - Number(pinnedKeys.has(left.key)) || right.at - left.at,
+  );
 }

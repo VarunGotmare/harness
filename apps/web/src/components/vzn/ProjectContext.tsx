@@ -42,8 +42,7 @@ import { MemoryRow, useProjectMemory, withLine, withoutLine } from "./ProjectMem
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { RepositorySyncActions, RepositorySyncLabel } from "./RepositorySyncControls";
 import { VoiceTextarea } from "./VoiceTextarea";
-import { SpaceArtifactsList } from "./artifacts/ArtifactParts";
-import { useProjectArtifacts } from "./artifacts/useArtifacts";
+import { SpaceArtifactRows, useSpaceOutputsForThread } from "./SpaceArtifactsStrip";
 
 const MEMORY_PREVIEW = 5;
 const FOLDER_PREVIEW = 40;
@@ -583,22 +582,12 @@ function FilesSection({
   );
 }
 
-function ArtifactsSection({
-  threadRef,
-  projectId,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly projectId: ProjectId;
-}) {
-  const { artifacts } = useProjectArtifacts(threadRef.environmentId, projectId);
+function ArtifactsSection({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  // The same source as the Threads tab's strip, so the two never disagree.
+  const { outputs } = useSpaceOutputsForThread(threadRef);
   return (
-    <ContextSection title={<T>Artifacts</T>} count={artifacts.length}>
-      <SpaceArtifactsList
-        environmentId={threadRef.environmentId}
-        projectId={projectId}
-        threadRef={threadRef}
-        limit={8}
-      />
+    <ContextSection title={<T>Artifacts</T>} count={outputs.length}>
+      <SpaceArtifactRows outputs={outputs} limit={8} />
     </ContextSection>
   );
 }
@@ -733,7 +722,7 @@ function ContextBody({
           </Empty>
         </ContextSection>
       )}
-      {threadRef ? <ArtifactsSection threadRef={threadRef} projectId={projectId} /> : null}
+      {threadRef ? <ArtifactsSection threadRef={threadRef} /> : null}
       {settingsOpen ? (
         <ProjectSettingsDialog
           environmentId={environmentId}

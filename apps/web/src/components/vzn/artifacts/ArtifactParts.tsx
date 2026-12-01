@@ -183,7 +183,7 @@ export function VznArtifactCard({
 }
 
 /** A Space's (or chat project's) artifacts, newest first. `threadId` narrows it to one chat. */
-export function SpaceArtifactsList({
+function SpaceArtifactsList({
   environmentId,
   projectId,
   threadRef,

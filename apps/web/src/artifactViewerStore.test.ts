@@ -140,6 +140,7 @@ describe("mergeSpaceOutputs", () => {
       pinned: [{ key: artifactViewerItemKey(image), item: image, seenAt: 1 }],
       threadIds: new Set(["thread-1"]),
     });
-    expect(outputs.map((output) => output.item.kind)).toEqual(["html-render", "image"]);
+    // The pinned image leads; the rest follow newest first.
+    expect(outputs.map((output) => output.item.kind)).toEqual(["image", "html-render"]);
   });
 });
