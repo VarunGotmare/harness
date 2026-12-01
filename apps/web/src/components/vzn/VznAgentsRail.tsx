@@ -39,7 +39,6 @@ import { useAgentWorkspace } from "./useAgentWorkspace";
 import { CrewTree } from "./VznCrewTree";
 import { crewNodeIsLive } from "./crewTree";
 import { useCrewTree } from "./useCrewTree";
-import { useSidekickDesignPass } from "./sidekicks/useSidekickDesignPass";
 import { HandoffPreview } from "./VznHandoffBoard";
 import { VznAgentToasts } from "./VznApprovals";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
@@ -370,7 +369,6 @@ function AgentDialogHost() {
   const dialog = useAgentDialog();
   const workspace = useAgentWorkspace();
   const { agents, byAgent, projects, startTask, directory, allThreads } = workspace;
-  useSidekickDesignPass(agents, workspace.saveAgent);
   const toasts = (
     <>
       <VznAgentToasts agents={agents} threads={allThreads} />

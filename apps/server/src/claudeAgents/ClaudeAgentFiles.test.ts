@@ -1,8 +1,14 @@
+// @effect-diagnostics nodeBuiltinImport:off - the sidekicks test points CLAUDE_CONFIG_DIR at a temp folder before the suite runs.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import { describe, expect, it } from "vite-plus/test";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { VznHomeDirectory } from "../vznHome.ts";
 import {
@@ -11,6 +17,7 @@ import {
   parseCustomFace,
   parseFaceStyle,
   renderClaudeAgentFile,
+  saveClaudeAgent,
   sharesAgentsWithInstalledApp,
 } from "./ClaudeAgentFiles.ts";
 
@@ -164,5 +171,48 @@ describe("sharesAgentsWithInstalledApp", () => {
       expect(yield* shares("/home/ada/.vzn", "/home/ada/.claude/agents")).toBe(false);
       expect(yield* shares("/home/ada/.vzn-dev", "/home/ada/.claude-dev/agents")).toBe(false);
     }),
+  );
+});
+
+describe("designed sidekicks", () => {
+  // The agents folder is read from CLAUDE_CONFIG_DIR, so the test points it at a temp folder.
+  let directory = "";
+  let previous: string | undefined;
+  beforeAll(() => {
+    directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vzn-agents-"));
+    previous = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = directory;
+  });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previous;
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  });
+
+  effectIt.effect("writes a designed roster only into an agent that still has none", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(directory, "agents", "scout.md");
+      yield* fileSystem.makeDirectory(path.join(directory, "agents"), { recursive: true });
+      // Edited by the user while the design ran: a new description the stale copy lacks.
+      yield* fileSystem.writeFileString(
+        file,
+        "---\nname: scout\ndescription: Edited meanwhile.\n---\n\nNew prompt\n",
+      );
+      const stale = { name: "scout", description: "Old.", prompt: "Old prompt" };
+      const roster = JSON.stringify([{ name: "Pip" }]);
+      yield* saveClaudeAgent({ agent: { ...stale, sidekicks: roster }, onlyNewSidekicks: true });
+      const written = yield* fileSystem.readFileString(file);
+      expect(written).toContain("description: Edited meanwhile.");
+      expect(written).toContain("New prompt");
+      expect(written).toContain("- name: Pip");
+      // A roster saved since is never replaced.
+      yield* saveClaudeAgent({
+        agent: { ...stale, sidekicks: JSON.stringify([{ name: "Other" }]) },
+        onlyNewSidekicks: true,
+      });
+      expect(yield* fileSystem.readFileString(file)).not.toContain("Other");
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

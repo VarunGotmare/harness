@@ -82,6 +82,11 @@ export const ClaudeAgentsSaveInput = Schema.Struct({
   agent: ClaudeAgentDefinition,
   /** The agent's name before this save, when it is being renamed. */
   previousName: Schema.optional(ClaudeAgentName),
+  /**
+   * Writes only `agent.sidekicks` into the file as it is now, and only when it has no roster yet,
+   * so a background design never overwrites edits made while it ran.
+   */
+  onlyNewSidekicks: Schema.optional(Schema.Boolean),
 });
 export type ClaudeAgentsSaveInput = typeof ClaudeAgentsSaveInput.Type;
 

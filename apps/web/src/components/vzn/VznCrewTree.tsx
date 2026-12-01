@@ -276,8 +276,9 @@ function LiveFacts({ node }: { readonly node: CrewTreeNode }) {
         </span>
       ) : null}
       {live ? (
-        <span className="min-w-0 flex-1 truncate font-mono text-foreground/70">
-          {live.tail ?? live.detail}
+        <span className="min-w-0 flex-1 truncate text-foreground/70">
+          {/* The readable status, never raw command output: the rail is always on screen. */}
+          {live.detail}
         </span>
       ) : null}
     </>
