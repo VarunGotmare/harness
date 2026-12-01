@@ -57,6 +57,19 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.8",
+    steps: [
+      {
+        id: "space-threads-in-panel",
+        icon: PanelRightOpenIcon,
+        title: msg("Space threads open in the side panel"),
+        body: msg(
+          "Opening a Space thread now shows it right inside the Threads tab instead of adding a new tab. Use the back arrow to return to the list, and the menu to jump to the previous or next thread, rename, pin or snooze it.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.7",
     steps: [
       {
