@@ -1,8 +1,10 @@
 // oxlint-disable t3code/no-untranslated-copy -- agent prompts and starter files are model-facing text written to Claude Code
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition, ClaudeAgentFile, RuntimeMode } from "@t3tools/contracts";
 
+import { taskState } from "./lanes";
+
+export { taskState, type TaskState } from "./lanes";
 import { characterSkin, type CharacterSkin } from "./portraits/characters";
 import {
   faceShape as resolveFaceShape,
@@ -205,16 +207,6 @@ export function agentRuntimeMode(agent: Pick<VznAgent, "permissionMode">): Runti
 
 export type AgentState = "working" | "needs-you" | "blocked" | "idle";
 
-export type TaskState = "running" | "needs-you" | "failed" | "completed" | "queued";
-
-export function taskState(thread: EnvironmentThreadShell): TaskState {
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return "needs-you";
-  if (thread.runtime?.status === "queued") return "queued";
-  if (threadRuntimeIsActive(thread.runtime)) return "running";
-  if (thread.runtime?.lastError) return "failed";
-  return "completed";
-}
-
 export function agentState(threads: ReadonlyArray<EnvironmentThreadShell>): AgentState {
   const states = threads.filter((thread) => thread.archivedAt === null).map(taskState);
   if (states.includes("needs-you")) return "needs-you";
@@ -224,13 +216,59 @@ export function agentState(threads: ReadonlyArray<EnvironmentThreadShell>): Agen
   return "idle";
 }
 
+export interface CrewCardTask {
+  /** "working" while one of the agent's tasks runs or waits on you; "last" once it is idle. */
+  readonly kind: "working" | "last";
+  readonly title: string;
+}
+
+/** The task a crew card shows under the agent's description, or null when it has none. */
+export function crewCardTask(threads: ReadonlyArray<EnvironmentThreadShell>): CrewCardTask | null {
+  const live = threads.filter((thread) => thread.archivedAt === null);
+  const active =
+    live.find((thread) => taskState(thread) === "needs-you") ??
+    live.find((thread) => {
+      const state = taskState(thread);
+      return state === "running" || state === "queued";
+    });
+  const thread = active ?? live[0] ?? threads[0];
+  if (!thread) return null;
+  const title = taskTitle(thread).trim();
+  if (!title) return null;
+  return { kind: active ? "working" : "last", title };
+}
+
 /** Threads grouped by the agent that owns them, newest first; unowned threads are left out. */
+/**
+ * A top-level chat with no agent of its own runs as the lead when it is the lead's orchestrator: a
+ * project's coordinator, or a chat that handed work to the crew. Without this the lead reads
+ * "Ready" while its own thread works.
+ */
+function isLeadThread(thread: EnvironmentThreadShell, crewParentIds: ReadonlySet<string>): boolean {
+  if (thread.lineage.parentThreadId !== null) return false;
+  return (thread.source.tags ?? []).includes(COORDINATOR_TAG) || crewParentIds.has(thread.id);
+}
+
 export function threadsByAgent(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   agents: ReadonlyArray<VznAgent>,
 ): ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>> {
   const grouped = new Map<string, EnvironmentThreadShell[]>();
   const owners = new Map(threads.map((thread) => [thread.id, agentForThread(thread, agents)]));
+  const lead = leadAgent(agents);
+  if (lead !== undefined) {
+    // Parents of crew-owned threads, gathered once so each check is a lookup.
+    const crewParentIds = new Set<string>();
+    for (const thread of threads) {
+      const parentId = thread.lineage.parentThreadId;
+      if (parentId !== null && owners.get(thread.id) !== undefined) crewParentIds.add(parentId);
+    }
+    for (const thread of threads) {
+      if (owners.get(thread.id) === undefined && isLeadThread(thread, crewParentIds)) {
+        owners.set(thread.id, lead);
+      }
+    }
+  }
   for (const thread of threads.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (thread.deletedAt !== null) continue;
     const agent = owners.get(thread.id);

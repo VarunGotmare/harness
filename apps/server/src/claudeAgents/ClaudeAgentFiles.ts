@@ -41,6 +41,7 @@ const KNOWN_KEYS = [
   "accessory",
   "portrait",
   "lead",
+  "sidekicks",
 ] as const;
 
 const fail = (message: string) => new ClaudeAgentsError({ message });
@@ -79,6 +80,13 @@ function portraitValue(json: string): unknown {
   }
 }
 
+/** A sidekick roster is written as a YAML list; VZN passes it as JSON. */
+function sidekicksText(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const json = JSON.stringify(value.filter((entry) => entry !== null && typeof entry === "object"));
+  return json.length <= 64_000 ? json : undefined;
+}
+
 /** Reads one agent file; files without a valid `name` are not agents Claude Code can run. */
 export function parseClaudeAgentFile(
   contents: string,
@@ -102,6 +110,7 @@ export function parseClaudeAgentFile(
   const shape = optional("shape");
   const accessory = optional("accessory");
   const portrait = portraitText(frontmatter.portrait);
+  const sidekicks = sidekicksText(frontmatter.sidekicks);
   return {
     name,
     description: text(frontmatter.description)?.trim() ?? "",
@@ -117,6 +126,7 @@ export function parseClaudeAgentFile(
     ...(accessory ? { accessory } : {}),
     ...(portrait ? { portrait } : {}),
     ...(frontmatter.lead === true ? { lead: true } : {}),
+    ...(sidekicks ? { sidekicks } : {}),
     filePath,
   };
 }
@@ -128,9 +138,11 @@ export function renderClaudeAgentFile(agent: ClaudeAgentDefinition, existing: st
   for (const key of KNOWN_KEYS) {
     const value = agent[key];
     if (value === undefined || value === "" || value === false) continue;
-    if (key === "portrait") {
+    if (key === "portrait" || key === "sidekicks") {
       const parsed = portraitValue(value as string);
-      if (parsed !== undefined) frontmatter[key] = parsed;
+      if (key === "portrait" ? parsed !== undefined : Array.isArray(parsed)) {
+        frontmatter[key] = parsed;
+      }
       continue;
     }
     frontmatter[key] = value;
@@ -270,6 +282,20 @@ export const saveClaudeAgent = Effect.fn("ClaudeAgentFiles.save")(function* (
     return yield* fail("Claude Code needs a description to know when to use the agent.");
   }
   const filePath = path.join(directory, `${agent.name}.md`);
+  if (input.onlyNewSidekicks === true) {
+    const current = yield* readOptional(fileSystem, filePath);
+    const parsed = current === null ? null : parseClaudeAgentFile(current, filePath, agent.name);
+    if (current === null || parsed === null) {
+      return yield* fail(`There is no agent named ${agent.name}.`);
+    }
+    if (parsed.sidekicks !== undefined || agent.sidekicks === undefined) return { agent: parsed };
+    const { filePath: _filePath, ...definition } = parsed;
+    const contents = renderClaudeAgentFile({ ...definition, sidekicks: agent.sidekicks }, current);
+    yield* fileSystem
+      .writeFileString(filePath, contents)
+      .pipe(Effect.mapError(() => fail(`Couldn't write ${filePath}.`)));
+    return { agent: parseClaudeAgentFile(contents, filePath, agent.name)! };
+  }
   const previousPath =
     input.previousName && input.previousName !== agent.name
       ? path.join(directory, `${input.previousName}.md`)
@@ -484,6 +510,23 @@ function projectNotesInstructions(notes: {
     .join("\n\n");
 }
 
+/** Everything VZN appends to a Claude thread's system prompt, in order. Pure so the prompt budget can measure it. */
+export function threadInstructions(input: {
+  readonly agents: ReadonlyArray<ClaudeAgentFile>;
+  readonly thread: Parameters<typeof claudeAgentInstructions>[1] & {
+    readonly projectId?: string | undefined;
+  };
+  readonly notes: Parameters<typeof projectNotesInstructions>[0] | null;
+  readonly modsGuidePath: string;
+}): string {
+  const notes = input.notes === null ? null : projectNotesInstructions(input.notes);
+  const mods = vznModsInstructions(input.modsGuidePath);
+  const artifacts = input.thread.projectId === undefined ? null : vznArtifactsInstructions();
+  return [claudeAgentInstructions(input.agents, input.thread), notes, mods, artifacts]
+    .filter((part): part is string => part !== undefined && part !== null)
+    .join("\n\n");
+}
+
 export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.instructionsForThread")(
   function* (thread: {
     readonly title: string;
@@ -495,15 +538,15 @@ export const claudeAgentInstructionsForThread = Effect.fn("ClaudeAgentFiles.inst
     const notes =
       thread.projectId === undefined || !PROJECT_ID.test(thread.projectId)
         ? null
-        : projectNotesInstructions({
+        : {
             ...(yield* readProjectNotes(thread.projectId)),
             memoryPath: path.join(yield* projectNotesDirectory(thread.projectId), "memory.md"),
-          });
-    const mods = vznModsInstructions(yield* ensureVznModsGuide());
-    const artifacts = thread.projectId === undefined ? null : vznArtifactsInstructions();
-    const parts = [claudeAgentInstructions(agents, thread), notes, mods, artifacts].filter(
-      (part): part is string => part !== undefined && part !== null,
-    );
-    return parts.join("\n\n");
+          };
+    return threadInstructions({
+      agents,
+      thread,
+      notes,
+      modsGuidePath: yield* ensureVznModsGuide(),
+    });
   },
 );

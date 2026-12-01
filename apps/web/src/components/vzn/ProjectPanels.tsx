@@ -17,15 +17,14 @@ import { useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { threadEnvironment } from "../../state/threads";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { hasUnseenCompletion } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
-import { agentForThread, taskTitle } from "./agents";
+import { agentForThread, taskState, taskTitle } from "./agents";
 import {
   spaceOfThread,
   useSpaceEntries,
@@ -34,13 +33,15 @@ import {
 } from "./SpaceParts";
 import {
   listSpaces,
-  SPACE_DONE_TAG,
   SPACE_STATE_ORDER,
   spaceThreadState,
   type Space,
   type SpaceThreadState,
 } from "./spaces";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { useResolveThread } from "./useResolveThread";
+import { useTaskLive } from "./useTaskLive";
+import { BackgroundHintLabel } from "./VznParts";
 import { ProjectContext } from "./ProjectContext";
 
 export { ProjectContext };
@@ -49,8 +50,9 @@ const IDLE_PREVIEW = 6;
 
 const STATE_ICON: Record<SpaceThreadState, { icon: LucideIcon; tone: string }> = {
   "needs-you": { icon: CircleAlertIcon, tone: "text-warning" },
-  working: { icon: LoaderCircleIcon, tone: "text-info" },
-  idle: { icon: CircleDashedIcon, tone: "text-muted-foreground" },
+  // The loader ring must turn, as Spinner does; the row adds the visibility observer.
+  working: { icon: LoaderCircleIcon, tone: "text-info motion-safe:visible-animate-spin" },
+  review: { icon: CircleDashedIcon, tone: "text-violet-500" },
   done: { icon: CircleCheckIcon, tone: "text-success" },
 };
 
@@ -92,11 +94,13 @@ function ThreadRow({
   const gt = useGT();
   const { agents } = useAgentWorkspace();
   const { timestampFormat } = usePrimarySettings();
-  const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+  const resolve = useResolveThread();
   const agent = agentForThread(thread, agents);
   const state = spaceThreadState(thread);
   const { icon: StateIcon, tone } = STATE_ICON[state];
   const unread = state !== "working" && hasUnseenCompletion(thread);
+  // The same plain-words line as the Agents rail; only a running row subscribes to its thread.
+  const live = useTaskLive(thread, taskState(thread) === "running");
   return (
     <li className="group/row relative">
       <button
@@ -105,7 +109,11 @@ function ThreadRow({
         className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-start hover:bg-muted/50 data-[active=true]:bg-muted"
         onClick={onOpen}
       >
-        <StateIcon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={state} />
+        <StateIcon
+          ref={state === "working" ? observeVisibleAnimation : undefined}
+          className={cn("mt-0.5 size-4 shrink-0", tone)}
+          aria-label={state}
+        />
         <span className="grid min-w-0 flex-1 gap-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="min-w-0 truncate text-sm">{taskTitle(thread)}</span>
@@ -117,9 +125,10 @@ function ThreadRow({
               state === "needs-you" ? "text-warning-foreground" : "text-muted-foreground",
             )}
           >
-            {status}
+            {live?.detail ?? status}
           </span>
           <PullRequestChip thread={thread} />
+          <BackgroundHintLabel thread={thread} />
         </span>
         <span className="flex shrink-0 items-center gap-2 pt-0.5 text-muted-foreground text-xs group-hover/row:invisible">
           {formatShortTimestamp(thread.updatedAt, timestampFormat)}
@@ -128,18 +137,13 @@ function ThreadRow({
           ) : null}
         </span>
       </button>
-      {state === "idle" || state === "done" ? (
+      {state === "review" || state === "done" ? (
         <span className="invisible absolute top-1.5 right-1.5 group-hover/row:visible">
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={state === "done" ? gt("Reopen") : gt("Mark done")}
-            onClick={() =>
-              void setTag({
-                environmentId: thread.environmentId,
-                input: { threadId: thread.id, tag: SPACE_DONE_TAG, tagged: state !== "done" },
-              })
-            }
+            aria-label={state === "done" ? gt("Reopen") : gt("Mark finished")}
+            onClick={() => void resolve(thread, state !== "done")}
           >
             {state === "done" ? <RotateCcwIcon /> : <CheckIcon />}
           </Button>
@@ -192,10 +196,10 @@ export function SpaceThreadBoard({
   const [query, setQuery] = useState("");
   const [allIdle, setAllIdle] = useState(false);
   const labels: Record<SpaceThreadState, string> = {
-    "needs-you": gt("Waiting on you"),
+    "needs-you": gt("Waiting for you"),
     working: gt("Working"),
-    idle: gt("Idle"),
-    done: gt("Done"),
+    review: gt("In review"),
+    done: gt("Finished"),
   };
   const search = query.trim().toLowerCase();
   const rows = threads.map((thread) => ({ thread, status: statusOf(thread) }));
@@ -238,7 +242,7 @@ export function SpaceThreadBoard({
             .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt));
           if (group.length === 0) return null;
           const capped =
-            state === "idle" && !allIdle && search === "" ? group.slice(0, IDLE_PREVIEW) : group;
+            state === "review" && !allIdle && search === "" ? group.slice(0, IDLE_PREVIEW) : group;
           return (
             <BoardSection
               key={state}
@@ -291,7 +295,7 @@ export function SpaceThreadPaneHeader({
   const gt = useGT();
   const { allThreads } = useAgentWorkspace();
   const spaceProjects = useSpaceProjectKeys();
-  const setTag = useOrchestrationCommand(threadEnvironment.setTag);
+  const resolve = useResolveThread();
   if (thread === null) return null;
   const space = spaceOfThread(listSpaces(allThreads, spaceProjects), parentRef);
   if (!space || !space.threads.some((candidate) => candidate.id === thread.id)) return null;
@@ -310,14 +314,9 @@ export function SpaceThreadPaneHeader({
       <Button
         size="icon-xs"
         variant={done ? "ghost" : "ghost-muted"}
-        aria-label={done ? gt("Reopen") : gt("Mark done")}
+        aria-label={done ? gt("Reopen") : gt("Mark finished")}
         aria-pressed={done}
-        onClick={() =>
-          void setTag({
-            environmentId: thread.environmentId,
-            input: { threadId: thread.id, tag: SPACE_DONE_TAG, tagged: !done },
-          })
-        }
+        onClick={() => void resolve(thread, !done)}
       >
         {done ? <CircleCheckIcon className="text-success" /> : <CircleCheckIcon />}
       </Button>

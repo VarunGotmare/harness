@@ -1610,6 +1610,19 @@ describe("MessagesTimeline citations", () => {
     );
   });
 
+  it("marks a steer with a passive tag, not something that looks clickable", async () => {
+    await using screen = await renderTimeline([
+      message("Change direction", { inputIntent: "steer" }, "steer"),
+    ]);
+    await expect.element(screen.getByText("Steer", { exact: true })).toBeVisible();
+    const tag = document.querySelector<HTMLElement>('[data-user-message-intent="steer"]');
+    expect(tag).not.toBeNull();
+    expect(tag?.tagName).toBe("SPAN");
+    expect(tag?.closest("button")).toBeNull();
+    expect(tag?.querySelector("svg")).toBeNull();
+    expect(getComputedStyle(tag!).cursor).toBe("default");
+  });
+
   it("waits for cited history to load before giving up on a response outside the window", async () => {
     using toast = vi.spyOn(toastManager, "add");
     const props = baseProps();

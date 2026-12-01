@@ -18,7 +18,9 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
+import { StepCountLabel } from "./TaskProgressCard";
+import { useDeferredWorkLoading, WorkHistorySkeleton } from "./useDeferredWorkLoading";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -365,21 +367,97 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   ) : (
     <T>Working...</T>
   );
+  const labelText = (
+    <span
+      ref={shimmer ? observeVisibleAnimation : undefined}
+      className="relative shrink-0 overflow-hidden whitespace-nowrap"
+    >
+      {label}
+      {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+    </span>
+  );
+  const header = (toggle: ReactNode) => (
+    <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
+      {toggle}
+      {backgroundWorktreeSetup ? (
+        <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
+      ) : null}
+    </div>
+  );
   return (
     <div className="border-b border-border/60 pb-2 pt-1">
-      <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span
-          ref={shimmer ? observeVisibleAnimation : undefined}
-          className="relative shrink-0 overflow-hidden whitespace-nowrap"
-        >
-          {label}
-          {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-        </span>
-        {backgroundWorktreeSetup ? (
-          <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
-        ) : null}
-      </div>
+      {row.fold ? (
+        <WorkingFoldToggle fold={row.fold} header={header}>
+          {labelText}
+        </WorkingFoldToggle>
+      ) : (
+        header(labelText)
+      )}
     </div>
+  );
+}
+
+/** While a turn runs, its finished work folds under the working row, which opens it. */
+function WorkingFoldToggle({
+  fold,
+  header,
+  children,
+}: {
+  fold: NonNullable<Extract<TimelineRow, { kind: "working" }>["fold"]>;
+  header: (toggle: ReactNode) => ReactNode;
+  children: ReactNode;
+}) {
+  const { onToggleTurnFold } = use(TimelineRowCtx);
+  // Like the settled fold row, opening loads the work bodies the server deferred.
+  const { loading, error, toggle } = useDeferredWorkLoading(fold, () =>
+    onToggleTurnFold(fold.runId),
+  );
+  return (
+    <>
+      {header(
+        <WorkingFoldButton fold={fold} error={error} aria-busy={loading} onClick={toggle}>
+          {children}
+        </WorkingFoldButton>,
+      )}
+      {loading ? <WorkHistorySkeleton /> : null}
+    </>
+  );
+}
+
+function WorkingFoldButton({
+  fold,
+  error,
+  children,
+  ...buttonProps
+}: {
+  fold: NonNullable<Extract<TimelineRow, { kind: "working" }>["fold"]>;
+  error: string | null;
+  children: ReactNode;
+  onClick: () => void;
+  "aria-busy": boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={fold.expanded}
+      data-scroll-anchor-ignore
+      {...buttonProps}
+      className="-mx-1 flex min-w-0 cursor-pointer select-none items-baseline gap-1 rounded-md px-1 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+    >
+      {children}
+      {fold.stepCount > 0 ? (
+        <span className="shrink-0 whitespace-nowrap">
+          {" · "}
+          <StepCountLabel count={fold.stepCount} />
+        </span>
+      ) : null}
+      {error ? <span className="shrink-0 whitespace-nowrap">{` · ${error}`}</span> : null}
+      {fold.expanded ? (
+        <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+      ) : (
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+      )}
+    </button>
   );
 }
 

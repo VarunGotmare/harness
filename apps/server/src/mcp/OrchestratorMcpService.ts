@@ -7,6 +7,7 @@ import {
   MessageId,
   type ModelSelection,
   NodeId,
+  ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   TurnItemId,
   type OrchestrationV2Run,
@@ -160,6 +161,19 @@ const TASK_WAKE_EVENTS = [
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
+
+/**
+ * A message the user sent into a running turn as a steer that the agent has not read: the
+ * provider marks a steer pending until it reads it, and one sent since `since` is new. Providers
+ * read a steer only between steps, so a wait tool that blocks the step ends early for one.
+ */
+const isUnreadUserSteer = (item: OrchestrationV2TurnItem, since: DateTime.Utc): boolean =>
+  item.type === "user_message" &&
+  (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer") &&
+  item.createdBy === "user" &&
+  (item.creationSource === "web" || item.creationSource === "mobile") &&
+  (item.status === "pending" ||
+    (item.startedAt !== null && DateTime.isGreaterThanOrEqualTo(item.startedAt, since)));
 const MAX_LISTED_TASKS = 10;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
@@ -2293,6 +2307,58 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Runs `wait`, unless the user steers the caller's running turn first: the provider would
+   * hold that message unread until the wait returns. Without a calling thread it only waits.
+   */
+  const untilUserSteer = <A, E, R>(
+    callerThreadId: ThreadId | undefined,
+    wait: Effect.Effect<A, E, R>,
+  ): Effect.Effect<
+    { readonly steered: true } | { readonly steered: false; readonly value: A },
+    E,
+    R
+  > => {
+    const waited = wait.pipe(Effect.map((value) => ({ steered: false as const, value })));
+    if (callerThreadId === undefined) return waited;
+    return Effect.gen(function* () {
+      const since = yield* DateTime.now;
+      const steered = Effect.gen(function* () {
+        // The cursor comes before the read below, so a steer sent while the wait starts is
+        // either in that read or in the stream after the cursor; `since` precedes both.
+        const afterSequence = yield* threadManagement.getThreadEventSequence(callerThreadId);
+        const { turnItems } = yield* threadManagement.getThreadRecords(
+          callerThreadId,
+          ["turnItems"],
+          { turnItemTypes: ["user_message"] },
+        );
+        if (turnItems.some((item) => isUnreadUserSteer(item, since))) {
+          return Option.some(undefined);
+        }
+        return yield* threadManagement
+          .streamStoredEventsFrom({
+            threadId: callerThreadId,
+            afterSequence,
+            eventType: "turn-item.updated",
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "turn-item.updated" && isUnreadUserSteer(event.payload, since),
+            ),
+            Stream.runHead,
+          );
+      }).pipe(
+        Effect.flatMap((head) =>
+          Option.isSome(head) ? Effect.succeed({ steered: true as const }) : Effect.never,
+        ),
+        // A watch that cannot start or read events never ends the wait.
+        Effect.catchCause(() => Effect.never),
+      );
+      return yield* Effect.raceFirst(waited, steered);
+    });
+  };
+
+  /**
    * Blocks for `mode=wait`. A wait that ends without a terminal result, including an
    * interrupted tools/call, upgrades the wake so a later result still reaches the parent.
    */
@@ -2344,11 +2410,27 @@ const make = Effect.gen(function* () {
     // The finalizer runs uninterruptibly, and only the wait and the fallback read are
     // restored, so a cancel just before or after the wait still upgrades without the read
     // acknowledging a result the caller never receives.
-    const waited = yield* restore(waitForTask(scope, taskId, timeoutMs)).pipe(
+    const outcome = yield* restore(
+      untilUserSteer(scope.thread.threadId, waitForTask(scope, taskId, timeoutMs)),
+    ).pipe(
       Effect.onExit((exit) =>
-        Exit.isSuccess(exit) && delivered(exit.value) ? Effect.void : upgradeWake,
+        Exit.isSuccess(exit) && !exit.value.steered && delivered(exit.value.value)
+          ? Effect.void
+          : upgradeWake,
       ),
     );
+    if (outcome.steered) {
+      const current = yield* restore(readTask(scope, taskId, false, true));
+      return {
+        ...current,
+        newUserMessage: true,
+        next:
+          current.next === undefined
+            ? ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT
+            : `${ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT} ${current.next}`,
+      };
+    }
+    const waited = outcome.value;
     if (Option.isSome(waited) && delivered(waited)) return waited.value;
     return yield* restore(readTask(scope, taskId, Option.isNone(waited), true));
   });
@@ -4014,8 +4096,14 @@ const make = Effect.gen(function* () {
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
-      const result = yield* threadManagement
-        .waitForThread({
+      // A thread waiting on itself would end its own wait with every steer it is meant to read.
+      const callerThreadId =
+        scope.thread === undefined || scope.thread.threadId === input.threadId
+          ? undefined
+          : scope.thread.threadId;
+      const outcome = yield* untilUserSteer(
+        callerThreadId,
+        threadManagement.waitForThread({
           projectId: target.thread.projectId,
           threadId: input.threadId,
           ...(input.runId === undefined ? {} : { runId: input.runId }),
@@ -4025,8 +4113,26 @@ const make = Effect.gen(function* () {
           ),
           ...(input.untilDelegatedWorkSettled === true ? { untilDelegatedWorkSettled: true } : {}),
           ...(input.untilOutput === true ? { untilOutput: true } : {}),
-        })
-        .pipe(Effect.mapError(threadManagementFailure));
+        }),
+      ).pipe(Effect.mapError(threadManagementFailure));
+      if (outcome.steered) {
+        const records = yield* threadManagement
+          .getThreadRecords(input.threadId, ["runs"])
+          .pipe(Effect.mapError(threadManagementFailure));
+        const latest =
+          input.runId === undefined
+            ? ThreadManagementService.latestRun(records)
+            : records.runs.find((run) => run.id === input.runId);
+        return {
+          threadId: input.threadId,
+          runId: latest?.id ?? null,
+          status: latest === undefined ? "idle" : runOutcome(latest),
+          timedOut: false,
+          newUserMessage: true,
+          next: ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT,
+        } satisfies OrchestratorMcpThreadWaitResult;
+      }
+      const result = outcome.value;
       const status = result.run === null ? "idle" : runOutcome(result.run);
       // A task's first run carries no task id; the child's untagged runs continue that task
       // until it has a result.

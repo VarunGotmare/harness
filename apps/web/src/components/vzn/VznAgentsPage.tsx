@@ -10,11 +10,17 @@ import { useState } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { LiveAgentFace } from "./ShipMoment";
 import { AgentFace } from "./AgentFace";
 import {
+  AGENT_STATE_TONE,
   agentForThread,
   agentState,
+  crewCardTask,
+  type CrewCardTask,
   leadAgent,
   STARTER_CREW,
   taskState,
@@ -27,6 +33,8 @@ import { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentSettingsDialog } from "./VznAgentSettings";
 import { ApproveButton } from "./VznApprovals";
 import { ActivityList } from "./VznActivityPage";
+import { flattenCrewTree } from "./crewTree";
+import { useCrewTree } from "./useCrewTree";
 import {
   AgentEditorDialog,
   AgentStateLabel,
@@ -44,7 +52,9 @@ export function VznAgentsPage() {
   const gt = useGT();
   const navigate = useNavigate();
   const workspace = useAgentWorkspace();
-  const { agents, byAgent, threads, projects, startTask, directory, loading } = workspace;
+  const { agents, allThreads, byAgent, threads, projects, startTask, directory, loading } =
+    workspace;
+  const crewTree = useCrewTree(allThreads, agents);
   const [assigning, setAssigning] = useState<VznAgent | null | undefined>(undefined);
   const [editing, setEditing] = useState<VznAgent | null | undefined>(undefined);
   const [addingCrew, setAddingCrew] = useState(false);
@@ -153,7 +163,7 @@ export function VznAgentsPage() {
                   className="grid min-w-0 gap-3 rounded-xl border bg-card p-4"
                 >
                   <header className="flex items-center gap-3">
-                    <AgentFace agent={agent} state={stateOf(agent)} size={40} animated />
+                    <LiveAgentFace agent={agent} own={own} size={40} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="truncate font-medium">{agent.label}</h3>
@@ -174,9 +184,12 @@ export function VznAgentsPage() {
                       <PencilIcon />
                     </Button>
                   </header>
-                  <p className="line-clamp-2 min-h-8 text-muted-foreground text-xs">
-                    {latest ? taskTitle(latest) : agent.description}
-                  </p>
+                  <div className="grid min-h-8 content-start gap-1.5">
+                    <p className="line-clamp-2 text-muted-foreground text-xs">
+                      {agent.description}
+                    </p>
+                    <CrewTaskPill task={crewCardTask(own)} />
+                  </div>
                   <div className="flex gap-2">
                     <Button
                       size="sm"
@@ -238,7 +251,7 @@ export function VznAgentsPage() {
           >
             <T>Recent activity</T>
           </SectionTitle>
-          <ActivityList threads={threads} agents={agents} limit={6} />
+          <ActivityList nodes={flattenCrewTree(crewTree)} limit={6} />
         </section>
       ) : null}
 
@@ -271,6 +284,7 @@ export function VznAgentsPage() {
           onApplyStyleToCrew={workspace.applyFaceStyle}
           onSave={workspace.saveAgent}
           onRemove={workspace.removeAgent}
+          crew={workspace.agents}
         />
       ) : null}
     </VznPage>
@@ -279,6 +293,40 @@ export function VznAgentsPage() {
 
 const ORBIT_X = 210;
 const ORBIT_Y = 84;
+
+/** The agent's current or last task, cut to one line, with the full title on hover. */
+function CrewTaskPill({ task }: { readonly task: CrewCardTask | null }) {
+  const gt = useGT();
+  if (!task) return null;
+  const label =
+    task.kind === "working"
+      ? gt("Working: {task}", { task: task.title })
+      : gt("Last: {task}", { task: task.title });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            variant={task.kind === "working" ? "warning" : "secondary"}
+            size="sm"
+            data-crew-task={task.kind}
+            className="min-w-0 max-w-full shrink cursor-default justify-start justify-self-start"
+          />
+        }
+      >
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{
+            backgroundColor: AGENT_STATE_TONE[task.kind === "working" ? "working" : "idle"],
+          }}
+        />
+        <span className="truncate">{label}</span>
+      </TooltipTrigger>
+      <TooltipPopup className="max-w-80">{task.title}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** The lead with the crew around it, and a box that hands the lead a task. */
 function LeadComposer({

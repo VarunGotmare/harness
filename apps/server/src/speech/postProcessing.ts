@@ -3,6 +3,8 @@ import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentHeroLinesRequest,
   type EnvironmentHeroLinesResult,
+  type EnvironmentSidekicksRequest,
+  type EnvironmentSidekicksResult,
   ProviderInstanceId,
   type EnvironmentSpeechPostProcessingRequest,
   type EnvironmentVoiceVisualizerRequest,
@@ -23,6 +25,7 @@ import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/Transc
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
 import { buildHeroLinesPrompt, parseHeroLinesReply } from "./heroLines.ts";
+import { buildSidekicksPrompt } from "./sidekicks.ts";
 import { buildVoiceVisualizerPrompt, parseVoiceVisualizerReply } from "./visualizer.ts";
 import { buildVoiceRoutePrompt, parseVoiceRouteReply } from "./voiceRoute.ts";
 
@@ -38,6 +41,9 @@ export class SpeechPostProcessing extends Context.Service<
     readonly generateHeroLines: (
       input: EnvironmentHeroLinesRequest,
     ) => Effect.Effect<EnvironmentHeroLinesResult, SpeechOperationError>;
+    readonly generateSidekicks: (
+      input: EnvironmentSidekicksRequest,
+    ) => Effect.Effect<EnvironmentSidekicksResult, SpeechOperationError>;
     readonly routeCommand: (
       input: EnvironmentVoiceRouteRequest,
     ) => Effect.Effect<EnvironmentVoiceRouteResult, SpeechOperationError>;
@@ -112,6 +118,23 @@ const make = Effect.gen(function* () {
           },
         });
         return { lines: parseHeroLinesReply(generated.transcription, input.avoid) };
+      },
+      Effect.scoped,
+      Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
+    ),
+    generateSidekicks: Effect.fn("SpeechPostProcessing.generateSidekicks")(
+      function* (input) {
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-sidekicks-" });
+        // Haiku, as for the hero lines: one cheap call per agent, saved to its roster.
+        const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+          cwd,
+          prompt: buildSidekicksPrompt(input),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: DEFAULT_CLAUDE_TEXT_GENERATION_MODEL,
+          },
+        });
+        return { reply: generated.transcription.slice(0, 32_000) };
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),

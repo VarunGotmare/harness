@@ -1,92 +1,23 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import * as Option from "effect/Option";
+import { useEffect, useState } from "react";
 
 import { useEnvironmentThread } from "../../state/threads";
+import {
+  holdDelay,
+  liveFromProjection,
+  withHeld,
+  type HeldLive,
+  type LiveVerb,
+} from "./liveStatus";
 
-export type LiveVerb =
-  | "thinking"
-  | "researching"
-  | "writing"
-  | "running"
-  | "delegating"
-  | "planning";
+export type { LiveVerb, TaskLive } from "./liveStatus";
 
-export interface TaskLive {
-  readonly verb: LiveVerb;
-  readonly detail: string;
-  /** Plan steps done out of all, when the agent made a plan. */
-  readonly progress: { readonly done: number; readonly total: number } | null;
-  readonly runOrdinal: number | null;
-  readonly tokens: number;
-}
-
-const firstLine = (text: string, max = 60) => {
-  const line = text.trim().split("\n")[0] ?? "";
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
-const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
-
-/** What a running task is doing right now, read from the latest item of its thread. */
-function liveFromProjection(
-  projection: OrchestrationV2ThreadProjection,
-  gt: ReturnType<typeof useGT>,
-): TaskLive {
-  const items = projection.turnItems;
-  const plan = items.findLast((item) => item.type === "todo_list");
-  const progress =
-    plan?.type === "todo_list" && plan.steps.length > 0
-      ? {
-          done: plan.steps.filter((step) => step.status === "completed").length,
-          total: plan.steps.length,
-        }
-      : null;
-  const runOrdinal = projection.runs.at(-1)?.ordinal ?? null;
-  const tokens = projection.providerTurns.reduce(
-    (sum, turn) => sum + (turn.tokenUsage?.outputTokens ?? 0) + (turn.tokenUsage?.inputTokens ?? 0),
-    0,
-  );
-  const base = { progress, runOrdinal, tokens };
-  const latest = items.findLast(
-    (item) =>
-      item.type !== "user_message" && item.type !== "checkpoint" && item.type !== "notification",
-  );
-  switch (latest?.type) {
-    case "web_search": {
-      const sources = latest.results?.length ?? 0;
-      return {
-        ...base,
-        verb: "researching",
-        detail:
-          sources > 0
-            ? gt("Searching the web · {count} sources", { count: sources })
-            : gt("Searching the web"),
-      };
-    }
-    case "file_search":
-      return { ...base, verb: "researching", detail: gt("Reading the codebase") };
-    case "file_change":
-      return {
-        ...base,
-        verb: "writing",
-        detail: gt("Editing {file}", { file: baseName(latest.fileName) }),
-      };
-    case "command_execution":
-      return { ...base, verb: "running", detail: firstLine(latest.input) };
-    case "subagent":
-    case "thread_created":
-      return { ...base, verb: "delegating", detail: gt("Coordinating the crew") };
-    case "todo_list":
-      return { ...base, verb: "planning", detail: gt("Planning the task") };
-    case "assistant_message":
-      return { ...base, verb: "writing", detail: gt("Writing the answer") };
-    default:
-      return { ...base, verb: "thinking", detail: gt("Thinking it through") };
-  }
-}
-
-/** Subscribes to a task's thread only while it runs, so idle agents cost nothing. */
+/**
+ * What a running task is doing, in plain words. Subscribes to the thread only while it runs, so
+ * idle agents and rows cost nothing.
+ */
 export function useTaskLive(thread: EnvironmentThreadShell | undefined, running: boolean) {
   const gt = useGT();
   const state = useEnvironmentThread(
@@ -94,7 +25,25 @@ export function useTaskLive(thread: EnvironmentThreadShell | undefined, running:
     running && thread ? thread.id : null,
   );
   const projection = Option.getOrNull(state.data);
-  return running && projection ? liveFromProjection(projection, gt) : null;
+  const next = running && projection ? liveFromProjection(projection, gt) : null;
+  const [shown, setShown] = useState<HeldLive | null>(null);
+  const verb = next?.verb ?? null;
+  const detail = next?.detail ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hold timer: a newer status replaces the one on screen only after that one has shown for LIVE_HOLD_MS, so fast tool calls do not flicker
+  useEffect(() => {
+    if (verb === null || detail === null) {
+      if (shown === null) return;
+      const timer = setTimeout(() => setShown(null), 0);
+      return () => clearTimeout(timer);
+    }
+    // Read in the effect, not during render: the clock only decides when the timer fires.
+    const now = new Date().getTime();
+    const wait = holdDelay(shown, { verb, detail }, now);
+    if (wait === null) return;
+    const timer = setTimeout(() => setShown({ verb, detail, since: now + wait }), wait);
+    return () => clearTimeout(timer);
+  }, [verb, detail, shown]);
+  return next === null ? null : withHeld(next, shown);
 }
 
 export function useLiveVerbLabel() {

@@ -28,6 +28,7 @@ export {
   postProcessEnvironmentTranscript,
   generateEnvironmentVoiceVisualizer,
   generateEnvironmentHeroLines,
+  generateEnvironmentSidekicks,
   routeEnvironmentVoiceCommand,
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,

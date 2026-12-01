@@ -61,7 +61,8 @@ const STATE_TONE: Record<TaskState, string> = {
   queued: "#9a9aa0",
   "needs-you": "#f0a33a",
   failed: "#f2667f",
-  completed: "#3ecf8e",
+  review: "#a78bfa",
+  finished: "#3ecf8e",
 };
 
 /** Tasks on the day they started, and routine runs on the days they will run. */
@@ -345,7 +346,7 @@ function Legend() {
         <T>Routine</T>
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="size-2 rounded-full" style={{ backgroundColor: STATE_TONE.completed }} />
+        <span className="size-2 rounded-full" style={{ backgroundColor: STATE_TONE.finished }} />
         <T>Task</T>
       </span>
     </span>
@@ -425,7 +426,8 @@ function AgendaRow({
     queued: gt("Queued"),
     "needs-you": gt("Needs you"),
     failed: gt("Failed"),
-    completed: gt("Completed"),
+    review: gt("In review"),
+    finished: gt("Finished"),
   };
   return (
     <button

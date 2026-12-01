@@ -9,6 +9,7 @@ import {
   isLiveSubagentShell,
   MessageId,
   NodeId,
+  ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpListScheduledTasksInput,
@@ -2084,6 +2085,176 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.deepEqual(yield* Ref.get(threadWaitBudgets), [scenario.budgetMs]);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
     }),
+  );
+
+  it.effect.each([
+    { tool: "delegate_task", unreadAtStart: false },
+    { tool: "t3_thread_wait", unreadAtStart: false },
+    { tool: "delegate_task", unreadAtStart: true },
+    { tool: "t3_thread_wait", unreadAtStart: true },
+  ] as const)(
+    "ends a $tool wait early for the user's steer (unread at start: $unreadAtStart)",
+    ({ tool, unreadAtStart }) =>
+      Effect.gen(function* () {
+        const watching = yield* Deferred.make<void>();
+        const steers = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned",
+          providerInstanceId: codexInstanceId,
+          driver: "codex",
+          childThreadId,
+          model: "gpt-5.4",
+          status: "running",
+          result: null,
+        };
+        const childRun = { id: RunId.make("run:mcp-steer-child"), ordinal: 1, status: "running" };
+        const steerItem = (
+          sequence: number,
+          item: {
+            readonly createdBy: string;
+            readonly startedAt: DateTime.Utc;
+            readonly status: string;
+          },
+        ) => ({
+          id: `item:steer-${sequence}`,
+          type: "user_message",
+          inputIntent: "steer",
+          creationSource: item.createdBy === "user" ? "web" : "mcp",
+          ...item,
+        });
+        // Sent before the wait: one the agent already read, and, in one case, one it has not.
+        const earlierSteers = [
+          steerItem(0, {
+            createdBy: "user",
+            startedAt: DateTime.makeUnsafe(0),
+            status: "completed",
+          }),
+          ...(unreadAtStart
+            ? [
+                steerItem(-1, {
+                  createdBy: "user",
+                  startedAt: DateTime.makeUnsafe(0),
+                  status: "pending",
+                }),
+              ]
+            : []),
+        ];
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            assertProviderInstanceEnabled: () => Effect.void,
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? ({ ...parentProjection([task]), turnItems: earlierSteers } as never)
+                  : ({ ...childProjection, runs: [childRun] } as never),
+              ),
+            getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+            getProjectThreadRecords: () =>
+              Effect.succeed({ ...childProjection, runs: [childRun] } as never),
+            getThreadEventSequence: () => Effect.succeed(0),
+            delegatedTaskResultPending: () => Effect.succeed(false),
+            streamStoredEventsFrom: (input) =>
+              input?.threadId === parentThreadId && input.eventType === "turn-item.updated"
+                ? Stream.fromEffect(Deferred.succeed(watching, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.fromQueue(steers)),
+                  )
+                : Stream.never,
+            // Neither the task nor the thread finishes on its own.
+            waitForThread: () => Effect.never,
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                } as never),
+              ),
+          }),
+          ServerSettings.layerTest(),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        const steer = (sequence: number, item: Parameters<typeof steerItem>[1]) =>
+          Queue.offer(steers, {
+            sequence,
+            event: {
+              type: "turn-item.updated",
+              threadId: parentThreadId,
+              payload: steerItem(sequence, item),
+            },
+          } as unknown as OrchestrationV2StoredEvent);
+        yield* TestClock.adjust(Duration.seconds(10));
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const waiting = yield* (
+            tool === "delegate_task"
+              ? service.delegateTask(scope, { task: "Review the change.", mode: "wait" })
+              : service.waitForThread(scope, { threadId: childThreadId })
+          ).pipe(Effect.forkChild);
+          if (!unreadAtStart) {
+            yield* Effect.raceFirst(
+              Deferred.await(watching),
+              Fiber.await(waiting).pipe(Effect.flatMap((exit) => Effect.die(exit))),
+            );
+            // A read update to a steer sent before the wait, and an agent's message, do not end it.
+            yield* steer(1, {
+              createdBy: "user",
+              startedAt: DateTime.makeUnsafe(0),
+              status: "completed",
+            });
+            yield* steer(2, {
+              createdBy: "agent",
+              startedAt: yield* DateTime.now,
+              status: "pending",
+            });
+            yield* TestClock.adjust(Duration.seconds(1));
+            assert.isUndefined(waiting.pollUnsafe());
+            yield* steer(3, {
+              createdBy: "user",
+              startedAt: yield* DateTime.now,
+              status: "completed",
+            });
+          }
+          // An unread steer from before the wait ends it at once, with no event during it.
+          const result = yield* Fiber.join(waiting);
+          assert.include(result, { newUserMessage: true });
+          assert.include(result.next, ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT);
+          if (tool === "delegate_task") {
+            assert.include(result, { taskId, status: "running", waitTimedOut: false });
+            // The task keeps running, so its completion still wakes the parent.
+            assert.include((yield* Ref.get(dispatched)).at(-1), {
+              type: "delegated_task.wake-policy",
+              completionWake: "always",
+            });
+          } else {
+            assert.include(result, {
+              threadId: childThreadId,
+              runId: childRun.id,
+              status: "running",
+              timedOut: false,
+            });
+          }
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
   );
 
   it.effect("leaves a result undelivered when the caller goes away after its wait times out", () =>

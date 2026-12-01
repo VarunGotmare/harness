@@ -795,7 +795,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   };
 }
 
-const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
+const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ?? 3;
 
 function AutoSettleDaysInput({
   value,
@@ -1475,6 +1475,7 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="activity" title={gt("Activity")}>
         <ToolCallVisibilityRow />
+        <CollapseAgentWorkRow />
       </SettingsSection>
 
       <SettingsSection id="screen-reader" title={gt("Screen reader")}>
@@ -1536,6 +1537,38 @@ function ToolCallVisibilityRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function CollapseAgentWorkRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...setting("collapse-agent-work")}
+      description={gt(
+        "Fold an agent's tool calls and in-between notes into one Worked for row, even while it works. Turn off to show every step expanded. Answers, questions, and approvals always show.",
+      )}
+      resetAction={
+        settings.collapseAgentWork !== DEFAULT_UNIFIED_SETTINGS.collapseAgentWork ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset collapse agent work to default")}
+            onClick={() =>
+              updateSettings({ collapseAgentWork: DEFAULT_UNIFIED_SETTINGS.collapseAgentWork })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings.collapseAgentWork}
+          onCheckedChange={(checked) => updateSettings({ collapseAgentWork: checked })}
+          aria-label={gt("Collapse agent work")}
+        />
       }
     />
   );
@@ -2143,7 +2176,9 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt("Sidebar threads with no activity for this long settle automatically.")}
+            description={gt(
+              "Threads in review with no activity for this long move to Finished. Off keeps them until you resolve them.",
+            )}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (

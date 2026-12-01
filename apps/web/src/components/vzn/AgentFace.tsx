@@ -4,16 +4,21 @@ import { cn } from "~/lib/utils";
 
 import type { AccessoryId, AgentState, FaceId, ShapeId, VznAgent } from "./agents";
 import { AGENT_STATE_TONE } from "./agents";
+import { moodForState, type AgentMood } from "./moods";
 import {
+  drawMoodLayer,
   drawPortraitLayers,
   faceOnly,
   faceShape,
   portraitRuns,
   type FaceShape,
   type FxStyle,
+  type PortraitGrid,
+  type PortraitMood,
   type PortraitRun,
   type PortraitSpec,
 } from "./portraits/portrait";
+import type { ShipScale } from "./shipMoments";
 
 type Pixels = ReadonlyArray<readonly [number, number]>;
 
@@ -416,16 +421,130 @@ const X_EYES: Pixels = [
   [7, 5],
 ];
 
-function featuresFor(face: FaceId, state: AgentState): Pixels {
+const SWEAT = "#7cc8ff";
+const ZZZ = "#c8c8d0";
+const SPARK = "#c6f432";
+
+// Mood faces: the eyes and mouth swap, and a mark (sweat, "z", a spark) sits off the head.
+const MOOD_FEATURES: Partial<Record<AgentMood, Pixels>> = {
+  focused: [[2, 2], [3, 3], [7, 2], [6, 3], [3, 4], [6, 4], ...FLAT],
+  patient: [[2, 4], [3, 3], [4, 4], [5, 4], [6, 3], [7, 4], ...FLAT],
+  sweating: [...DOT_EYES, [2, 7], [3, 6], [4, 7], [5, 6], [6, 7], [7, 6]],
+  smug: [
+    [2, 3],
+    [3, 3],
+    [3, 4],
+    [6, 3],
+    [7, 3],
+    [7, 4],
+    [4, 7],
+    [5, 7],
+    [6, 7],
+    [7, 6],
+  ],
+  asleep: [
+    [2, 4],
+    [3, 4],
+    [6, 4],
+    [7, 4],
+    [5, 7],
+  ],
+};
+
+const MOOD_MARKS: Partial<Record<AgentMood, ReadonlyArray<Layer>>> = {
+  patient: [
+    [
+      ZZZ,
+      [
+        [7, -1],
+        [9, -1],
+        [11, -1],
+      ],
+    ],
+  ],
+  sweating: [
+    [
+      SWEAT,
+      [
+        [9, 0],
+        [9, 1],
+        [10, 1],
+        [9, 2],
+        [10, 2],
+      ],
+    ],
+    ["#e6f6ff", [[8, 1]]],
+  ],
+  smug: [
+    [
+      SPARK,
+      [
+        [10, -2],
+        [9, -1],
+        [10, -1],
+        [11, -1],
+        [10, 0],
+      ],
+    ],
+  ],
+  asleep: [
+    [
+      ZZZ,
+      [
+        [9, -3],
+        [10, -3],
+        [11, -3],
+        [10, -2],
+        [9, -1],
+        [10, -1],
+        [11, -1],
+      ],
+    ],
+  ],
+};
+
+/** The eyes and mouth for a face in a mood. Exported for tests. */
+export function featuresFor(face: FaceId, mood: AgentMood): Pixels {
   // Starter crew definitions name a character, not a face, so an unknown id falls back.
   const base = FACES[face] ?? FACES.smile;
-  if (state === "blocked") return [...X_EYES, ...FROWN];
-  if (state === "needs-you") {
+  if (mood === "blocked") return [...X_EYES, ...FROWN];
+  if (mood === "needs-you") {
     // Keep the eyes, swap the mouth for a worried one.
     return [...base.filter(([, y]) => y < 6), ...FROWN];
   }
-  return base;
+  return MOOD_FEATURES[mood] ?? base;
 }
+
+const featureCache = new Map<string, { eyes: Pixels; mouth: Pixels }>();
+
+// Faces re-render on every tick of the crew; their pixels only change with the mood.
+function featurePixels(face: FaceId, mood: AgentMood, shape: ShapeId) {
+  const key = `${face}|${mood}|${shape}`;
+  let cached = featureCache.get(key);
+  if (!cached) {
+    const spans = SHAPES[shape];
+    const features = featuresFor(face, mood).filter(([x, y]) => inside(spans, x, y));
+    cached = {
+      eyes: features.filter(([, y]) => y < 6),
+      mouth: features.filter(([, y]) => y >= 6),
+    };
+    featureCache.set(key, cached);
+  }
+  return cached;
+}
+
+/** Failing and stuck faces carry the red dot; a face waiting on you carries the amber one. */
+function badgeTone(mood: AgentMood) {
+  if (mood === "needs-you") return AGENT_STATE_TONE["needs-you"];
+  return mood === "blocked" || mood === "sweating" ? AGENT_STATE_TONE.blocked : null;
+}
+
+const isPortraitMood = (mood: AgentMood): mood is PortraitMood =>
+  mood === "focused" ||
+  mood === "patient" ||
+  mood === "sweating" ||
+  mood === "smug" ||
+  mood === "asleep";
 
 const BLINKS = new Set<FaceId>(["smile", "grin", "calm", "cat"]);
 
@@ -441,6 +560,8 @@ const pixel = (fill: string, opacity: string, key: string, x: number, y: number)
 );
 
 interface PortraitRuns {
+  readonly grid: PortraitGrid;
+  readonly moods: Map<PortraitMood, ReadonlyArray<PortraitRun>>;
   readonly base: ReadonlyArray<PortraitRun>;
   readonly blink: ReadonlyArray<PortraitRun>;
   readonly fx?: { readonly style: FxStyle; readonly runs: ReadonlyArray<PortraitRun> };
@@ -462,6 +583,8 @@ function runsFor(spec: PortraitSpec, shape: FaceShape): PortraitRuns {
   if (cached) return cached;
   const layers = drawPortraitLayers(spec, shape);
   const runs: PortraitRuns = {
+    grid: layers.base,
+    moods: new Map(),
     base: portraitRuns(layers.base),
     blink: portraitRuns(layers.blink),
     ...(layers.fx ? { fx: { style: layers.fx.style, runs: portraitRuns(layers.fx.grid) } } : {}),
@@ -476,6 +599,15 @@ function runsFor(spec: PortraitSpec, shape: FaceShape): PortraitRuns {
   };
   byShape.set(spec, runs);
   return runs;
+}
+
+function moodRuns(spec: PortraitSpec, runs: PortraitRuns, mood: PortraitMood) {
+  let drawn = runs.moods.get(mood);
+  if (!drawn) {
+    drawn = portraitRuns(drawMoodLayer(mood, spec, runs.grid));
+    runs.moods.set(mood, drawn);
+  }
+  return drawn;
 }
 
 const runRects = (runs: ReadonlyArray<PortraitRun>) =>
@@ -495,6 +627,8 @@ export function PortraitFace({
   spec,
   shape = faceShape(undefined),
   state = "idle",
+  mood = moodForState(state),
+  celebrate = null,
   size = 20,
   animated = false,
   className,
@@ -503,6 +637,9 @@ export function PortraitFace({
   readonly spec: PortraitSpec;
   readonly shape?: FaceShape;
   readonly state?: AgentState;
+  readonly mood?: AgentMood;
+  /** Plays the signature move big, for a ship moment of this size. */
+  readonly celebrate?: ShipScale | null;
   readonly size?: number;
   readonly animated?: boolean;
   readonly className?: string | undefined;
@@ -510,30 +647,36 @@ export function PortraitFace({
 }) {
   // Small slots show just the face; a neck only reads at a size where there is room for it.
   const runs = runsFor(spec, size < 32 ? faceOnly(shape) : shape);
-  const flagged = state === "blocked" || state === "needs-you";
+  const tone = badgeTone(mood);
+  const playing = animated || celebrate !== null;
   return (
     <svg
       aria-hidden
       className={cn("vzn-face vzn-portrait shrink-0", className)}
-      data-animated={animated || undefined}
+      data-animated={playing || undefined}
+      data-mood={mood}
+      data-ship={celebrate ?? undefined}
       data-state={state}
       height={size}
       shapeRendering="crispEdges"
       style={
-        animated ? ({ "--vzn-delay": delayFor(name ?? "portrait") } as CSSProperties) : undefined
+        playing ? ({ "--vzn-delay": delayFor(name ?? "portrait") } as CSSProperties) : undefined
       }
       viewBox="0 0 24 24"
       width={size}
     >
       <g className="vzn-body">
         {runRects(runs.base)}
-        {animated ? <g className="vzn-blink">{runRects(runs.blink)}</g> : null}
-        {animated && runs.fx ? (
+        {isPortraitMood(mood) ? (
+          <g className="vzn-mood">{runRects(moodRuns(spec, runs, mood))}</g>
+        ) : null}
+        {animated && mood !== "asleep" ? <g className="vzn-blink">{runRects(runs.blink)}</g> : null}
+        {playing && runs.fx ? (
           <g className="vzn-fx" data-fx={runs.fx.style}>
             {runRects(runs.fx.runs)}
           </g>
         ) : null}
-        {animated && runs.frames
+        {playing && runs.frames
           ? runs.frames.map((frame, index, frames) => (
               <g
                 className="vzn-fx"
@@ -546,9 +689,9 @@ export function PortraitFace({
             ))
           : null}
       </g>
-      {flagged ? (
+      {tone ? (
         <rect
-          fill={AGENT_STATE_TONE[state]}
+          fill={tone}
           height={6}
           rx={3}
           stroke="var(--color-background)"
@@ -566,6 +709,8 @@ export function PortraitFace({
 export function AgentFace({
   agent,
   state = "idle",
+  mood = moodForState(state),
+  celebrate = null,
   size = 20,
   animated = false,
   className,
@@ -575,6 +720,10 @@ export function AgentFace({
       readonly name?: string;
     };
   readonly state?: AgentState;
+  /** The expression to wear; it follows `state` when left out. */
+  readonly mood?: AgentMood;
+  /** Plays the signature move big, for a ship moment of this size. */
+  readonly celebrate?: ShipScale | null;
   readonly size?: number;
   readonly animated?: boolean;
   readonly className?: string;
@@ -585,6 +734,8 @@ export function AgentFace({
         spec={agent.portraitSpec}
         {...(agent.faceShape ? { shape: agent.faceShape } : {})}
         state={state}
+        mood={mood}
+        celebrate={celebrate}
         size={size}
         animated={animated}
         className={className}
@@ -592,27 +743,32 @@ export function AgentFace({
       />
     );
   }
-  const spans = SHAPES[agent.shapeId ?? "round"];
+  const shapeId = agent.shapeId ?? "round";
+  const spans = SHAPES[shapeId];
   const accessory =
     agent.accessoryId === undefined || agent.accessoryId === "none"
       ? null
       : ACCESSORIES[agent.accessoryId];
   const onBody = ([x, y]: readonly [number, number]) => inside(spans, x, y);
-  const features = featuresFor(agent.faceId, state).filter(onBody);
+  const features = featurePixels(agent.faceId, mood, shapeId);
+  const marks = MOOD_MARKS[mood];
+  const playing = animated || celebrate !== null;
   const ink = "var(--color-black)";
   return (
     <svg
       aria-hidden
       className={cn("vzn-face shrink-0", className)}
-      data-animated={animated || undefined}
-      data-blink={(animated && BLINKS.has(agent.faceId)) || undefined}
+      data-animated={playing || undefined}
+      data-blink={(playing && mood === "idle" && BLINKS.has(agent.faceId)) || undefined}
       data-face={agent.faceId}
+      data-mood={mood}
+      data-ship={celebrate ?? undefined}
       data-state={state}
       height={size}
       overflow="visible"
       shapeRendering="crispEdges"
       style={
-        animated
+        playing
           ? ({ "--vzn-delay": delayFor(agent.name ?? agent.faceId) } as CSSProperties)
           : undefined
       }
@@ -638,18 +794,21 @@ export function AgentFace({
           pixel("var(--color-white)", "0.55", `h${x}-${y}`, x, y),
         )}
         <g className="vzn-eyes">
-          {features
-            .filter(([, y]) => y < 6)
-            .map(([x, y]) => pixel(ink, "0.88", `e${x}-${y}`, x, y))}
+          {features.eyes.map(([x, y]) => pixel(ink, "0.88", `e${x}-${y}`, x, y))}
         </g>
         <g className="vzn-mouth">
-          {features
-            .filter(([, y]) => y >= 6)
-            .map(([x, y]) => pixel(ink, "0.88", `m${x}-${y}`, x, y))}
+          {features.mouth.map(([x, y]) => pixel(ink, "0.88", `m${x}-${y}`, x, y))}
         </g>
         {accessory?.flatMap(([fill, pixels], layer) =>
           pixels.map(([x, y]) => pixel(fill, "1", `a${layer}-${x}-${y}`, x, y)),
         )}
+        {marks ? (
+          <g className="vzn-mood">
+            {marks.flatMap(([fill, pixels], layer) =>
+              pixels.map(([x, y]) => pixel(fill, "1", `k${layer}-${x}-${y}`, x, y)),
+            )}
+          </g>
+        ) : null}
       </g>
     </svg>
   );

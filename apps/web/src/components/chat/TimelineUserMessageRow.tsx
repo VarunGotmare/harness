@@ -38,7 +38,6 @@ import {
   EyeIcon,
   type LucideIcon,
   MessagesSquareIcon,
-  Redo2Icon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
@@ -83,6 +82,7 @@ import { markdownProseDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
+import { VznDelegateResultGate } from "../vzn/VznDelegateResultCard";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
@@ -282,6 +282,13 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
 
 function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const projectedThreadId = row.projectedItem?.item.threadId;
+  const plain =
+    resolveUserMessagePresentation(row.message).attribution === "automation" ? (
+      <AutomationMessageRow row={row} />
+    ) : (
+      <UserTimelineRow row={row} />
+    );
   return ctx.workflowOpening?.messageId === row.message.id ? (
     <WorkflowOpeningBlock
       opening={ctx.workflowOpening}
@@ -290,10 +297,19 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
         ctx.onOpenThread(ThreadId.make(threadId), undefined, intent)
       }
     />
-  ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-    <AutomationMessageRow row={row} />
+  ) : row.message.createdBy === "agent" &&
+    row.message.text.startsWith("Delegated task ") &&
+    projectedThreadId !== undefined ? (
+    // The gate shows cards only for the server's own delegated-completion messages.
+    <VznDelegateResultGate
+      threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, projectedThreadId)}
+      messageId={row.message.id}
+      text={row.message.text}
+      createdAt={row.message.createdAt}
+      fallback={plain}
+    />
   ) : (
-    <UserTimelineRow row={row} />
+    plain
   );
 }
 
@@ -1154,22 +1170,28 @@ function UserMessageIntentMarker({
   return (
     <SharedTooltipTrigger
       render={
-        <div
-          className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
+        <span
+          className="me-1 inline-flex cursor-default select-none items-center gap-1.5 self-end text-2xs leading-none text-muted-foreground/70"
           data-user-message-intent={intent}
         />
       }
       label={
         unread
           ? gt(
-              "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+              "Waiting for the agent to read this. It reads steers between steps, after a running command finishes. To have it read a message right away, send it with Interrupt and send (Alt/Option-click Send).",
             )
           : intent === "promoted_queued_to_steer"
             ? gt("Originally queued, then promoted to steer the active turn")
             : gt("Steered the active turn")
       }
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          unread ? "bg-warning" : "bg-muted-foreground/50",
+        )}
+      />
       {unread
         ? gt("Steer · waiting to be read")
         : gt("Steer", { $context: "noun, a message that steers the running turn" })}
