@@ -41,6 +41,11 @@ function groupReactions(reactions: Reactions) {
   return [...groups];
 }
 
+/** How many reacted with one emoji: you, VZN, or both. */
+export function reactionCount(by: { readonly user: boolean; readonly agent: boolean }): number {
+  return Number(by.user) + Number(by.agent);
+}
+
 /** Reactions on a message, from the user and from agents. A click toggles the user's own. */
 export function MessageReactionChips({
   messageId,
@@ -82,7 +87,7 @@ export function MessageReactionChips({
             label={who}
           >
             <span aria-hidden>{emoji}</span>
-            {by.user && by.agent ? <span className="tabular-nums">2</span> : null}
+            <span className="tabular-nums">{reactionCount(by)}</span>
           </SharedTooltipTrigger>
         );
       })}

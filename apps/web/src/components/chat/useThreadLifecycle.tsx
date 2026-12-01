@@ -50,7 +50,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
+import { AlarmClockIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
@@ -674,17 +674,16 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       />
     )
   ) : activeThreadSettled ? (
+    // A quiet system line; the banner above the composer carries Reopen.
     <ThreadStatusLine
-      icon={<CheckCircle2Icon />}
       label={
         settledAt
-          ? gt("Settled {time}", { time: formatRelativeTimeLabel(settledAt, undefined, messages) })
-          : gt("Settled", { $context: "thread status" })
+          ? gt("Resolved this thread · {time}", {
+              time: formatRelativeTimeLabel(settledAt, undefined, messages),
+            })
+          : gt("Resolved this thread")
       }
       clockMinute={nowMinute}
-      actionLabel={isUnsettling ? gt("Un-settling...") : gt("Un-settle")}
-      actionDisabled={!canTriageThread || isUnsettling}
-      onAction={() => void handleUnsettleActiveThreadStable()}
     />
   ) : activeThreadWokeVisible ? (
     <ThreadStatusLine
@@ -768,5 +767,12 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
     threadStatusLine,
+    resolvedThread: activeThreadSettled
+      ? {
+          reopening: isUnsettling,
+          reopenDisabled: !canTriageThread,
+          onReopen: handleUnsettleActiveThreadStable,
+        }
+      : null,
   };
 }

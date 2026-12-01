@@ -15,6 +15,10 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { ChoiceOptionRowContent } from "./ChoiceCard";
+import { choiceIndexForKey } from "./choiceCard.logic";
+
+const PENDING_QUESTION_CARD_SELECTOR = "[data-pending-user-input-card]";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -166,8 +170,16 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         return;
       }
       const digit = Number.parseInt(event.key, 10);
-      if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
-      const optionIndex = digit - 1;
+      // Letters are ordinary typing, so they answer only while focus is inside this card.
+      const focusInCard =
+        target instanceof Element && target.closest(PENDING_QUESTION_CARD_SELECTOR) !== null;
+      const optionIndex =
+        !Number.isNaN(digit) && digit >= 1 && digit <= 9
+          ? digit - 1
+          : activeQuestion.multiSelect || !focusInCard
+            ? null
+            : choiceIndexForKey(event.key, activeQuestion.options.length);
+      if (optionIndex === null) return;
       if (optionIndex >= activeQuestion.options.length) return;
       const option = activeQuestion.options[optionIndex];
       if (!option) return;
@@ -195,6 +207,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   return (
     <Collapsible
+      data-pending-user-input-card=""
       dir={promptDirection}
       open={!isCollapsed}
       onOpenChange={(open) => {
@@ -283,20 +296,23 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                  isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                  activeQuestion.multiSelect
+                    ? "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25"
+                    : "group flex w-full items-start gap-3 rounded-lg py-2 ps-2 pe-2 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                  isSelected
+                    ? activeQuestion.multiSelect
+                      ? "text-foreground"
+                      : "bg-muted/40 text-foreground"
+                    : "text-foreground/70 hover:bg-muted/30",
                   (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                   !disabled && !isResponding && "cursor-pointer",
                 );
-                // The h-5 slots match the label's line box, so the indicator and shortcut stay on its first line.
-                const content = (
+                // Single-select rows read as lettered choices (A, B, C…) with a check on the pick;
+                // multi-select keeps its checkboxes. Digits and letters both pick an option.
+                const content = activeQuestion.multiSelect ? (
                   <>
                     <span className="pointer-events-none flex h-5 shrink-0 items-center">
-                      {activeQuestion.multiSelect ? (
-                        <CheckboxMark checked={isSelected} variant="contrast" />
-                      ) : (
-                        <OptionRadio checked={isSelected} />
-                      )}
+                      <CheckboxMark checked={isSelected} variant="contrast" />
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
@@ -317,6 +333,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       </span>
                     ) : null}
                   </>
+                ) : (
+                  <ChoiceOptionRowContent
+                    index={index}
+                    option={option}
+                    chosen={isSelected}
+                    trailing={<span className="w-1" />}
+                  />
                 );
                 // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
                 return (
@@ -338,7 +361,10 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         cwd={cwd}
                         threadRef={threadRef}
                         lineBreaks
-                        className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
+                        className={cn(
+                          "pe-2 pb-1.5 text-xs text-foreground/70",
+                          activeQuestion.multiSelect ? "ps-9 sm:ps-8" : "ps-11",
+                        )}
                       />
                     ) : null}
                   </div>
@@ -351,21 +377,3 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     </Collapsible>
   );
 });
-
-// Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
-// RadioGroup, whose arrow keys select options and would trip the single-select auto-advance.
-function OptionRadio({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
-        checked ? "shadow-none" : "shadow-xs/5",
-      )}
-    >
-      {checked ? (
-        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
-      ) : null}
-    </span>
-  );
-}

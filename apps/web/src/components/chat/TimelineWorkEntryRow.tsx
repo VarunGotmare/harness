@@ -85,6 +85,8 @@ import {
 import { actionCardFor } from "../vzn/actionCards";
 import { VznSpaceUpdateCard } from "../vzn/VznSpaceUpdateCard";
 import { VznActionCardRow } from "../vzn/VznActionCard";
+import { ChoiceCard } from "./ChoiceCard";
+import { questionCardsFor } from "./choiceCard.logic";
 
 export function useThreadReadTarget(entry: TimelineWorkEntry, environmentId: EnvironmentId) {
   const rawThreadId = threadReadTargetId(entry);
@@ -246,6 +248,25 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   const projectedItem = props.workEntry.projectedItem;
   if (projectedItem && actionCardFor(item)) {
     return <VznActionCardRow id={props.workEntry.id} projectedItem={projectedItem} />;
+  }
+  const questionCards = item?.type === "user_input_request" ? questionCardsFor(item) : null;
+  if (questionCards !== null) {
+    return (
+      <div
+        className="grid gap-2 py-1"
+        data-work-entry-id={props.workEntry.id}
+        data-question-cards=""
+      >
+        {questionCards.map((card) => (
+          <ChoiceCard
+            key={card.id}
+            question={card.question}
+            options={card.options}
+            state={card.state}
+          />
+        ))}
+      </div>
+    );
   }
   if (item?.type === "notification" && item.source.kind === "space_threads") {
     return (
