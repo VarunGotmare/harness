@@ -36,6 +36,9 @@ import { spaceOfThread, useRouteThread, useSpaceProjectKeys } from "./SpaceParts
 import { listSpaces } from "./spaces";
 import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { CrewTree } from "./VznCrewTree";
+import { crewNodeIsLive } from "./crewTree";
+import { useCrewTree } from "./useCrewTree";
 import { HandoffPreview } from "./VznHandoffBoard";
 import { VznAgentToasts } from "./VznApprovals";
 import { setVznPrefs, useVznPrefs } from "./vznPrefs";
@@ -410,6 +413,7 @@ function AgentDialogHost() {
         onApplyStyleToCrew={workspace.applyFaceStyle}
         onSave={workspace.saveAgent}
         onRemove={workspace.removeAgent}
+        crew={workspace.agents}
       />
     </>
   );
@@ -418,8 +422,15 @@ function AgentDialogHost() {
 /** The right-hand agents panel from the reference: who is active, who is ready, and the run. */
 export function VznAgentsRail() {
   const gt = useGT();
-  const { agents, allThreads, byAgent, threads } = useAgentWorkspace();
+  const { agents, allThreads, byAgent, threads, sendToThread } = useAgentWorkspace();
   const handoffs = listHandoffs(threads, allThreads, agents);
+  // Each agent's live helpers, nested under it: sidekicks, native subagents and handed-on work.
+  const crewTree = useCrewTree(allThreads, agents);
+  const liveTree = crewTree.filter(crewNodeIsLive);
+  const helpersOf = (agent: VznAgent) =>
+    liveTree
+      .filter((node) => node.agent?.name === agent.name)
+      .flatMap((node) => node.children.filter(crewNodeIsLive));
   const route = useRouteThread();
   const [openPreference, setOpenPreference] = useLocalStorage(
     "vzn:agents-rail-open",
@@ -512,9 +523,19 @@ export function VznAgentsRail() {
                   <Var>{group.list.length}</Var>
                 </span>
               </h3>
-              {group.list.map((agent) => (
-                <AgentPresence key={agent.name} agent={agent} own={byAgent.get(agent.name) ?? []} />
-              ))}
+              {group.list.map((agent) => {
+                const helpers = helpersOf(agent);
+                return (
+                  <div key={agent.name} className="grid">
+                    <AgentPresence agent={agent} own={byAgent.get(agent.name) ?? []} />
+                    {helpers.length > 0 ? (
+                      <div className="ml-4 border-l pl-1.5" data-crew-tree="rail">
+                        <CrewTree nodes={helpers} compact onSend={sendToThread} />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </section>
           ) : null,
         )}

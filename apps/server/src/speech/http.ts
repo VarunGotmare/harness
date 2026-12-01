@@ -292,6 +292,23 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "generateSidekicks",
+        Effect.fn("environment.vzn.generateSidekicks")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* postProcessing
+            .generateSidekicks(args.payload)
+            .pipe(
+              Effect.catch((error) =>
+                failEnvironmentInternal(
+                  "internal_error",
+                  error,
+                  isTextGenerationError(error.cause) ? error.cause.detail : undefined,
+                ),
+              ),
+            );
+        }),
+      )
+      .handle(
         "routeCommand",
         Effect.fn("environment.voice.routeCommand")(function* (args) {
           yield* guard(args.endpoint.name);

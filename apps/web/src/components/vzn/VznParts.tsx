@@ -46,6 +46,7 @@ import {
   type VznAgent,
 } from "./agents";
 import { CharacterPicker, type CustomFaces } from "./portraits/CharacterPicker";
+import { SidekickRosterEditor } from "./sidekicks/SidekickRosterEditor";
 import { characterSkin } from "./portraits/characters";
 import { getVznPrefs } from "./vznPrefs";
 
@@ -368,10 +369,13 @@ export function AgentEditorDialog({
   onApplyStyleToCrew,
   onSave,
   onRemove,
+  crew = [],
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly agent: VznAgent | null;
+  /** The rest of the crew, whose names sidekicks must not take. */
+  readonly crew?: ReadonlyArray<VznAgent>;
   readonly directory: string | null;
   readonly sharedWithInstalledApp: boolean;
   readonly customFaces: CustomFaces;
@@ -638,6 +642,12 @@ export function AgentEditorDialog({
                 ))}
               </div>
             </div>
+            <SidekickRosterEditor
+              agent={preview}
+              crew={crew}
+              customFaces={customFaces}
+              onChange={(sidekicks) => set({ sidekicks })}
+            />
             <label className="grid gap-1 text-xs">
               <span className="text-muted-foreground">
                 <T>When to use it</T>

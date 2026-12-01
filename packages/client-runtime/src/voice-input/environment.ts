@@ -7,6 +7,7 @@ import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
   EnvironmentHeroLinesRequest,
+  EnvironmentSidekicksRequest,
   EnvironmentSpeechModelDownload,
   EnvironmentVoiceRouteRequest,
   SettingsSecretValue,
@@ -320,6 +321,20 @@ export const generateEnvironmentHeroLines = (
     path: (urls) => urls.generateHeroLines(),
     timeoutMs: 60_000,
     run: ({ client, headers }) => client.generateHeroLines({ headers, payload }),
+  });
+
+/** Asks a small model on `prepared` to design a crew agent's sidekicks; the reply is raw JSON text. */
+export const generateEnvironmentSidekicks = (
+  prepared: PreparedConnection,
+  payload: EnvironmentSidekicksRequest,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.generateSidekicks(),
+    timeoutMs: 90_000,
+    run: ({ client, headers }) => client.generateSidekicks({ headers, payload }),
   });
 
 /** Asks a provider on `prepared` where a spoken popup command goes and what to post there. */
