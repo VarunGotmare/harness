@@ -5,6 +5,8 @@ import * as DateTime from "effect/DateTime";
 import {
   isSpaceFolder,
   relaysToSpace,
+  spaceRosterNotification,
+  spaceRosterWakeText,
   spaceThreadUpdate,
   spaceUpdateNotification,
   spaceUpdateWakeText,
@@ -128,5 +130,20 @@ describe("space update", () => {
     expect(text.indexOf("Done:")).toBeLessThan(text.indexOf("Still working:"));
     expect(text).toContain('- "Fix login" (threadId a): Opened PR #12');
     expect(text).not.toContain("Failed:");
+  });
+
+  it("lists every thread again after the orchestrator compacts, as a quiet row", () => {
+    const text = spaceRosterWakeText(updates);
+    expect(text).toContain("compacted");
+    expect(text).toContain('- "Pick a logo" (threadId b)');
+    expect(text).toContain('- "Write docs" (threadId c)');
+    expect(spaceRosterNotification(updates)).toEqual({
+      source: { kind: "system" },
+      outcome: "updated",
+      summary: "Caught up on 3 Space threads after compacting",
+    });
+    expect(spaceRosterNotification([updates[0]]).summary).toBe(
+      "Caught up on 1 Space thread after compacting",
+    );
   });
 });
