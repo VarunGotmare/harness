@@ -492,10 +492,14 @@ function memoryForPrompt(memory: string): string {
   return `It is too long to include whole. Its newest lines say (read the file for the rest):\n${newest}`;
 }
 
+/** The fenced block a Space's main chat answers a status question with; the chat shows a live card. */
+const SPACE_STATUS_FENCE = "vzn-status";
+
 /** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */
 export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
   "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
-  "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a live card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  `Keep every reply here to 1-3 short sentences. The user sees which thread a reply is about above it, so never restate a thread's report; details stay in the thread. When the user asks for status, answer with one sentence and a \`${SPACE_STATUS_FENCE}\` block instead of a list: \`{"summary":"One thing is moving and nothing needs you.","threads":[{"threadId":"…","state":"working","note":"short one-liner"}]}\`. state is working, waiting (needs the user or failed), parked (finished, waiting for review) or done. The card stays live: rows strike through as threads finish.`,
 ].join("\n\n");
 
 function projectNotesInstructions(notes: {

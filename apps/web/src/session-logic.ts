@@ -14,7 +14,7 @@ import {
   type ToolActivitySurface,
   type ToolActivityIcon,
   type ToolActivitySource,
-  type ThreadId,
+  ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
@@ -27,6 +27,7 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
+  threadSendFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
@@ -132,6 +133,8 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+      /** Set when the agent sent the text to another thread with `t3_thread_send`. */
+      readonly recipientThreadId?: ThreadId;
     }
   | {
       readonly id: string;
@@ -745,6 +748,23 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         runId: item.runId,
         text: sentMessage,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const threadSend =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? threadSendFromToolItem(item)
+        : undefined;
+    if (threadSend !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "sent-message",
+        createdAt,
+        runId: item.runId,
+        text: threadSend.text,
+        recipientThreadId: ThreadId.make(threadSend.threadId),
         ...attemptMetadata,
       });
       continue;

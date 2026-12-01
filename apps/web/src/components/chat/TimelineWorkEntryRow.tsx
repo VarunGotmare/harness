@@ -269,9 +269,7 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
     );
   }
   if (item?.type === "notification" && item.source.kind === "space_threads") {
-    return (
-      <VznSpaceUpdateCard threads={item.source.threads} createdAt={props.workEntry.createdAt} />
-    );
+    return <VznSpaceUpdateCard threads={item.source.threads} />;
   }
   if (item?.type !== "notification" || childThreadId === undefined) {
     return <WorkEntryLogRow {...props} />;

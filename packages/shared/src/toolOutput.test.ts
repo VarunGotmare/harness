@@ -7,6 +7,7 @@ import {
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
+  threadSendFromToolItem,
   toolOutputImages,
   toolOutputIndicatesFailure,
 } from "./toolOutput.ts";
@@ -273,5 +274,40 @@ describe("toolOutputImages", () => {
   it("stops after the first few images", () => {
     const images = toolOutputImages(Array.from({ length: 10_000 }, () => mcpImage));
     expect(images).toHaveLength(MAX_TOOL_OUTPUT_IMAGES);
+  });
+});
+
+describe("threadSendFromToolItem", () => {
+  const input = { threadId: "lead", message: "Done: PR #4 is open." };
+
+  it("reads the thread and text of a send in this environment", () => {
+    expect(
+      threadSendFromToolItem({ toolName: "mcp__t3-code__t3_thread_send", input, output: {} }),
+    ).toEqual({ threadId: "lead", text: "Done: PR #4 is open." });
+  });
+
+  it("skips other tools, failed calls, linked environments and empty sends", () => {
+    expect(threadSendFromToolItem({ toolName: "mcp__t3-code__t3_thread_read", input })).toBe(
+      undefined,
+    );
+    expect(
+      threadSendFromToolItem({
+        toolName: "mcp__t3-code__t3_thread_send",
+        input,
+        output: { isError: true },
+      }),
+    ).toBeUndefined();
+    expect(
+      threadSendFromToolItem({
+        toolName: "mcp__t3-code__t3_thread_send",
+        input: { ...input, environmentId: "other" },
+      }),
+    ).toBeUndefined();
+    expect(
+      threadSendFromToolItem({
+        toolName: "mcp__t3-code__t3_thread_send",
+        input: { threadId: "lead", message: " " },
+      }),
+    ).toBeUndefined();
   });
 });

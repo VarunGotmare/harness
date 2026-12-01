@@ -24,7 +24,7 @@ const threads: ReadonlyArray<SpaceThreadUpdate> = [
   { threadId: ThreadId.make("busy"), title: "Write the setup docs", state: "working" },
 ];
 
-it("groups a Space update and opens a thread beside the chat", async () => {
+it("shows a Space update as a live status list and opens a thread beside the chat", async () => {
   const orchestrator = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("orchestrator"));
   const ctx = { threadRef: orchestrator, timestampFormat: "locale" } as unknown as Parameters<
     typeof TimelineRowCtx.Provider
@@ -32,13 +32,15 @@ it("groups a Space update and opens a thread beside the chat", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={ctx}>
       <div className="max-w-xl p-4">
-        <VznSpaceUpdateCard threads={threads} createdAt="2026-11-29T18:30:00.000Z" />
+        <VznSpaceUpdateCard threads={threads} />
       </div>
     </TimelineRowCtx.Provider>,
   );
-  const text = document.querySelector("[data-space-update]")?.textContent ?? "";
-  expect(text.indexOf("Waiting for you")).toBeLessThan(text.indexOf("In review"));
-  expect(text.indexOf("Done")).toBeLessThan(text.indexOf("Still working"));
+  const text = document.querySelector("[data-live-status]")?.textContent ?? "";
+  expect(text).toContain("3 threads");
+  expect(text).toContain("One thread needs you.");
+  expect(text.indexOf("Still working")).toBeLessThan(text.indexOf("Waiting for you"));
+  expect(text.indexOf("Waiting for you")).toBeLessThan(text.indexOf("Parked"));
   expect(text).toContain("Opened PR #12, tests pass");
 
   await screen.getByRole("button", { name: "Open Fix the login redirect" }).click();

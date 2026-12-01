@@ -25,6 +25,10 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { extractStatusBlock } from "../vzn/statusList";
+import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
+import { VznReplyHoverPill, VznReplyThreadChip } from "../vzn/VznReplyThread";
+import { VznSentToThreadRow } from "../vzn/VznSentToThreadRow";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -34,14 +38,27 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
-  const text = liveText ?? row.message.text;
+  const rawText = liveText ?? row.message.text;
+  // A finished reply can carry a live status list in place of prose.
+  const { status, text } = row.message.streaming
+    ? { status: null, text: rawText }
+    : extractStatusBlock(rawText);
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    text ||
+    (row.message.streaming || row.suppressEmptyResponse || status !== null
+      ? ""
+      : gt("(empty response)"));
 
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>VZN</MessageAuthorHeading>
+        {row.message.streaming ? null : (
+          <VznReplyHoverPill threadId={row.replyThreadId} text={rawText} />
+        )}
+        {row.replyThreadId === undefined ? null : (
+          <VznReplyThreadChip threadId={row.replyThreadId} />
+        )}
         <div data-thread-find-text="true">
           <AssistantCitationSource
             messageId={row.message.id}
@@ -71,6 +88,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {status === null ? null : (
+          <VznLiveStatusCard entries={status.entries} summary={status.summary} />
+        )}
         <MessageReactionChips
           messageId={row.message.id}
           reactions={row.message.reactions}
@@ -103,6 +123,9 @@ export function SentMessageTimelineRow({
 }) {
   const ctx = use(TimelineRowCtx);
 
+  if (row.recipientThreadId !== undefined) {
+    return <VznSentToThreadRow recipientThreadId={row.recipientThreadId} text={row.text} />;
+  }
   return (
     <div className="min-w-0 px-1 py-0.5">
       <MessageAuthorHeading>VZN</MessageAuthorHeading>

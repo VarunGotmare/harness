@@ -274,6 +274,31 @@ export function sentMessageFromToolItem(item: {
   return output?.isError ? undefined : output?.sentMessage;
 }
 
+/** Longest relayed text a client keeps from a `t3_thread_send` call. */
+const THREAD_SEND_TEXT_MAX_LENGTH = 20_000;
+
+/**
+ * The thread a `t3_thread_send` call messaged in this environment, and what it said, or
+ * undefined for another tool, a failed call or a send to a linked environment.
+ */
+export function threadSendFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly input?: unknown;
+  readonly output?: unknown;
+}): { readonly threadId: string; readonly text: string } | undefined {
+  if (resolveT3McpToolId(item.toolName) !== "t3_thread_send") return undefined;
+  if (compactDynamicToolOutput(item.output)?.isError) return undefined;
+  const input =
+    typeof item.input === "object" && item.input !== null
+      ? (item.input as Readonly<Record<string, unknown>>)
+      : undefined;
+  if (input === undefined || input.environmentId !== undefined) return undefined;
+  const { threadId, message } = input;
+  if (typeof threadId !== "string" || threadId.trim() === "") return undefined;
+  if (typeof message !== "string" || message.trim() === "") return undefined;
+  return { threadId, text: message.slice(0, THREAD_SEND_TEXT_MAX_LENGTH) };
+}
+
 /** The thread-owned file `preview_recording_stop` stored for the agent. */
 export function previewRecordingIdFromToolItem(item: {
   readonly toolName: string | null | undefined;
