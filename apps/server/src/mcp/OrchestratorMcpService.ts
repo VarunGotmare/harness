@@ -163,16 +163,17 @@ const TASK_WAKE_EVENTS = [
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 
 /**
- * A message the user sent into a running turn as a steer since `since`. Providers read a steer
- * only between steps, so a wait tool that blocks the step ends early for one.
+ * A message the user sent into a running turn as a steer that the agent has not read: the
+ * provider marks a steer pending until it reads it, and one sent since `since` is new. Providers
+ * read a steer only between steps, so a wait tool that blocks the step ends early for one.
  */
-const isNewUserSteer = (item: OrchestrationV2TurnItem, since: DateTime.Utc): boolean =>
+const isUnreadUserSteer = (item: OrchestrationV2TurnItem, since: DateTime.Utc): boolean =>
   item.type === "user_message" &&
   (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer") &&
   item.createdBy === "user" &&
   (item.creationSource === "web" || item.creationSource === "mobile") &&
-  item.startedAt !== null &&
-  DateTime.isGreaterThanOrEqualTo(item.startedAt, since);
+  (item.status === "pending" ||
+    (item.startedAt !== null && DateTime.isGreaterThanOrEqualTo(item.startedAt, since)));
 const MAX_LISTED_TASKS = 10;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
@@ -2322,7 +2323,17 @@ const make = Effect.gen(function* () {
     return Effect.gen(function* () {
       const since = yield* DateTime.now;
       const steered = Effect.gen(function* () {
+        // The cursor comes before the read below, so a steer sent while the wait starts is
+        // either in that read or in the stream after the cursor; `since` precedes both.
         const afterSequence = yield* threadManagement.getThreadEventSequence(callerThreadId);
+        const { turnItems } = yield* threadManagement.getThreadRecords(
+          callerThreadId,
+          ["turnItems"],
+          { turnItemTypes: ["user_message"] },
+        );
+        if (turnItems.some((item) => isUnreadUserSteer(item, since))) {
+          return Option.some(undefined);
+        }
         return yield* threadManagement
           .streamStoredEventsFrom({
             threadId: callerThreadId,
@@ -2332,7 +2343,7 @@ const make = Effect.gen(function* () {
           .pipe(
             Stream.filter(
               ({ event }) =>
-                event.type === "turn-item.updated" && isNewUserSteer(event.payload, since),
+                event.type === "turn-item.updated" && isUnreadUserSteer(event.payload, since),
             ),
             Stream.runHead,
           );

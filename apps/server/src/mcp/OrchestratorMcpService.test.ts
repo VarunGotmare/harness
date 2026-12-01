@@ -2087,9 +2087,14 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
-  it.effect.each(["delegate_task", "t3_thread_wait"] as const)(
-    "ends a %s wait early when the user steers the waiting thread",
-    (tool) =>
+  it.effect.each([
+    { tool: "delegate_task", unreadAtStart: false },
+    { tool: "t3_thread_wait", unreadAtStart: false },
+    { tool: "delegate_task", unreadAtStart: true },
+    { tool: "t3_thread_wait", unreadAtStart: true },
+  ] as const)(
+    "ends a $tool wait early for the user's steer (unread at start: $unreadAtStart)",
+    ({ tool, unreadAtStart }) =>
       Effect.gen(function* () {
         const watching = yield* Deferred.make<void>();
         const steers = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
@@ -2108,6 +2113,37 @@ describe("OrchestratorMcpService provider resolution", () => {
           result: null,
         };
         const childRun = { id: RunId.make("run:mcp-steer-child"), ordinal: 1, status: "running" };
+        const steerItem = (
+          sequence: number,
+          item: {
+            readonly createdBy: string;
+            readonly startedAt: DateTime.Utc;
+            readonly status: string;
+          },
+        ) => ({
+          id: `item:steer-${sequence}`,
+          type: "user_message",
+          inputIntent: "steer",
+          creationSource: item.createdBy === "user" ? "web" : "mcp",
+          ...item,
+        });
+        // Sent before the wait: one the agent already read, and, in one case, one it has not.
+        const earlierSteers = [
+          steerItem(0, {
+            createdBy: "user",
+            startedAt: DateTime.makeUnsafe(0),
+            status: "completed",
+          }),
+          ...(unreadAtStart
+            ? [
+                steerItem(-1, {
+                  createdBy: "user",
+                  startedAt: DateTime.makeUnsafe(0),
+                  status: "pending",
+                }),
+              ]
+            : []),
+        ];
         const dependencies = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
@@ -2118,7 +2154,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             getThreadRecords: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId
-                  ? parentProjection([task])
+                  ? ({ ...parentProjection([task]), turnItems: earlierSteers } as never)
                   : ({ ...childProjection, runs: [childRun] } as never),
               ),
             getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
@@ -2157,23 +2193,13 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
-        const steer = (
-          sequence: number,
-          item: { readonly createdBy: string; readonly startedAt: DateTime.Utc },
-        ) =>
+        const steer = (sequence: number, item: Parameters<typeof steerItem>[1]) =>
           Queue.offer(steers, {
             sequence,
             event: {
               type: "turn-item.updated",
               threadId: parentThreadId,
-              payload: {
-                id: `item:steer-${sequence}`,
-                type: "user_message",
-                inputIntent: "steer",
-                creationSource: item.createdBy === "user" ? "web" : "mcp",
-                status: "pending",
-                ...item,
-              },
+              payload: steerItem(sequence, item),
             },
           } as unknown as OrchestrationV2StoredEvent);
         yield* TestClock.adjust(Duration.seconds(10));
@@ -2184,16 +2210,31 @@ describe("OrchestratorMcpService provider resolution", () => {
               ? service.delegateTask(scope, { task: "Review the change.", mode: "wait" })
               : service.waitForThread(scope, { threadId: childThreadId })
           ).pipe(Effect.forkChild);
-          yield* Effect.raceFirst(
-            Deferred.await(watching),
-            Fiber.await(waiting).pipe(Effect.flatMap((exit) => Effect.die(exit))),
-          );
-          // An update to a steer sent before the wait, and an agent's message, do not end it.
-          yield* steer(1, { createdBy: "user", startedAt: DateTime.makeUnsafe(0) });
-          yield* steer(2, { createdBy: "agent", startedAt: yield* DateTime.now });
-          yield* TestClock.adjust(Duration.seconds(1));
-          assert.isUndefined(waiting.pollUnsafe());
-          yield* steer(3, { createdBy: "user", startedAt: yield* DateTime.now });
+          if (!unreadAtStart) {
+            yield* Effect.raceFirst(
+              Deferred.await(watching),
+              Fiber.await(waiting).pipe(Effect.flatMap((exit) => Effect.die(exit))),
+            );
+            // A read update to a steer sent before the wait, and an agent's message, do not end it.
+            yield* steer(1, {
+              createdBy: "user",
+              startedAt: DateTime.makeUnsafe(0),
+              status: "completed",
+            });
+            yield* steer(2, {
+              createdBy: "agent",
+              startedAt: yield* DateTime.now,
+              status: "pending",
+            });
+            yield* TestClock.adjust(Duration.seconds(1));
+            assert.isUndefined(waiting.pollUnsafe());
+            yield* steer(3, {
+              createdBy: "user",
+              startedAt: yield* DateTime.now,
+              status: "completed",
+            });
+          }
+          // An unread steer from before the wait ends it at once, with no event during it.
           const result = yield* Fiber.join(waiting);
           assert.include(result, { newUserMessage: true });
           assert.include(result.next, ORCHESTRATOR_MCP_NEW_USER_MESSAGE_NEXT);
