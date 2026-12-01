@@ -122,6 +122,7 @@ import {
 } from "./TimelineWorkGroupRows";
 import { useDeferredWorkLoading, WorkHistorySkeleton } from "./useDeferredWorkLoading";
 import { StepCountLabel, TaskProgressCard } from "./TaskProgressCard";
+import { VznTestRunsRow } from "../vzn/VznTestRuns";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
@@ -1719,7 +1720,8 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "sent-message" ||
                   row.kind === "mcp-app" ||
                   row.kind === "viewed-images" ||
-                  row.kind === "task-progress"
+                  row.kind === "task-progress" ||
+                  row.kind === "test-runs"
                 ? "pb-2"
                 : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
@@ -1775,6 +1777,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "task-progress" ? (
         <TaskProgressCard steps={row.steps} active={row.active} />
       ) : null}
+      {row.kind === "test-runs" ? <VznTestRunsRow items={row.items} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
     </div>

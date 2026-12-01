@@ -97,7 +97,7 @@ export function commandPhrase(command: string): CommandPhrase {
   return "other";
 }
 
-function commandPhraseText(phrase: CommandPhrase, gt: LiveTranslate): string {
+export function commandPhraseText(phrase: CommandPhrase, gt: LiveTranslate): string {
   switch (phrase) {
     case "tests":
       return gt("Running tests");

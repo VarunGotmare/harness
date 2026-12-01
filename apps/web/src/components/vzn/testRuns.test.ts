@@ -1,0 +1,163 @@
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { testRunArea } from "./actionCards";
+import {
+  deriveLiveActivity,
+  summarizeTestRuns,
+  testRunCard,
+  testRunCounts,
+  testRunTitle,
+  type TestRunCard,
+} from "./testRuns";
+
+const SETUP =
+  "export PATH=$HOME/.nvm/versions/node/v26.13.1/bin:$HOME/.vzn-dev/toolchain/bin:$PATH";
+
+const command = (input: string, output = "", status = "completed", exitCode = 0) =>
+  ({
+    type: "command_execution",
+    status,
+    input,
+    output,
+    exitCode,
+  }) as unknown as OrchestrationV2TurnItem;
+
+const todo = (steps: ReadonlyArray<{ id: string; text: string; status: string }>) =>
+  ({ type: "todo_list", status: "completed", steps }) as unknown as OrchestrationV2TurnItem;
+
+// The tests mirror gt: they fill in the {placeholders}, which is all the titles need.
+const gt = (text: string, variables: Record<string, string | number> = {}) =>
+  text.replace(/\{(\w+)\}/g, (_, key: string) => String(variables[key] ?? `{${key}}`));
+
+const card = (input: string, output = "", status = "completed", exitCode = 0): TestRunCard => {
+  const found = testRunCard(command(input, output, status, exitCode));
+  if (found === null) throw new Error(`not a test run: ${input}`);
+  return found;
+};
+
+describe("test run status", () => {
+  it("fails a run whose counts show failures even when the pipe exits 0", () => {
+    const piped = card(
+      `${SETUP}; cd apps/server && npx vp test run src/a.test.ts 2>&1 | tail -3`,
+      "      Tests  524 passed | 1 failed (525)",
+    );
+    expect(piped).toMatchObject({ status: "failed", passed: 524, failed: 1, area: "Server" });
+    expect(testRunTitle(piped, gt)).toBe("1 failed");
+    expect(testRunCounts(piped, gt)).toBe("524 passed · 1 failed");
+  });
+
+  it("calls a clean run passed, and says where it ran", () => {
+    const clean = card("cd apps/web && npx vp test run", "Tests  52 passed (52)");
+    expect(clean.status).toBe("done");
+    expect(testRunTitle(clean, gt)).toBe("Web tests passed");
+    expect(testRunCounts(clean, gt)).toBe("52 passed");
+  });
+
+  it("names a running run and a failure without counts", () => {
+    expect(testRunTitle(card("pnpm test", "", "running"), gt)).toBe("Running tests");
+    expect(testRunTitle(card("pnpm test", "Error: boom", "completed", 1), gt)).toBe("Tests failed");
+  });
+});
+
+describe("test counts", () => {
+  it("adds up the summary of every suite one command ran", () => {
+    const output = [
+      "== a ==",
+      " Test Files  1 passed (1)",
+      "      Tests  8 passed (8)",
+      "== b ==",
+      " Test Files  1 failed (1)",
+      "      Tests  1 failed | 8 passed (9)",
+    ].join("\n");
+    expect(card("pnpm test", output)).toMatchObject({ passed: 16, failed: 1, status: "failed" });
+  });
+});
+
+describe("failure signals", () => {
+  const piped = (output: string) => card("pnpm test 2>&1 | tail -20", output);
+
+  it("fails bun runs that print N fail, and counts them", () => {
+    expect(piped(" 12 pass\n 1 fail\nRan 13 tests across 2 files.")).toMatchObject({
+      status: "failed",
+      passed: 12,
+      failed: 1,
+    });
+    expect(piped(" 13 pass\n 0 fail")).toMatchObject({ status: "done", passed: 13, failed: 0 });
+  });
+
+  it("fails go and jest runs that only print FAIL lines", () => {
+    expect(piped("--- FAIL: TestParse (0.00s)\nFAIL\nFAIL\texample.com/pkg\t0.01s").status).toBe(
+      "failed",
+    );
+    expect(piped(" FAIL  src/a.test.ts\n  ● adds").status).toBe("failed");
+    expect(piped("ok  \texample.com/pkg\t0.01s").status).toBe("done");
+  });
+
+  it("fails vitest runs that end in errors without a failed count", () => {
+    expect(
+      piped(" Test Files  1 passed (1)\n      Tests  4 passed (4)\n     Errors  1 error"),
+    ).toMatchObject({ status: "failed", passed: 4 });
+    expect(piped("⎯⎯ Unhandled Errors ⎯⎯\nTypeError: x").status).toBe("failed");
+    expect(piped("      Tests  4 passed (4)\n").status).toBe("done");
+  });
+
+  it("reads each item once, however often it renders", () => {
+    const item = command("pnpm test", "4 passed");
+    expect(testRunCard(item)).toBe(testRunCard(item));
+  });
+});
+
+describe("testRunArea", () => {
+  it("reads the area from cd, filters and test file paths, never from PATH setup", () => {
+    expect(testRunArea(`${SETUP}; cd /Users/x/repo/apps/server && npx vp test run`)).toBe("Server");
+    expect(testRunArea("pnpm test --filter=@t3tools/web")).toBe("Web");
+    expect(testRunArea("npx vitest run packages/client-runtime/src/a.test.ts")).toBe(
+      "Client Runtime",
+    );
+    expect(testRunArea(`${SETUP}; cd ../web && npx vp test run --project unit`)).toBe("Web");
+    expect(testRunArea(`${SETUP} && npx vp test run --project browser`)).toBeNull();
+  });
+});
+
+describe("summarizeTestRuns", () => {
+  it("headlines the newest run and counts every run", () => {
+    const failing = card("pnpm test", "3 passed | 1 failed");
+    const fixed = card("pnpm test", "4 passed");
+    expect(summarizeTestRuns([failing, fixed])).toEqual({ runs: 2, latest: fixed, status: "done" });
+    expect(summarizeTestRuns([fixed, failing])?.status).toBe("failed");
+    expect(summarizeTestRuns([])).toBeNull();
+  });
+
+  it("stays running while any run still runs", () => {
+    expect(
+      summarizeTestRuns([card("pnpm test", "", "running"), card("pnpm test", "4 passed")])?.status,
+    ).toBe("running");
+  });
+});
+
+describe("deriveLiveActivity", () => {
+  const item = (id: string, value: OrchestrationV2TurnItem) => ({ id, item: value });
+
+  it("puts the checklist step, the newest command and the test runs together", () => {
+    const activity = deriveLiveActivity([
+      item(
+        "todo",
+        todo([
+          { id: "1", text: "Find the bug", status: "completed" },
+          { id: "2", text: "Run the tests", status: "running" },
+          { id: "3", text: "Open a PR", status: "pending" },
+        ]),
+      ),
+      item("t1", command(`${SETUP}; pnpm test`, "1 failed")),
+      item("t2", command("pnpm test", "", "running")),
+    ]);
+    expect(activity?.step).toEqual({ index: 1, text: "Run the tests" });
+    expect(activity?.command).toEqual({ phrase: "tests", running: true });
+    expect(activity?.tests.map((entry) => entry.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("has nothing to show before the agent runs a command or makes a checklist", () => {
+    expect(deriveLiveActivity([])).toBeNull();
+  });
+});

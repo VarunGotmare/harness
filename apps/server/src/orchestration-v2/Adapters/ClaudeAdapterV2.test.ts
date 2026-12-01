@@ -952,6 +952,12 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
     assert.include(systemPrompt.append ?? "", ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS);
+    // Claude Code defers its task tools behind tool search; the prompt says how to load them.
+    assert.include(
+      ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS,
+      'ToolSearch "select:TaskCreate,TaskUpdate"',
+    );
+    assert.include(ClaudeAdapterV2.CLAUDE_TASK_LIST_INSTRUCTIONS, "3-6 short steps");
     assert.notInclude(systemPrompt.append ?? "", "## VZN devices");
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);

@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { actionCardFor } from "../vzn/actionCards";
+import { testRunCard } from "../vzn/testRuns";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
@@ -572,6 +573,14 @@ type MessagesTimelineRowContent =
       createdAt: string;
       steps: ReadonlyArray<OrchestrationV2PlanStep>;
       /** The run is still going, so its running step spins. */
+      active: boolean;
+    }
+  | {
+      kind: "test-runs";
+      id: string;
+      createdAt: string;
+      /** Every test command of the run, oldest first; one row stands for all of them. */
+      items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
       active: boolean;
     }
   | {
@@ -1416,6 +1425,41 @@ export function deriveTaskProgressPlacements(
   return byAnchorEntryId;
 }
 
+/** A run's test commands, shown as one row where the first of them ran. */
+export interface TestRunsPlacement {
+  readonly runKey: string;
+  readonly anchorEntryId: string;
+  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+}
+
+/**
+ * Agents run tests again and again while they fix things; a card for each run stacks up. Group a
+ * run's test commands so one row stands for all of them, keyed by the entry where the first ran.
+ */
+export function deriveTestRunPlacements(
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+): ReadonlyMap<string, TestRunsPlacement> {
+  const byRunKey = new Map<string, TestRunsPlacement>();
+  let responseKey = "start";
+  for (const entry of timelineEntries) {
+    if (timelineEntryStartsResponse(entry)) {
+      responseKey = `response:${entry.id}`;
+      continue;
+    }
+    if (entry.kind !== "work") continue;
+    const projected = entry.entry.projectedItem;
+    if (projected === undefined || testRunCard(projected.item) === null) continue;
+    const runKey = entry.entry.runId ?? responseKey;
+    const previous = byRunKey.get(runKey);
+    byRunKey.set(runKey, {
+      runKey,
+      anchorEntryId: previous?.anchorEntryId ?? entry.id,
+      items: [...(previous?.items ?? []), projected],
+    });
+  }
+  return new Map([...byRunKey.values()].map((placement) => [placement.anchorEntryId, placement]));
+}
+
 function attachTrailingToolGroupsToAssistant(
   rows: ReadonlyArray<MessagesTimelineRow>,
 ): MessagesTimelineRow[] {
@@ -1572,6 +1616,7 @@ function workShownAsFinalAnswerOnly(
     (item?.type === "approval_request" &&
       pendingApprovalRequestIds?.has(item.requestId) === true) ||
     work.questionAnswer !== undefined ||
+    work.itemType === "todo_list" ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
     work.tone === "error" ||
@@ -1726,10 +1771,7 @@ function deriveTimelineTurnFolds(
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
     liveRunIds,
-    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries), {
-      liveRunIds,
-      latestRunId: input.latestRun?.runId ?? null,
-    }),
+    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries)),
     resolve: m,
   });
 }
@@ -1748,23 +1790,13 @@ function liveFoldRunIds(input: {
 }
 
 /**
- * The running or latest run's todo card stays out of its fold, so progress is
- * visible at a glance; older turns fold theirs away.
+ * Every run's checklist card stays out of its fold: while the run works it shows
+ * progress, and after it ends it stays as the record of the steps.
  */
 function pinnedTaskProgressEntryIds(
   placements: ReadonlyMap<string, TaskProgressPlacement>,
-  input: { liveRunIds: ReadonlySet<RunId> | undefined; latestRunId: RunId | null },
 ): ReadonlySet<string> {
-  const pinned = new Set<string>();
-  for (const placement of placements.values()) {
-    if (
-      placement.runKey === input.latestRunId ||
-      input.liveRunIds?.has(RunId.make(placement.runKey)) === true
-    ) {
-      pinned.add(placement.anchorEntryId);
-    }
-  }
-  return pinned;
+  return new Set([...placements.values()].map((placement) => placement.anchorEntryId));
 }
 
 export function deriveMessagesTimelineRows(
@@ -1847,6 +1879,14 @@ export function deriveMessagesTimelineRows(
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
   const taskProgressByAnchorEntryId = deriveTaskProgressPlacements(timelineEntries);
+  const testRunsByAnchorEntryId = deriveTestRunPlacements(timelineEntries);
+  const testRunEntryIds = new Set(
+    timelineEntries.flatMap((entry) =>
+      entry.kind === "work" && testRunCard(entry.entry.projectedItem?.item) !== null
+        ? [entry.id]
+        : [],
+    ),
+  );
   // Every todo rewrite belongs to its card; an emptied list shows nothing at all.
   const taskProgressEntryIds = new Set(
     timelineEntries.flatMap((entry) =>
@@ -1873,10 +1913,7 @@ export function deriveMessagesTimelineRows(
           liveSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
           liveRunIds,
-          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId, {
-            liveRunIds,
-            latestRunId: input.latestRun?.runId ?? null,
-          }),
+          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId),
           resolve,
         });
   const liveFold = [...foldsByAnchorEntryId.values()].find((fold) => fold.live);
@@ -1944,6 +1981,7 @@ export function deriveMessagesTimelineRows(
         entry.entry.itemType === "system_notice" ||
         entry.entry.itemType === "notification" ||
         entry.entry.itemType === "todo_list" ||
+        testRunEntryIds.has(entry.id) ||
         entry.entry.questionAnswer !== undefined ||
         isPendingApproval(entry.entry) ||
         !runIdIsActiveResponse(entry.entry.runId) ||
@@ -2256,6 +2294,21 @@ export function deriveMessagesTimelineRows(
       timelineEntry.entry.questionAnswer !== undefined &&
       claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
     ) {
+      continue;
+    }
+
+    if (timelineEntry.kind === "work" && testRunEntryIds.has(timelineEntry.id)) {
+      const placement = testRunsByAnchorEntryId.get(timelineEntry.id);
+      if (placement) {
+        const runId = timelineEntry.entry.runId;
+        nextRows.push({
+          kind: "test-runs",
+          id: `test-runs:${placement.runKey}`,
+          createdAt: timelineEntry.createdAt,
+          items: placement.items,
+          active: input.isWorking && runId != null && activeVisualResponseRunIds.has(runId),
+        });
+      }
       continue;
     }
 
@@ -3011,6 +3064,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "task-progress": {
       const bt = b as typeof a;
       return a.createdAt === bt.createdAt && a.active === bt.active && a.steps === bt.steps;
+    }
+    case "test-runs": {
+      const bt = b as typeof a;
+      return (
+        a.createdAt === bt.createdAt &&
+        a.active === bt.active &&
+        a.items.length === bt.items.length &&
+        a.items.every((item, index) => item === bt.items[index])
+      );
     }
     case "thinking": {
       const bt = b as typeof a;

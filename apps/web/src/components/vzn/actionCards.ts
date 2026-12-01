@@ -36,6 +36,8 @@ export type ActionCard =
       readonly passed: number | null;
       readonly failed: number | null;
       readonly command: string;
+      /** Where the tests ran ("Server" for apps/server), shown instead of the raw command. */
+      readonly area: string | null;
     }
   | {
       readonly kind: "memory";
@@ -107,6 +109,87 @@ function toolStatus(
 const TEST_COMMAND =
   /(^|[\s;&|])((npx|bunx|pnpm|yarn|npm|bun|vp)\s+(run\s+)?(test|vitest|jest)\b|vitest\b|jest\b|pytest\b|cargo\s+test\b|go\s+test\b|bun\s+test\b|vp\s+test\b|playwright\s+test\b)/;
 
+const SETUP_SEGMENT =
+  /^(?:cd|export|source|\.|nvm|set|unset|eval|corepack|fnm|asdf|mise|true|echo)\b|^[A-Za-z_][A-Za-z0-9_]*=/;
+
+const titleCase = (word: string) =>
+  word
+    .split(/[-_]/)
+    .filter((part) => part.length > 0)
+    .map((part) => part[0]!.toUpperCase() + part.slice(1))
+    .join(" ");
+
+/** The app or package a path points into, like "Server" for apps/server/src/x.test.ts. */
+function workspaceArea(path: string): string | null {
+  const match = /(?:^|\/)(?:apps|packages|services|libs|crates)\/([\w.-]+)/.exec(path);
+  return match ? titleCase(match[1]!) : null;
+}
+
+/**
+ * Where a test run ran, like "Server", or null when the command does not say. Environment and
+ * PATH setup, `cd` and pipes are never shown; only this name is.
+ */
+export function testRunArea(command: string): string | null {
+  const segments = command
+    .split(/&&|\|\||;|\n|\|/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  let area: string | null = null;
+  for (const segment of segments) {
+    const cd = /^cd\s+(\S+)/.exec(segment);
+    if (cd) {
+      const sibling = /^\.\.\/([\w-]+)\/?$/.exec(cd[1]!);
+      area = workspaceArea(cd[1]!) ?? (sibling ? titleCase(sibling[1]!) : area);
+    }
+    if (SETUP_SEGMENT.test(segment) || !TEST_COMMAND.test(` ${segment}`)) continue;
+    // `--project` names a test project (unit, browser), not where the tests live.
+    const filter = /--(?:filter|workspace|dir|cwd|root)[= ](\S+)/.exec(segment);
+    const target = filter?.[1]?.replace(/^["'@]|["']$/g, "").replace(/^[\w-]+\//, "");
+    const fromTarget =
+      target === undefined
+        ? null
+        : (workspaceArea(target) ?? (/^[\w-]+$/.test(target) ? titleCase(target) : null));
+    const fromFile = segment
+      .split(/\s+/)
+      .map(workspaceArea)
+      .find((found) => found !== null);
+    area = fromTarget ?? fromFile ?? area;
+    break;
+  }
+  return area;
+}
+
+// bun prints "3 pass" / "1 fail", vitest and jest "3 passed" / "1 failed".
+const OUTCOME_WORDS = { passed: "passed|pass", failed: "failed|fail" } as const;
+
+/**
+ * A count from test output. One command can run several suites, each ending in a vitest-style
+ * "Tests  8 passed (8)" line; those add up. Other runners report one count, so the first is used.
+ */
+function testCount(output: string, outcome: "passed" | "failed"): number | null {
+  const pattern = new RegExp(
+    String.raw`(\d+)\s+(?:tests?\s+)?(?:${OUTCOME_WORDS[outcome]})\b`,
+    "i",
+  );
+  const summaries = output
+    .split("\n")
+    .filter((line) => /^\s*Tests\s+\d/.test(line))
+    .map((line) => pattern.exec(line)?.[1]);
+  const counted = summaries.filter((count) => count !== undefined);
+  if (counted.length > 0) return counted.reduce((sum, count) => sum + Number(count), 0);
+  if (summaries.length > 0) return null;
+  const first = firstMatch(pattern, output);
+  return first === null ? null : Number(first);
+}
+
+/**
+ * Whether test output reports a failure in any form a runner prints it: an uppercase FAIL line
+ * (jest, vitest, go's "FAIL pkg" and "--- FAIL: TestX"), or vitest's error-only summary
+ * ("Errors  1 error", "Unhandled Errors") when no test count fails.
+ */
+const TEST_FAILURE_SIGNAL =
+  /^\s*(?:---\s+)?FAIL\b|^\s*Errors\s+[1-9]\d*\s+errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
+
 function fromCommand(
   item: Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
 ): ActionCard | null {
@@ -161,14 +244,19 @@ function fromCommand(
     };
   }
   if (TEST_COMMAND.test(command)) {
-    const passed = firstMatch(/(\d+)\s+(?:tests?\s+)?passed/i, output);
-    const failed = firstMatch(/(\d+)\s+(?:tests?\s+)?failed/i, output);
+    const passedCount = testCount(output, "passed");
+    const failedCount = testCount(output, "failed");
     return {
       kind: "tests",
-      status,
-      passed: passed === null ? null : Number(passed),
-      failed: failed === null ? null : Number(failed),
+      // A command piped through `tail` or `grep` exits 0 even when tests fail; the output decides.
+      status:
+        status !== "running" && ((failedCount ?? 0) > 0 || TEST_FAILURE_SIGNAL.test(output))
+          ? "failed"
+          : status,
+      passed: passedCount,
+      failed: failedCount,
       command: command.trim(),
+      area: testRunArea(command),
     };
   }
   return null;
@@ -242,8 +330,20 @@ function fromTool(
 }
 
 /** The card a tool call or command deserves, or null when a plain log row fits it. */
+// Turn items are immutable: a new revision is a new object. Remembering each item's card keeps a
+// running turn from rescanning every command's full output on each render.
+const cardByItem = new WeakMap<OrchestrationV2TurnItem, ActionCard | null>();
+
 export function actionCardFor(item: OrchestrationV2TurnItem | undefined): ActionCard | null {
-  if (item?.type === "command_execution") return fromCommand(item);
-  if (item?.type === "dynamic_tool") return fromTool(item);
-  return null;
+  if (item === undefined) return null;
+  const cached = cardByItem.get(item);
+  if (cached !== undefined) return cached;
+  const card =
+    item.type === "command_execution"
+      ? fromCommand(item)
+      : item.type === "dynamic_tool"
+        ? fromTool(item)
+        : null;
+  cardByItem.set(item, card);
+  return card;
 }

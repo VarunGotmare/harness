@@ -19,6 +19,7 @@ import { ToastVisual, type ToastVisualKind } from "../ui/toastVisual";
 import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
 import { VznMemorySuggestionCard } from "./ProjectMemory";
 import { VznArtifactCard } from "./artifacts/ArtifactParts";
+import { testRunCounts, testRunName, testRunTitle, type TestRunCard } from "./testRuns";
 import { useQuietThreadShell } from "../../state/entities";
 
 function sceneFor(card: ActionCard): ToastVisualKind {
@@ -38,6 +39,30 @@ function sceneFor(card: ActionCard): ToastVisualKind {
     case "artifact":
       return "memory";
   }
+}
+
+/** Passed and failed counts in their colours, with where the tests ran; never the raw command. */
+function TestRunCounts({ card }: { readonly card: TestRunCard }) {
+  const gt = useGT();
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+      {card.passed !== null ? (
+        <span className="text-success tabular-nums">
+          <T>
+            <Var>{card.passed}</Var> passed
+          </T>
+        </span>
+      ) : null}
+      {card.failed ? (
+        <span className="text-destructive tabular-nums">
+          <T>
+            <Var>{card.failed}</Var> failed
+          </T>
+        </span>
+      ) : null}
+      <span className="truncate text-muted-foreground">{testRunName(card, gt)}</span>
+    </span>
+  );
 }
 
 function StatusPill({ status, label }: { readonly status: ActionStatus; readonly label: string }) {
@@ -234,38 +259,9 @@ function VznActionCard({
         ) : null;
       break;
     case "tests":
-      title =
-        card.status === "running"
-          ? gt("Running tests")
-          : card.status === "failed"
-            ? gt("Tests failed")
-            : gt("Tests passed");
-      summary =
-        card.passed !== null || card.failed !== null
-          ? gt("{passed} passed · {failed} failed", {
-              passed: card.passed ?? 0,
-              failed: card.failed ?? 0,
-            })
-          : card.command;
-      body = (
-        <span className="flex min-w-0 items-center gap-2 text-xs">
-          {card.passed !== null ? (
-            <span className="text-success tabular-nums">
-              <T>
-                <Var>{card.passed}</Var> passed
-              </T>
-            </span>
-          ) : null}
-          {card.failed ? (
-            <span className="text-destructive tabular-nums">
-              <T>
-                <Var>{card.failed}</Var> failed
-              </T>
-            </span>
-          ) : null}
-          <Mono>{card.command}</Mono>
-        </span>
-      );
+      title = testRunTitle(card, gt);
+      summary = testRunCounts(card, gt) ?? testRunName(card, gt);
+      body = <TestRunCounts card={card} />;
       break;
   }
 
