@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dropInvalidOptionalFields,
   extractLeadCards,
+  gitHubLinkTarget,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
@@ -41,7 +43,6 @@ describe("lead cards", () => {
     for (const body of [
       { type: "done" },
       { type: "done", result: "<script>x</script>" },
-      { type: "done", result: "ok", pr: "javascript:alert(1)" },
       { type: "needs_you", question: "Pick", options: [] },
       { type: "party" },
     ]) {
@@ -50,6 +51,171 @@ describe("lead cards", () => {
     }
     const broken = "Hi\n\n```vzn-card\nnot json\n```";
     expect(extractLeadCards(broken).cards).toEqual([]);
+  });
+
+  it("drops a bad optional field and keeps the card", () => {
+    const release = "https://github.com/YuvrajxGarg/vzn/releases/tag/v0.5.11";
+    // A release URL in `pr` is not a pull request: it moves to `link` instead of sinking the card.
+    const done = extractLeadCards(
+      `Shipped.\n\n${fence({ type: "done", threadId: "t1", result: "v0.5.11 is out.", pr: release })}`,
+    );
+    expect(done.text).toBe("Shipped.");
+    expect(done.cards).toEqual([
+      { type: "done", threadId: "t1", result: "v0.5.11 is out.", link: release },
+    ]);
+
+    for (const [body, expected] of [
+      [
+        { type: "done", result: "ok", pr: "javascript:alert(1)", threadId: "<b>" },
+        { type: "done", result: "ok" },
+      ],
+      [
+        {
+          type: "done",
+          result: "ok",
+          pr: "https://github.com/o/r/pull/5",
+          link: "http://github.com/o/r",
+        },
+        { type: "done", result: "ok", pr: "https://github.com/o/r/pull/5" },
+      ],
+      [
+        { type: "needs_you", question: "Ship?", options: ["Yes"], threadId: 7, link: "nope" },
+        { type: "needs_you", question: "Ship?", options: ["Yes"] },
+      ],
+      [
+        { type: "stat", title: "x".repeat(200), items: [{ label: "A", value: "1" }] },
+        { type: "stat", items: [{ label: "A", value: "1" }] },
+      ],
+      [
+        { type: "handoff", items: [{ agent: "bob", task: "Fix", threadId: "" }] },
+        { type: "handoff", items: [{ agent: "bob", task: "Fix" }] },
+      ],
+    ] as const) {
+      expect(extractLeadCards(fence(body)).cards, JSON.stringify(body)).toEqual([expected]);
+    }
+  });
+
+  it("still leaves a card with a missing or bad required field as text", () => {
+    for (const body of [
+      { type: "done", pr: "https://github.com/o/r/pull/5" },
+      { type: "done", result: "", link: "https://github.com/o/r/commit/abc" },
+      { type: "needs_you", question: "Ship?", options: [], link: "https://github.com/o/r" },
+      { type: "handoff", items: [{ agent: "bob", threadId: "t1" }] },
+    ]) {
+      const reply = `Hi\n\n${fence(body)}`;
+      expect(extractLeadCards(reply), JSON.stringify(body)).toEqual({ cards: [], text: reply });
+    }
+    expect(dropInvalidOptionalFields("x")).toBe("x");
+    expect(dropInvalidOptionalFields({ type: "party", pr: 1 })).toEqual({ type: "party", pr: 1 });
+  });
+
+  it("keeps a link only when it is an allowed page on github.com itself", () => {
+    for (const link of [
+      "https://github.com/o/r",
+      "https://github.com/o/r/",
+      "https://github.com/o/r/releases",
+      "https://github.com/o/r/releases/tag/v0.5.11",
+      "https://github.com/o/r/releases/tag/v1.0.0+build",
+      "https://github.com/o/r/tags",
+      "https://github.com/o/r/tree/release/1.0",
+      "https://github.com/o/r/commit/0123456789abcdef",
+      "https://github.com/o/r/commits/main",
+      "https://github.com/o/r/actions/runs/46712345678",
+      "https://github.com/o/r/pull/57",
+      "https://github.com/o/r/issues/3",
+      "https://github.com/o/r/compare/v1.0...v1.1",
+    ]) {
+      expect(extractLeadCards(fence({ type: "done", result: "ok", link })).cards, link).toEqual([
+        { type: "done", result: "ok", link },
+      ]);
+    }
+    for (const link of [
+      // Scheme, host, port and credentials.
+      "http://github.com/o/r/releases/tag/v1",
+      "https://github.com.evil.com/o/r",
+      "https://evil.com/github.com/o/r",
+      "https://user:pw@github.com/o/r",
+      "https://github.com:8443/o/r",
+      "https://github.com:443/o/r",
+      "https://GitHub.com/o/r",
+      "https://gist.github.com/o/r",
+      "javascript:alert(1)//https://github.com/o/r",
+      "//github.com/o/r",
+      // Dot segments, plain or encoded: the label would name one repo and the link open another.
+      "https://github.com/YuvrajxGarg/harness/../../login/oauth/authorize",
+      "https://github.com/o/r/./releases",
+      "https://github.com/o/r/%2e%2e/%2E%2E/login",
+      "https://github.com/o/r/tree/%2e%2e",
+      "https://github.com/o/r/tree/.",
+      "https://github.com/o/r/tree/a%2Fb",
+      "https://github.com/o/r/tree/a%5Cb",
+      "https://github.com/o/r//releases",
+      // Query strings and fragments.
+      "https://github.com/o/r?tab=readme",
+      "https://github.com/o/r?",
+      "https://github.com/o/r#readme",
+      "https://github.com/o/r/actions/runs/467/job/1?pr=3#step:2:4",
+      // Shapes outside the allowlist, release downloads among them.
+      "https://github.com/o/r/releases/download/v1/app.dmg",
+      "https://github.com/o/r/releases/latest",
+      "https://github.com/o/r/releases/tag",
+      "https://github.com/o/r/archive/refs/tags/v1.zip",
+      "https://github.com/o/r/raw/main/x.sh",
+      "https://github.com/o/r/blob/main/x.md",
+      "https://github.com/o/r/wiki",
+      "https://github.com/o/r/settings",
+      "https://github.com/o/r/commit/xyz",
+      "https://github.com/o/r/actions/runs/abc",
+      "https://github.com/o/r/actions/runs/1/job/2",
+      "https://github.com/o/r/pull/5/files",
+      "https://github.com/o/r/issues/new",
+      "https://github.com/o/r/tags/v1",
+      "https://github.com/o",
+      "https://github.com/o/r/<x>",
+      "https://github.com/o/r/ x",
+      // GitHub's own top-level pages.
+      "https://github.com/login/oauth",
+      "https://github.com/logout/x",
+      "https://github.com/settings/tokens",
+      "https://github.com/apps/x",
+      "https://github.com/orgs/x",
+      "https://github.com/marketplace/x",
+      "https://github.com/Sponsors/x",
+      "https://github.com/-o/r",
+    ]) {
+      expect(extractLeadCards(fence({ type: "done", result: "ok", link })).cards, link).toEqual([
+        { type: "done", result: "ok" },
+      ]);
+    }
+  });
+
+  it("names what a GitHub link points at from plain text only", () => {
+    const named = (url: string) => {
+      const target = gitHubLinkTarget(url);
+      return target === null ? null : `${target.kind}:${target.name ?? "-"}:${target.repo}`;
+    };
+    expect(named("https://github.com/YuvrajxGarg/vzn/releases/tag/v0.5.11")).toBe(
+      "release:v0.5.11:YuvrajxGarg/vzn",
+    );
+    expect(named("https://github.com/o/r/releases")).toBe("releases:-:o/r");
+    expect(named("https://github.com/o/r/commit/0123456789abcdef")).toBe("commit:0123456:o/r");
+    expect(named("https://github.com/o/r/commits/main")).toBe("commits:main:o/r");
+    expect(named("https://github.com/o/r/actions/runs/467123")).toBe("run:467123:o/r");
+    expect(named("https://github.com/o/r/tree/release/1.0")).toBe("tree:release/1.0:o/r");
+    expect(named("https://github.com/o/r/pull/57")).toBe("pull:57:o/r");
+    expect(named("https://github.com/o/r/issues/3")).toBe("issue:3:o/r");
+    expect(named("https://github.com/o/r")).toBe("repo:o/r:o/r");
+    // Escaped or unusual text never reaches the label: a generic name instead.
+    expect(named("https://github.com/o/r/releases/tag/v1%C3%A9")).toBe("release:-:o/r");
+    expect(named("https://github.com/o/r/releases/tag/v1%41")).toBe("release:-:o/r");
+    expect(named("https://github.com/o/r/releases/tag/v1.0.0+build")).toBe("release:-:o/r");
+    expect(named("https://github.com/o/r/tree/%00")).toBeNull();
+    // Bidi and other control characters never pass, escaped or not.
+    expect(named("https://github.com/o/r/tree/%E2%80%AE")).toBeNull();
+    expect(named("https://github.com/o/r/releases/tag/v1%E2%80%AEexe")).toBeNull();
+    expect(named("https://github.com/o/r/releases/tag/v1\u202Eexe")).toBeNull();
+    expect(named("https://github.com/o/r/tree/a%E2%80%8Bb")).toBeNull();
+    expect(named("https://gitlab.com/o/r/commit/abc1234")).toBeNull();
   });
 
   it("names a pull request and the message its buttons send", () => {

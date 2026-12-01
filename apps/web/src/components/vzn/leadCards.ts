@@ -25,29 +25,38 @@ const PullRequestUrl = PlainLine(400).check(
   Schema.isPattern(/^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+\/?$/),
 );
 
+// An https page on github.com itself, in one of a few shapes; see parseGitHubLink.
+const GitHubLink = PlainLine(400).check(
+  Schema.makeFilter((value) => parseGitHubLink(value) !== null || "a github.com link"),
+);
+
+const ThreadIdField = PlainLine(200);
+
 const HandoffCard = Schema.Struct({
   type: Schema.Literal("handoff"),
   items: Schema.Array(
     Schema.Struct({
       agent: PlainLine(60),
       task: PlainLine(160),
-      threadId: Schema.optional(PlainLine(200)),
+      threadId: Schema.optional(ThreadIdField),
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
 });
 
 const DoneCard = Schema.Struct({
   type: Schema.Literal("done"),
-  threadId: Schema.optional(PlainLine(200)),
+  threadId: Schema.optional(ThreadIdField),
   result: PlainLine(240),
   pr: Schema.optional(PullRequestUrl),
+  link: Schema.optional(GitHubLink),
 });
 
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),
-  threadId: Schema.optional(PlainLine(200)),
+  threadId: Schema.optional(ThreadIdField),
   question: PlainLine(240),
   options: Schema.Array(PlainLine(60)).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  link: Schema.optional(GitHubLink),
 });
 
 const StatCard = Schema.Struct({
@@ -76,6 +85,66 @@ export type LeadCard = typeof LeadCardSchema.Type;
 
 const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
 
+const isThreadId = Schema.is(ThreadIdField);
+const isPullRequestUrl = Schema.is(PullRequestUrl);
+const isGitHubLink = Schema.is(GitHubLink);
+const isStatTitle = Schema.is(PlainLine(80));
+
+/** Each card type's optional fields and the check each must pass to stay on the card. */
+const OPTIONAL_FIELDS: Readonly<
+  Record<string, Readonly<Record<string, (value: unknown) => boolean>>>
+> = {
+  done: { threadId: isThreadId, pr: isPullRequestUrl, link: isGitHubLink },
+  needs_you: { threadId: isThreadId, link: isGitHubLink },
+  stat: { title: isStatTitle },
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function withoutInvalid(
+  value: Record<string, unknown>,
+  fields: Readonly<Record<string, (value: unknown) => boolean>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    const check = fields[key];
+    if (check === undefined || check(field)) out[key] = field;
+  }
+  return out;
+}
+
+/**
+ * Drops optional fields that fail their own check, so one bad `pr` or `threadId` never turns the
+ * whole card back into code; a missing or bad required field still does. A GitHub page the lead
+ * put in `pr` (a release, say) moves to `link` when that is free.
+ */
+export function dropInvalidOptionalFields(value: unknown): unknown {
+  if (!isRecord(value) || typeof value.type !== "string") return value;
+  if (value.type === "handoff") {
+    return Array.isArray(value.items)
+      ? {
+          ...value,
+          items: value.items.map((item) =>
+            isRecord(item) ? withoutInvalid(item, { threadId: isThreadId }) : item,
+          ),
+        }
+      : value;
+  }
+  const fields = OPTIONAL_FIELDS[value.type];
+  if (fields === undefined) return value;
+  const out = withoutInvalid(value, fields);
+  if (
+    value.type === "done" &&
+    out.pr === undefined &&
+    out.link === undefined &&
+    isGitHubLink(value.pr)
+  ) {
+    out.link = value.pr;
+  }
+  return out;
+}
+
 const CARD_BLOCKS = new RegExp(
   "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
   "gm",
@@ -95,7 +164,7 @@ export function extractLeadCards(text: string): {
     } catch {
       return block;
     }
-    return Option.match(decodeCard(parsed), {
+    return Option.match(decodeCard(dropInvalidOptionalFields(parsed)), {
       onNone: () => block,
       onSome: (card) => {
         cards.push(card);
@@ -112,6 +181,192 @@ export function extractLeadCards(text: string): {
 export function pullRequestLabel(url: string): string | null {
   const match = /^https:\/\/[^/]+\/(.+)\/pull\/(\d+)\/?$/.exec(url);
   return match === null ? null : `${match[1]}#${match[2]}`;
+}
+
+export type GitHubLinkKind =
+  | "release"
+  | "releases"
+  | "tree"
+  | "tags"
+  | "commit"
+  | "commits"
+  | "run"
+  | "pull"
+  | "issue"
+  | "compare"
+  | "repo";
+
+export interface GitHubLinkTarget {
+  readonly kind: GitHubLinkKind;
+  /** Plain `[A-Za-z0-9._/-]` text for the label, or null when the URL's own text is not. */
+  readonly name: string | null;
+  readonly repo: string;
+}
+
+// GitHub's own top-level pages, never a repository owner.
+const RESERVED_OWNERS = new Set([
+  "about",
+  "account",
+  "api",
+  "apps",
+  "auth",
+  "blog",
+  "codespaces",
+  "collections",
+  "contact",
+  "copilot",
+  "customer-stories",
+  "dashboard",
+  "discussions",
+  "downloads",
+  "edu",
+  "enterprise",
+  "events",
+  "explore",
+  "features",
+  "github-copilot",
+  "home",
+  "issues",
+  "join",
+  "login",
+  "logout",
+  "marketplace",
+  "mobile",
+  "new",
+  "nonprofit",
+  "notifications",
+  "oauth",
+  "open-source",
+  "orgs",
+  "organizations",
+  "packages",
+  "pricing",
+  "pulls",
+  "readme",
+  "resources",
+  "search",
+  "security",
+  "sessions",
+  "session",
+  "settings",
+  "shop",
+  "signup",
+  "site",
+  "solutions",
+  "sponsors",
+  "stars",
+  "status",
+  "team",
+  "teams",
+  "topics",
+  "trending",
+  "users",
+  "watching",
+]);
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const REPO = /^[A-Za-z0-9._-]{1,100}$/;
+// A path segment in a ref, tag or range: unreserved characters and %XX escapes only.
+const SEGMENT = /^(?:[A-Za-z0-9._~+-]|%[0-9A-Fa-f]{2})+$/;
+const LABEL_TEXT = /^[A-Za-z0-9._/-]+$/;
+
+/**
+ * A github.com link in one of these shapes, else null: owner/repo, releases, releases/tag/X,
+ * tags, tree/X, commit/SHA, commits/X, actions/runs/N, pull/N, issues/N, compare/X. The URL must
+ * already be in canonical form (no `.`/`..` segments, encoded or not, no query or fragment, no
+ * credentials or port), so what the label says is where the link goes.
+ */
+function parseGitHubLink(url: string): GitHubLinkTarget | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.href !== url ||
+    parsed.protocol !== "https:" ||
+    parsed.host !== "github.com" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    url.includes("?") ||
+    url.includes("#")
+  ) {
+    return null;
+  }
+  const parts = parsed.pathname.slice(1).replace(/\/$/, "").split("/");
+  for (const part of parts) {
+    if (!SEGMENT.test(part)) return null;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(part);
+    } catch {
+      return null;
+    }
+    if (decoded === "." || decoded === ".." || /[/\\\p{C}]/u.test(decoded)) return null;
+  }
+  const [owner, repoName, kind, ...rest] = parts;
+  if (owner === undefined || repoName === undefined) return null;
+  if (!OWNER.test(owner) || RESERVED_OWNERS.has(owner.toLowerCase()) || !REPO.test(repoName)) {
+    return null;
+  }
+  const repo = `${owner}/${repoName}`;
+  const labelText = (segments: ReadonlyArray<string>) => {
+    const text = segments.join("/");
+    return LABEL_TEXT.test(text) ? text : null;
+  };
+  const target = (k: GitHubLinkKind, name: string | null): GitHubLinkTarget => ({
+    kind: k,
+    name,
+    repo,
+  });
+  const [first, second] = rest;
+  switch (kind) {
+    case undefined:
+      return target("repo", repo);
+    case "releases":
+      if (rest.length === 0) return target("releases", null);
+      return first === "tag" && rest.length > 1
+        ? target("release", labelText(rest.slice(1)))
+        : null;
+    case "tags":
+      return rest.length === 0 ? target("tags", null) : null;
+    case "tree":
+      return rest.length > 0 ? target("tree", labelText(rest)) : null;
+    case "commit":
+      return rest.length === 1 && first !== undefined && /^[0-9a-f]{7,40}$/i.test(first)
+        ? target("commit", first.slice(0, 7))
+        : null;
+    case "commits":
+      return rest.length > 0 ? target("commits", labelText(rest)) : null;
+    case "actions":
+      return rest.length === 2 &&
+        first === "runs" &&
+        second !== undefined &&
+        /^\d{1,20}$/.test(second)
+        ? target("run", second)
+        : null;
+    case "pull":
+      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
+        ? target("pull", first)
+        : null;
+    case "issues":
+      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
+        ? target("issue", first)
+        : null;
+    case "compare":
+      return rest.length > 0 ? target("compare", labelText(rest)) : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a GitHub link points at, for a short name such as "Release v0.5.11", "Commit abc1234" or
+ * "Run 4671…". Null for anything not an allowed GitHub link.
+ */
+export function gitHubLinkTarget(url: string): GitHubLinkTarget | null {
+  return isGitHubLink(url) ? parseGitHubLink(url) : null;
 }
 
 /**
