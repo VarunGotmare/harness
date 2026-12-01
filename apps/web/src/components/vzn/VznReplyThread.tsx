@@ -9,18 +9,19 @@ import {
   GlobeIcon,
   LoaderCircleIcon,
 } from "lucide-react";
-import { use } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
-import { isCoordinatorThread } from "./agents";
+import { agentForThread, isCoordinatorThread } from "./agents";
 import { threadLane, type ThreadLane } from "./lanes";
-import { linkHosts } from "./replyThreads";
+import { isLongReply, linkHosts } from "./replyThreads";
+import { useVznAgents } from "./useAgentWorkspace";
 
 /** Opens a thread the way the chat it is mentioned in does: a Space's Threads tab, or beside the chat. */
-function useOpenThread() {
+export function useOpenThread() {
   const ctx = use(TimelineRowCtx);
   const current = useQuietThreadShell(ctx.threadRef);
   return (threadId: ThreadId) => {
@@ -118,6 +119,66 @@ export function VznReplyHoverPill(props: {
           {hosts.length > 1 ? <span className="tabular-nums">+{hosts.length - 1}</span> : null}
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/** The chat runs as a lead: a Space's main chat, or a top-level thread of the crew's lead agent. */
+function useIsLeadThread(): boolean {
+  const ctx = use(TimelineRowCtx);
+  const current = useQuietThreadShell(ctx.threadRef);
+  const { agents } = useVznAgents();
+  if (current === null || current.lineage.parentThreadId !== null) return false;
+  return isCoordinatorThread(current) || agentForThread(current, agents)?.lead === true;
+}
+
+/**
+ * Keeps walls of text out of a lead's chat: a reply over about four lines or sixty words shows
+ * its first two lines with "Show more", and "Open thread" when it is about one thread.
+ */
+export function VznLeadReplyGuard(props: {
+  readonly text: string;
+  readonly threadId: ThreadId | undefined;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const lead = useIsLeadThread();
+  const open = useOpenThread();
+  const [expanded, setExpanded] = useState(false);
+  if (!lead || !isLongReply(props.text)) return props.children;
+  // Find reads the DOM, so the whole reply shows while find is open.
+  const folded = !expanded && !ctx.findActive;
+  const threadId = props.threadId;
+  return (
+    <div data-lead-reply-guard={folded ? "folded" : "open"}>
+      <div
+        className={cn(
+          folded &&
+            "max-h-[2lh] overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]",
+        )}
+      >
+        {props.children}
+      </div>
+      <div className="mt-1 flex items-center gap-3 text-xs">
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="text-muted-foreground hover:text-foreground"
+          aria-expanded={!folded}
+        >
+          {folded ? gt("Show more") : gt("Show less")}
+        </button>
+        {folded && threadId !== undefined ? (
+          <button
+            type="button"
+            onClick={() => open(threadId)}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {gt("Open in thread")}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

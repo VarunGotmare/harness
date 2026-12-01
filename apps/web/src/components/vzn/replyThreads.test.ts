@@ -2,7 +2,7 @@ import { MessageId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
-import { linkHosts, replyThreadIds } from "./replyThreads";
+import { isLongReply, linkHosts, replyThreadIds } from "./replyThreads";
 
 const at = "2026-12-01T10:00:00.000Z";
 
@@ -132,5 +132,19 @@ describe("linkHosts", () => {
       ),
     ).toEqual(["github.com", "vercel.com"]);
     expect(linkHosts("No links here.")).toEqual([]);
+  });
+});
+
+describe("isLongReply", () => {
+  it("folds replies over four lines or about sixty words", () => {
+    expect(isLongReply("The loader fix is merged and 0.5.9 is building now.")).toBe(false);
+    expect(isLongReply(["- one", "- two", "- three", "- four"].join("\n"))).toBe(false);
+    expect(isLongReply(["- one", "- two", "- three", "- four", "- five"].join("\n"))).toBe(true);
+    expect(isLongReply(Array.from({ length: 61 }, () => "word").join(" "))).toBe(true);
+  });
+
+  it("does not count a card's fenced block", () => {
+    const block = ["```vzn-status", ...Array.from({ length: 10 }, () => "{}"), "```"].join("\n");
+    expect(isLongReply(`Here is where things stand.\n\n${block}`)).toBe(false);
   });
 });

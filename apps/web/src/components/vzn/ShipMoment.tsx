@@ -129,6 +129,11 @@ function burst(scale: ShipScale, from: Element | null) {
     .catch(() => undefined);
 }
 
+/** A small lime burst out of an element, such as a Done card whose pull request just merged. */
+export function shipBurst(from: Element | null) {
+  burst("small", from);
+}
+
 /** Plays one ship moment now: the mounted host shows it, and the sound plays once. */
 function startShipMoment(event: ShipEvent, agent: VznAgent) {
   nextId += 1;
