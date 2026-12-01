@@ -10,8 +10,14 @@ import {
   readHtmlRenderContentHeight,
   readHtmlRenderLinkRequest,
 } from "@t3tools/shared/htmlRender";
+import { T } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  HTML_RENDER_THUMBNAIL_HEIGHT,
+  htmlRenderDisplay,
+} from "~/components/chat/htmlRenderDisplay";
+import { Button } from "~/components/ui/button";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { observeResize } from "~/lib/observeResize";
 
@@ -34,6 +40,12 @@ export function GuestHtmlRender({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const [contentHeight, setContentHeight] = useState<number>();
+  // Like the chat, a tall page starts collapsed to a short preview the guest can open in place.
+  const [display, setDisplay] = useState(() => htmlRenderDisplay(reference, width, contentHeight));
+  const nextDisplay = htmlRenderDisplay(reference, width, contentHeight, display);
+  if (nextDisplay !== display) setDisplay(nextDisplay);
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = nextDisplay === "card" && !expanded;
   // The theme rides in the fragment for the first paint; later changes are posted. The page sits
   // inline among the shared messages, so its scrollIntoView calls are contained.
   const [src] = useState(
@@ -79,20 +91,32 @@ export function GuestHtmlRender({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  const height = htmlRenderFrameHeight(reference, width, contentHeight);
   return (
-    <div
-      ref={boxRef}
-      style={{
-        height: htmlRenderFrameHeight(reference, width, contentHeight),
-      }}
-    >
-      <iframe
-        ref={frameRef}
-        src={src}
-        title={reference.title}
-        sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-        className="block size-full rounded-lg border border-border"
-      />
+    <div className="relative" data-html-render-display={collapsed ? "card" : "inline"}>
+      <div
+        ref={boxRef}
+        className={collapsed ? "overflow-hidden rounded-lg" : undefined}
+        style={{ height: collapsed ? HTML_RENDER_THUMBNAIL_HEIGHT : height }}
+      >
+        <div inert={collapsed} style={{ height }}>
+          <iframe
+            ref={frameRef}
+            src={src}
+            title={reference.title}
+            sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+            className="block size-full rounded-lg border border-border"
+          />
+        </div>
+      </div>
+      {collapsed ? (
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 rounded-b-lg bg-linear-to-t from-background via-background/90 to-transparent px-3 pt-10 pb-2">
+          <span className="min-w-0 truncate font-medium text-sm">{reference.title}</span>
+          <Button size="sm" variant="outline" onClick={() => setExpanded(true)}>
+            <T>Open</T>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
