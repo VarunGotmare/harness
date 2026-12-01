@@ -14,11 +14,11 @@ import {
   type LucideIcon,
   WorkflowIcon,
   AtomIcon,
-  ChevronRightIcon,
 } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
 
 import { cn } from "../../../lib/utils";
+import { ArtifactTile } from "../../chat/ArtifactTile";
 import { useRightPanelStore } from "../../../rightPanelStore";
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
 import { Spinner } from "../../ui/spinner";
@@ -130,26 +130,35 @@ export function VznArtifactCard({
             .filter(Boolean)
             .join(" · ");
 
+  if (open && id !== null && projectId !== null) {
+    const artifactType = type ?? "html";
+    return (
+      <ArtifactTile
+        item={{
+          kind: "artifact",
+          threadRef,
+          projectId,
+          artifactId: id,
+          title: title ?? gt("Artifact"),
+          type: artifactType,
+        }}
+        subtitle={subtitle}
+      >
+        <span className="flex size-full items-center justify-center bg-gradient-to-br from-muted/40 to-muted text-primary">
+          <ArtifactTypeIcon type={artifactType} className="size-8 opacity-80" />
+        </span>
+      </ArtifactTile>
+    );
+  }
+
+  // Still saving, or failed: a plain card until there is something to open.
   return (
-    <button
-      type="button"
-      disabled={!open}
+    <div
       data-artifact-card
       className={cn(
-        "group/artifact my-1.5 flex w-full max-w-md items-center gap-3 overflow-hidden rounded-xl border bg-card px-3 py-2.5 text-start text-card-foreground",
-        open && "hover:border-primary/40 hover:bg-muted/40",
+        "my-1.5 flex w-full max-w-md items-center gap-3 overflow-hidden rounded-xl border bg-card px-3 py-2.5 text-start text-card-foreground",
         status === "failed" && "border-destructive/30",
       )}
-      onClick={() => {
-        if (open && id !== null && projectId !== null) {
-          openArtifact(threadRef, {
-            projectId,
-            id,
-            ...(title ? { title } : {}),
-            ...(version === null ? {} : { version }),
-          });
-        }
-      }}
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-primary">
         {status === "running" ? (
@@ -169,13 +178,7 @@ export function VznArtifactCard({
           {subtitle}
         </span>
       </span>
-      {open ? (
-        <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground text-xs group-hover/artifact:text-foreground">
-          <T>Open</T>
-          <ChevronRightIcon className="size-3.5" />
-        </span>
-      ) : null}
-    </button>
+    </div>
   );
 }
 

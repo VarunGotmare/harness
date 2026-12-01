@@ -4,6 +4,7 @@ import {
   type ThemeAppearance,
   type ThemeColors,
 } from "./themePalettes.ts";
+import { ARTIFACT_PIN_SCRIPT } from "./artifactPin.ts";
 import { EVENT_CODE_SHORTCUT_KEYS } from "./keybindings.ts";
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
@@ -429,7 +430,7 @@ function bootstrapMarkup(markup: string): string {
       ? ""
       : '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style id="t3-theme">${defaultCss}</style>`,
-    `<script>${BOOTSTRAP_SCRIPT}</script>`,
+    `<script>${BOOTSTRAP_SCRIPT}${ARTIFACT_PIN_SCRIPT}</script>`,
   ].join("");
 }
 

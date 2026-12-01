@@ -12,7 +12,7 @@ import {
 export const HTML_RENDER_INLINE_MAX_HEIGHT = 320;
 
 /** The card's thumbnail box. The page lays out at the reply column width and is scaled down. */
-export const HTML_RENDER_THUMBNAIL_WIDTH = 208;
+const HTML_RENDER_THUMBNAIL_WIDTH = 208;
 export const HTML_RENDER_THUMBNAIL_HEIGHT = 136;
 export const HTML_RENDER_THUMBNAIL_SCALE = HTML_RENDER_THUMBNAIL_WIDTH / HTML_RENDER_COLUMN_WIDTH;
 

@@ -23,6 +23,7 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
+import { WorkspaceImageTile } from "./chat/ArtifactTile";
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -1806,6 +1807,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
           imageProps={imageProps}
           actionsSource={{ kind, name: altText || kind, src: hostSrc }}
           onImageExpand={imageExpand}
+        />
+      );
+    }
+    if (imageSource._tag === "WorkspaceFile" && threadRef && kind === "image") {
+      return (
+        <WorkspaceImageTile
+          threadRef={threadRef}
+          path={imageSource.path}
+          alt={altText}
+          hostOnly={imageSource.relative}
         />
       );
     }

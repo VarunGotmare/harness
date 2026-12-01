@@ -20,7 +20,7 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "../../../composerDraftStore";
 import { cn } from "../../../lib/utils";
@@ -89,7 +89,9 @@ function ArtifactFrame({
   content,
   environmentId,
   onError,
+  overlay,
 }: {
+  readonly overlay?: ReactNode;
   readonly artifactKey: string;
   readonly artifact: VznArtifact;
   readonly content: string;
@@ -261,6 +263,7 @@ function ArtifactFrame({
         srcDoc={srcDoc}
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />
+      {overlay}
     </div>
   );
 }
@@ -271,11 +274,14 @@ export function ArtifactViewer({
   projectId,
   artifactId,
   initialVersion = null,
+  frameOverlay,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly projectId: string;
   readonly artifactId: string;
   readonly initialVersion?: number | null;
+  /** Drawn over the page's frame, such as the full-pane viewer's comment layer. */
+  readonly frameOverlay?: ReactNode;
 }) {
   const gt = useGT();
   const typeLabel = useArtifactTypeLabel();
@@ -599,6 +605,7 @@ export function ArtifactViewer({
           content={content}
           environmentId={threadRef.environmentId}
           onError={(message) => setError({ key: frameKey, message })}
+          overlay={frameOverlay}
         />
       ) : (
         <div
