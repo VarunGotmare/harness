@@ -2,11 +2,18 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { reportPathWithin } from "@t3tools/shared/leadBlocks";
 import { useGT, useMessages } from "gt-react";
-import { BotIcon, CheckCircle2Icon, CircleAlertIcon, FileTextIcon } from "lucide-react";
+import {
+  BotIcon,
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+} from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 
 import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { cn } from "../../lib/utils";
+import { readLocalApi } from "../../localApi";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
@@ -16,6 +23,8 @@ import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
+  gitHubLinkTarget,
+  type GitHubLinkTarget,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
@@ -111,7 +120,7 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
   const m = useMessages();
   const open = useOpenThread();
   const { run, sent, disabled } = useSend();
-  const { threadId: rawThreadId, pr } = props.card;
+  const { threadId: rawThreadId, pr, link } = props.card;
   // Only a thread in this project links or vouches for a pull request; see inSameProject.
   const shell = useProjectThread(
     rawThreadId === undefined ? undefined : ThreadId.make(rawThreadId),
@@ -168,6 +177,7 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
           )}
         </a>
       )}
+      {link === undefined ? null : <GitHubLinkRow url={link} />}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {threadId === undefined ? null : (
           <Button size="xs" variant="outline" onClick={() => open(threadId)}>
@@ -214,6 +224,7 @@ function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_y
         {gt("Needs you")}
       </p>
       <p className="text-sm">{question}</p>
+      {props.card.link === undefined ? null : <GitHubLinkRow url={props.card.link} />}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {options.map((option) => {
           const message = `${question} ${option}`;
@@ -309,6 +320,70 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
       </button>
     </article>
   );
+}
+
+/**
+ * A release, tag, commit or Actions run on GitHub, by a short name. It opens in the browser through
+ * the app's shell, which only passes web links; the card's schema already allows only github.com.
+ */
+function GitHubLinkRow(props: { readonly url: string }) {
+  const gt = useGT();
+  const target = gitHubLinkTarget(props.url);
+  if (target === null) return null;
+  const label = gitHubLinkName(gt, target);
+  return (
+    <a
+      href={props.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-lead-card-link=""
+      onClick={(event) => {
+        const api = readLocalApi();
+        if (api === undefined) return;
+        event.preventDefault();
+        void api.shell.openExternal(props.url).catch((error: unknown) => {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not open the link"),
+            description: error instanceof Error ? error.message : undefined,
+          });
+        });
+      }}
+      className="mt-2 flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-muted-foreground text-xs hover:text-foreground"
+    >
+      <ExternalLinkIcon className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate font-medium">{label}</span>
+      {target.kind === "repo" ? null : (
+        <span className="min-w-0 truncate font-mono text-muted-foreground/80">{target.repo}</span>
+      )}
+    </a>
+  );
+}
+
+function gitHubLinkName(gt: ReturnType<typeof useGT>, target: GitHubLinkTarget): string {
+  const { name } = target;
+  switch (target.kind) {
+    case "release":
+      return gt("Release {name}", { name });
+    case "releases":
+      return gt("Releases");
+    case "tree":
+      return gt("Code at {name}", { name });
+    case "tags":
+      return gt("Tags");
+    case "commit":
+      return gt("Commit {name}", { name });
+    case "run":
+      return gt("Run {name}", { name, $context: "a GitHub Actions workflow run" });
+    case "pull":
+      return gt("Pull request #{name}", { name });
+    case "issue":
+      return gt("Issue #{name}", { name });
+    case "compare":
+      return gt("Compare {name}", { name });
+    case "repo":
+      return name;
+  }
 }
 
 /** A task title that opens its thread when that thread is in this project, else plain text. */

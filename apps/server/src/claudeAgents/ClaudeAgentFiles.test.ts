@@ -286,6 +286,8 @@ describe("Space main chat instructions", () => {
     );
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain('{"type":"report"');
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain("pr takes only a pull request URL");
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain('"link":"https://github.com/');
   });
 
   // regression: a main chat whose lead is a custom agent from ~/.claude/agents (not marked lead),

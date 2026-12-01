@@ -127,3 +127,38 @@ it("keeps a report outside the project as plain text", async () => {
   await expect.element(screen.getByText("Notes: Elsewhere. (/etc/notes.md)")).toBeVisible();
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
+
+it("shows a done card's GitHub link by name and opens it through the shell", async () => {
+  const release = "https://github.com/YuvrajxGarg/vzn/releases/tag/v0.5.11";
+  const run = "https://github.com/o/r/actions/runs/46712345678";
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <div className="max-w-xl p-4">
+        <VznLeadCards
+          cards={[
+            { type: "done", result: "v0.5.11 is out.", link: release },
+            { type: "needs_you", question: "Rerun it?", options: ["Yes"], link: run },
+          ]}
+        />
+      </div>
+    </TimelineRowCtx.Provider>,
+  );
+  try {
+    const done = document.querySelector('[data-lead-card="done"]');
+    expect(done?.textContent).toContain("v0.5.11 is out.");
+    expect(done?.textContent).toContain("Release v0.5.11");
+    expect(done?.textContent).toContain("YuvrajxGarg/vzn");
+    // No pull request, so no PR row and no Merge or Review button.
+    expect(done?.textContent).not.toContain("Merge");
+    expect(document.querySelector('[data-lead-card="needs_you"]')?.textContent).toContain(
+      "Run 46712345678",
+    );
+
+    await screen.getByRole("link", { name: /Release v0\.5\.11/ }).click();
+    expect(opened).toHaveBeenCalledWith(release, "_blank", "noopener,noreferrer");
+    expect(opened).toHaveBeenCalledTimes(1);
+  } finally {
+    opened.mockRestore();
+  }
+});

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dropInvalidOptionalFields,
   extractLeadCards,
+  gitHubLinkTarget,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
@@ -41,7 +43,6 @@ describe("lead cards", () => {
     for (const body of [
       { type: "done" },
       { type: "done", result: "<script>x</script>" },
-      { type: "done", result: "ok", pr: "javascript:alert(1)" },
       { type: "needs_you", question: "Pick", options: [] },
       { type: "party" },
     ]) {
@@ -50,6 +51,111 @@ describe("lead cards", () => {
     }
     const broken = "Hi\n\n```vzn-card\nnot json\n```";
     expect(extractLeadCards(broken).cards).toEqual([]);
+  });
+
+  it("drops a bad optional field and keeps the card", () => {
+    const release = "https://github.com/YuvrajxGarg/vzn/releases/tag/v0.5.11";
+    // A release URL in `pr` is not a pull request: it moves to `link` instead of sinking the card.
+    const done = extractLeadCards(
+      `Shipped.\n\n${fence({ type: "done", threadId: "t1", result: "v0.5.11 is out.", pr: release })}`,
+    );
+    expect(done.text).toBe("Shipped.");
+    expect(done.cards).toEqual([
+      { type: "done", threadId: "t1", result: "v0.5.11 is out.", link: release },
+    ]);
+
+    for (const [body, expected] of [
+      [
+        { type: "done", result: "ok", pr: "javascript:alert(1)", threadId: "<b>" },
+        { type: "done", result: "ok" },
+      ],
+      [
+        {
+          type: "done",
+          result: "ok",
+          pr: "https://github.com/o/r/pull/5",
+          link: "http://github.com/o/r",
+        },
+        { type: "done", result: "ok", pr: "https://github.com/o/r/pull/5" },
+      ],
+      [
+        { type: "needs_you", question: "Ship?", options: ["Yes"], threadId: 7, link: "nope" },
+        { type: "needs_you", question: "Ship?", options: ["Yes"] },
+      ],
+      [
+        { type: "stat", title: "x".repeat(200), items: [{ label: "A", value: "1" }] },
+        { type: "stat", items: [{ label: "A", value: "1" }] },
+      ],
+      [
+        { type: "handoff", items: [{ agent: "bob", task: "Fix", threadId: "" }] },
+        { type: "handoff", items: [{ agent: "bob", task: "Fix" }] },
+      ],
+    ] as const) {
+      expect(extractLeadCards(fence(body)).cards, JSON.stringify(body)).toEqual([expected]);
+    }
+  });
+
+  it("still leaves a card with a missing or bad required field as text", () => {
+    for (const body of [
+      { type: "done", pr: "https://github.com/o/r/pull/5" },
+      { type: "done", result: "", link: "https://github.com/o/r/commit/abc" },
+      { type: "needs_you", question: "Ship?", options: [], link: "https://github.com/o/r" },
+      { type: "handoff", items: [{ agent: "bob", threadId: "t1" }] },
+    ]) {
+      const reply = `Hi\n\n${fence(body)}`;
+      expect(extractLeadCards(reply), JSON.stringify(body)).toEqual({ cards: [], text: reply });
+    }
+    expect(dropInvalidOptionalFields("x")).toBe("x");
+    expect(dropInvalidOptionalFields({ type: "party", pr: 1 })).toEqual({ type: "party", pr: 1 });
+  });
+
+  it("keeps a link only when it is an https page on github.com itself", () => {
+    for (const link of [
+      "https://github.com/o/r/releases/tag/v0.5.11",
+      "https://github.com/o/r/commit/0123456789abcdef",
+      "https://github.com/o/r/actions/runs/46712345678",
+      "https://github.com/o/r/actions/runs/46712345678/job/1?pr=3#step:2:4",
+      "https://github.com/o/r",
+    ]) {
+      expect(extractLeadCards(fence({ type: "done", result: "ok", link })).cards, link).toEqual([
+        { type: "done", result: "ok", link },
+      ]);
+    }
+    for (const link of [
+      "http://github.com/o/r/releases/tag/v1",
+      "https://github.com.evil.com/o/r",
+      "https://evil.com/github.com/o/r",
+      "https://user:pw@github.com/o/r",
+      "https://github.com:8443/o/r",
+      "https://gist.github.com/o/r",
+      "https://github.com/o",
+      "https://github.com/o/r/<x>",
+      "https://github.com/o/r/ x",
+      "javascript:alert(1)//https://github.com/o/r",
+      "//github.com/o/r",
+    ]) {
+      expect(extractLeadCards(fence({ type: "done", result: "ok", link })).cards, link).toEqual([
+        { type: "done", result: "ok" },
+      ]);
+    }
+  });
+
+  it("names what a GitHub link points at", () => {
+    const named = (url: string) => {
+      const target = gitHubLinkTarget(url);
+      return target === null ? null : `${target.kind}:${target.name}:${target.repo}`;
+    };
+    expect(named("https://github.com/YuvrajxGarg/vzn/releases/tag/v0.5.11")).toBe(
+      "release:v0.5.11:YuvrajxGarg/vzn",
+    );
+    expect(named("https://github.com/o/r/releases")).toBe("releases::o/r");
+    expect(named("https://github.com/o/r/commit/0123456789abcdef")).toBe("commit:0123456:o/r");
+    expect(named("https://github.com/o/r/actions/runs/467123/job/9")).toBe("run:467123:o/r");
+    expect(named("https://github.com/o/r/tree/release%2F1.0")).toBe("tree:release/1.0:o/r");
+    expect(named("https://github.com/o/r/pull/57")).toBe("pull:57:o/r");
+    expect(named("https://github.com/o/r/issues/3")).toBe("issue:3:o/r");
+    expect(named("https://github.com/o/r/wiki")).toBe("repo:o/r:o/r");
+    expect(named("https://gitlab.com/o/r/commit/abc")).toBeNull();
   });
 
   it("names a pull request and the message its buttons send", () => {
