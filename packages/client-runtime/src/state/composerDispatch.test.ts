@@ -1,6 +1,22 @@
 import { expect, it } from "vite-plus/test";
 
-import { compactionBlocksSteering, composerRunsDraftLocally } from "./composerDispatch.ts";
+import {
+  compactionBlocksSteering,
+  composerRunsDraftLocally,
+  resolveComposerDispatchMode,
+} from "./composerDispatch.ts";
+
+it("interrupts and sends only into a running turn that can take input", () => {
+  const resolve = (running: boolean, canSteer = true, alternateModifier = false) =>
+    resolveComposerDispatchMode({ running, canSteer, alternateModifier, interrupt: true });
+  expect(resolve(true)).toBe("restart");
+  // Interrupt wins over the queue/steer modifier.
+  expect(resolve(true, true, true)).toBe("restart");
+  expect(resolve(false)).toBe("auto");
+  // A turn that cannot take input yet, such as /compact, still queues the message.
+  expect(resolve(true, false)).toBe("queue");
+  expect(resolveComposerDispatchMode({ running: true, alternateModifier: false })).toBe("steer");
+});
 
 it("blocks steering for explicit compaction, and for automatic compaction unless the provider takes steers then", () => {
   const during = (

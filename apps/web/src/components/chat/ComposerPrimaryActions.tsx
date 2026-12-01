@@ -14,6 +14,7 @@ import {
   PlayIcon,
   CornerUpRightIcon,
   ListPlusIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
@@ -50,6 +51,8 @@ interface ComposerPrimaryActionsProps {
   followUpBehavior?: "queue" | "steer";
   canSteer?: boolean;
   alternateShortcutLabel?: string | null;
+  /** Shortcut for "Interrupt and send": stop the running step and send the message as its next input. */
+  interruptShortcutLabel?: string | null;
   /** Dictation is running; Send finishes it and submits once the transcript lands. */
   voiceInputActive?: boolean;
   isSendBusy: boolean;
@@ -243,6 +246,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   followUpBehavior = "steer",
   canSteer = true,
   alternateShortcutLabel = null,
+  interruptShortcutLabel = null,
   voiceInputActive = false,
   isSendBusy,
   isSendHeld = false,
@@ -270,7 +274,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     : undefined;
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const shortcutModifiers = useShortcutModifierState();
+  // Alt/Option-click interrupts the running step and sends the message as its next input.
+  const isInterrupting =
+    isRunning && canSteer && !isEditingQueuedMessage && shortcutModifiers.altKey;
   const isQueuing =
+    !isInterrupting &&
     !isEditingQueuedMessage &&
     resolveComposerDispatchMode({
       running: isRunning,
@@ -395,11 +403,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       ? gt("Update queued message")
       : compactsBeforeSend
         ? gt("Compact and send")
-        : isQueuing
-          ? gt("Queue message")
-          : isRunning
-            ? gt("Steer message")
-            : gt("Submit message");
+        : isInterrupting
+          ? gt("Interrupt and send")
+          : isQueuing
+            ? gt("Queue message")
+            : isRunning
+              ? gt("Steer message")
+              : gt("Submit message");
   const submitStatus = isEnvironmentUnavailable
     ? gt("Environment disconnected")
     : isSendHeld
@@ -412,8 +422,10 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
               ? gt("Updating queued message")
               : gt("Submitting message")
             : null));
-  const modifier = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
-  const dispatchTooltip =
+  const isMac = isMacPlatform(navigator.platform);
+  const modifier = isMac ? "⌘" : "Ctrl";
+  const altModifier = isMac ? "⌥" : "Alt";
+  const followUpTooltip =
     alternateAction === "queue"
       ? alternateShortcutLabel
         ? gt("Click to steer, {modifier}-click or {shortcut} to queue", {
@@ -427,6 +439,20 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             shortcut: alternateShortcutLabel,
           })
         : gt("Click to queue, {modifier}-click to steer", { modifier });
+  // Steering waits until the agent finishes its current step; this reads the message right away.
+  const dispatchTooltip = (
+    <>
+      <div>{followUpTooltip}</div>
+      <div>
+        {interruptShortcutLabel
+          ? gt("{modifier}-click or {shortcut} to interrupt and send now", {
+              modifier: altModifier,
+              shortcut: interruptShortcutLabel,
+            })
+          : gt("{modifier}-click to interrupt and send now", { modifier: altModifier })}
+      </div>
+    </>
+  );
   const submitTooltip =
     submitStatus ??
     (compactsBeforeSend
@@ -474,6 +500,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <PlayIcon className="size-4 fill-current" aria-hidden="true" />
       ) : isEditingQueuedMessage ? (
         <CheckIcon className="size-4" aria-hidden="true" />
+      ) : isInterrupting ? (
+        <ZapIcon className="size-4" aria-hidden="true" />
       ) : isRunning && isQueuing ? (
         <ListPlusIcon className="size-4" aria-hidden="true" />
       ) : isRunning ? (

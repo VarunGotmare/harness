@@ -2486,6 +2486,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         resolveComposerDispatchMode({
           running: phase === "running" || phase === "connecting",
           alternateModifier: intent === "alternate",
+          interrupt: intent === "interrupt",
           canSteer,
           activeTurnDefault: followUpBehavior,
         }),
@@ -2497,15 +2498,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
     const alternateModifier = event.metaKey || event.ctrlKey;
+    // Option/Alt-click interrupts the running step and sends the message as its next input.
+    const interrupt = running && event.altKey;
     submitComposer(
       event,
       resolveComposerDispatchMode({
         running,
         alternateModifier,
+        interrupt,
         activeTurnDefault: followUpBehavior,
         canSteer,
       }),
-      running && alternateModifier ? "alternate" : undefined,
+      interrupt ? "interrupt" : running && alternateModifier ? "alternate" : undefined,
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
@@ -4139,6 +4143,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             settings.sendShortcut,
                             prompt,
                           ),
+                        },
+                      },
+                    )}
+                    interruptShortcutLabel={shortcutLabelForCommand(
+                      keybindings,
+                      "composer.sendInterrupt",
+                      {
+                        context: {
+                          composerFocus: true,
+                          draftThreadRoute: routeKind === "draft",
+                          turnRunning: true,
                         },
                       },
                     )}

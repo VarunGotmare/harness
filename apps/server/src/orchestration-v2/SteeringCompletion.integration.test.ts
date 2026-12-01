@@ -3852,7 +3852,12 @@ const goalHarness = Effect.fn("goalHarness")(function* (name: string, nativeGoal
     true,
     nativeGoals,
   );
-  const send = (id: string, text: string, delivery: "queue" | "auto", freshContext = false) =>
+  const send = (
+    id: string,
+    text: string,
+    delivery: "queue" | "auto" | "restart",
+    freshContext = false,
+  ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* orchestrator.dispatch({
@@ -3866,7 +3871,7 @@ const goalHarness = Effect.fn("goalHarness")(function* (name: string, nativeGoal
         ...(freshContext ? { freshContext } : {}),
         ...(delivery === "queue"
           ? { dispatchMode: { type: "queue_after_active" } }
-          : { dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto" }),
+          : { dispatchMode: { type: "start_immediately" }, deliveryIntent: delivery }),
         createdBy: "user",
         creationSource: "web",
       });
@@ -3982,6 +3987,30 @@ it.effect("restarts by stopping the running turn when the provider cannot interr
       assert.deepEqual(yield* read(threadId), {
         queue: ["queued"],
         started: ["first", "do this instead"],
+        stopRequested: true,
+      });
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+// The composer's "Interrupt and send" sends deliveryIntent "restart": the running turn stops
+// and the message starts as the next turn instead of waiting to be read as a steer.
+it.effect("interrupt and send from the composer stops the turn and starts the message next", () =>
+  Effect.gen(function* () {
+    const { steered, layer, startFirstTurn, send, read } = yield* goalHarness(
+      "composer-interrupt-and-send",
+    );
+    yield* Effect.gen(function* () {
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      yield* send("queued", "queued", "queue");
+      yield* send("interrupt", "read this now", "restart");
+      yield* worker.drain();
+
+      assert.deepEqual(steered, []);
+      assert.deepEqual(yield* read(threadId), {
+        queue: ["queued"],
+        started: ["first", "read this now"],
         stopRequested: true,
       });
     }).pipe(Effect.provide(layer));
