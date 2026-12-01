@@ -387,6 +387,13 @@ export function isCoordinatorThread(thread: Pick<EnvironmentThreadShell, "lineag
   );
 }
 
+/** A thread a Space's lead started (delegated threads inherit the lead's tag), not the lead's own chat. */
+export function isSpaceWorkThread(thread: Pick<EnvironmentThreadShell, "lineage" | "source">) {
+  return (
+    thread.lineage.parentThreadId !== null && (thread.source.tags ?? []).includes(COORDINATOR_TAG)
+  );
+}
+
 /** Swaps an agent's old names for its new one in its instructions, so a new face doesn't leave "You are Atlas" behind. */
 export function renameInPrompt(prompt: string, oldNames: ReadonlyArray<string>, newName: string) {
   const names = [...new Set(oldNames.map((name) => agentLabel(name).trim()))]

@@ -1,5 +1,7 @@
 import { m } from "../i18n/messages";
-import { isCoordinatorThread } from "./vzn/agents";
+import { isCoordinatorThread, isSpaceWorkThread } from "./vzn/agents";
+import { resolvedThreadBannerItems } from "./chat/ResolvedThreadFooter";
+import { resolvedPullRequestPill } from "./chat/resolvedThreadFooter.logic";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -2616,6 +2618,7 @@ export default function ChatView(props: ChatViewProps) {
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
     threadStatusLine,
+    resolvedThread,
     shortcuts: threadLifecycleShortcuts,
   } = useThreadLifecycle({
     environmentId,
@@ -2793,6 +2796,29 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const resolvedPullRequest = resolvedThread
+    ? resolvedPullRequestPill(activeThreadShell?.pullRequests)
+    : null;
+  const [dismissedResolvedPullRequest, setDismissedResolvedPullRequest] = useLocalStorage(
+    `vzn:resolved-pr-dismissed:${routeThreadKey}`,
+    null,
+    DismissedFallbackWindowSchema,
+  );
+  const resolvedItems: ComposerBannerStackItem[] = resolvedThread
+    ? resolvedThreadBannerItems(
+        {
+          ...resolvedThread,
+          pullRequest:
+            resolvedPullRequest !== null && resolvedPullRequest.key !== dismissedResolvedPullRequest
+              ? resolvedPullRequest
+              : null,
+          threadRef: activeThreadRef ?? undefined,
+          onDismissPullRequest: () =>
+            setDismissedResolvedPullRequest(resolvedPullRequest?.key ?? null),
+        },
+        messages,
+      )
+    : [];
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -2873,6 +2899,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
+        ...resolvedItems,
       ];
     }
     return [
@@ -2885,6 +2912,7 @@ export default function ChatView(props: ChatViewProps) {
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
+      ...resolvedItems,
       branchMismatchBannerItem(
         {
           mismatchKey: activeBranchMismatchKey,
@@ -3915,6 +3943,9 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
+                                {...(activeThreadShell && isSpaceWorkThread(activeThreadShell)
+                                  ? { placeholderOverride: gt("Steer this thread…") }
+                                  : {})}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={

@@ -3,7 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { BotIcon, ChevronDownIcon, ExternalLinkIcon, MessagesSquareIcon } from "lucide-react";
-import { use, useState, type ReactNode } from "react";
+import { createContext, use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { environmentThreadDetails } from "../../state/threads";
@@ -11,7 +11,8 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
-import { Button } from "../ui/button";
+import { ChoiceCard } from "../chat/ChoiceCard";
+import { delegateChoiceState } from "../chat/choiceCard.logic";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
@@ -19,7 +20,6 @@ import {
   delegateCardView,
   delegateChoiceMessage,
   parseDelegatedCompletion,
-  type DelegateChoiceOption,
   type DelegateResult,
   type DelegateResultStatus,
 } from "./delegateResults";
@@ -59,12 +59,38 @@ export function VznDelegateResultGate(props: {
     completion === undefined
       ? null
       : parseDelegatedCompletion(props.text, completion.taskIds, tasks ?? []);
+  // What you sent after this message, joined so the selector returns a stable string.
+  const laterUserText = useAtomValue(
+    environmentThreadDetails.threadAtom(props.threadRef),
+    (thread) => {
+      const messages = thread?.projection.messages ?? [];
+      const index = messages.findIndex((message) => message.id === props.messageId);
+      if (index === -1) return "";
+      return messages
+        .slice(index + 1)
+        .filter(
+          (message) =>
+            message.role === "user" &&
+            message.delegatedCompletion === undefined &&
+            message.senderThreadId === undefined,
+        )
+        .map((message) => message.text)
+        .join(LATER_MESSAGE_SEPARATOR);
+    },
+  );
+  const laterUserMessages =
+    laterUserText === "" ? [] : laterUserText.split(LATER_MESSAGE_SEPARATOR);
   return results === null ? (
     props.fallback
   ) : (
-    <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
+    <LaterUserMessagesCtx value={laterUserMessages}>
+      <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
+    </LaterUserMessagesCtx>
   );
 }
+
+const LATER_MESSAGE_SEPARATOR = "\u0000";
+const LaterUserMessagesCtx = createContext<ReadonlyArray<string>>([]);
 
 /** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
 function VznDelegateResultCards(props: {
@@ -218,47 +244,57 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
   );
 }
 
-/** A child's offer of options; a pick sends the question and the label shown, nothing else. */
+/**
+ * A child's offer of options as a lettered choice card; a pick sends the question and the label
+ * shown, nothing else. It reads as answered once that reply is in the chat, and closed once any
+ * other message moved the chat on first.
+ */
 function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const laterUserMessages = use(LaterUserMessagesCtx);
+  const [pendingIndex, setPendingIndex] = useState<number | null>(null);
   const send = ctx.onSendAppMessage;
   const choices = result.choices;
   if (choices === null) return null;
-  const pick = async (option: DelegateChoiceOption) => {
-    if (send === undefined || sending) return;
-    setSending(true);
+  const state = delegateChoiceState(
+    choices.options,
+    (option) => delegateChoiceMessage(choices, option),
+    laterUserMessages,
+  );
+  const pick = async (index: number) => {
+    const option = choices.options[index];
+    if (send === undefined || pendingIndex !== null || option === undefined) return;
+    setPendingIndex(index);
     try {
       await send(delegateChoiceMessage(choices, option));
-      setPicked(option.label);
     } catch (error) {
+      setPendingIndex(null);
       toastManager.add({
         type: "error",
         title: gt("Could not send your choice"),
         description: error instanceof Error ? error.message : undefined,
       });
     }
-    setSending(false);
   };
+  // The sent reply lands a moment later; until then the picked row shows its check.
+  const shown =
+    state.kind === "open" && pendingIndex !== null
+      ? {
+          kind: "answered" as const,
+          index: pendingIndex,
+          label: choices.options[pendingIndex]?.label ?? "",
+        }
+      : state;
   return (
-    <div className="mt-2 grid gap-2 rounded-lg bg-muted/40 px-3 py-2" data-delegate-choices="">
-      <p className="text-sm">{choices.question}</p>
-      <div className="flex flex-wrap gap-1.5">
-        {choices.options.map((option) => (
-          <Button
-            key={option.label}
-            size="sm"
-            variant={picked === option.label ? "default" : "outline"}
-            disabled={send === undefined || sending || picked !== null}
-            onClick={() => void pick(option)}
-            title={gt("Sends: {message}", { message: delegateChoiceMessage(choices, option) })}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
+    <div className="mt-2" data-delegate-choices="">
+      <ChoiceCard
+        question={choices.question}
+        options={choices.options}
+        state={shown}
+        disabled={send === undefined}
+        onPick={send === undefined ? undefined : (index) => void pick(index)}
+      />
     </div>
   );
 }

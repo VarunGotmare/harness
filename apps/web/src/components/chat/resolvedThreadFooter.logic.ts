@@ -1,0 +1,38 @@
+import type { ThreadPullRequestLink } from "@t3tools/contracts";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+
+export type ResolvedPullRequestState = "open" | "draft" | "merged" | "closed";
+
+/** The pull request a resolved thread shows above its composer: "#57 branch · Merged". */
+export interface ResolvedPullRequestPill {
+  readonly key: string;
+  readonly number: number;
+  readonly url: string;
+  readonly branch: string | null;
+  readonly state: ResolvedPullRequestState;
+}
+
+/** The thread's most recently linked pull request, or null when it has none to show. */
+export function resolvedPullRequestPill(
+  links: ReadonlyArray<ThreadPullRequestLink> | undefined,
+): ResolvedPullRequestPill | null {
+  const visible = visibleThreadPullRequests(links ?? []);
+  if (visible.length === 0) return null;
+  const latest = visible.reduce((best, link) =>
+    Date.parse(link.linkedAt) > Date.parse(best.linkedAt) ? link : best,
+  );
+  const snapshot = latest.snapshot;
+  const state: ResolvedPullRequestState =
+    snapshot === null
+      ? "open"
+      : snapshot.state === "open" && snapshot.isDraft
+        ? "draft"
+        : snapshot.state;
+  return {
+    key: `${latest.host}/${latest.repository}#${latest.number}`,
+    number: latest.number,
+    url: latest.url,
+    branch: snapshot?.headBranch ?? latest.stack?.layers.at(-1)?.headBranch ?? null,
+    state,
+  };
+}
