@@ -468,6 +468,79 @@ describe("resolveAutoSettlementAt", () => {
 const NOW = "2026-08-28T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("settlement-project");
 
+describe("In review idle window", () => {
+  const finished = (completedDaysAgo: number) =>
+    shell({
+      status: "completed",
+      latestRunId: RunId.make("run-1"),
+      latestRunCompletedAt: at(-completedDaysAgo * DAY_MS),
+      updatedAt: at(-completedDaysAgo * DAY_MS),
+      createdAt: at(-(completedDaysAgo + 1) * DAY_MS),
+    });
+  const settleAt = (thread: SettlementShell, autoSettleAfterDays: number | null) =>
+    ThreadSettlementService.resolveAutoSettlementAt({
+      thread,
+      pullRequest: null,
+      nowMs: NOW_MS,
+      autoSettleAfterDays,
+      autoSettleOnMerge: true,
+    });
+
+  it("defaults to three days", () => {
+    expect(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays).toBe(3);
+  });
+
+  it("keeps a finished thread open until it idles past the window", () => {
+    expect(settleAt(finished(0), 3)).toBeNull();
+    expect(settleAt(finished(2.9), 3)).toBeNull();
+    expect(settleAt(finished(3.1), 3)).toEqual(at(-3.1 * DAY_MS));
+  });
+
+  it("never settles an idle thread when the window is off", () => {
+    expect(settleAt(finished(30), null)).toBeNull();
+  });
+
+  it("restarts the window on a new message", () => {
+    const thread = { ...finished(5), latestUserMessageAt: at(-1 * DAY_MS) };
+    expect(settleAt(thread, 3)).toBeNull();
+  });
+
+  it("does not settle a delegated child on completion unless its parent closed", () => {
+    const child = {
+      ...finished(0),
+      lineage: {
+        rootThreadId: ThreadId.make("parent"),
+        parentThreadId: ThreadId.make("parent"),
+        relationshipToParent: "subagent" as const,
+      },
+      creationSource: "mcp" as const,
+    };
+    expect(ThreadSettlementService.closesWithParent(child)).toBe(false);
+    expect(
+      ThreadSettlementService.closesWithParent({
+        ...child,
+        lineage: { ...child.lineage, relationshipToParent: "fork" as const },
+        parentClosed: true,
+      }),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.closesWithParent({
+        ...child,
+        parentClosed: true,
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("remote-parent"),
+          title: "Parent",
+        },
+      }),
+    ).toBe(false);
+    expect(ThreadSettlementService.closesWithParent({ ...child, parentClosed: true })).toBe(true);
+    expect(ThreadSettlementService.closesWithParent({ ...child, creationSource: "provider" })).toBe(
+      true,
+    );
+  });
+});
+
 describe("autoSettlementSettingsKey", () => {
   it("distinguishes a project that inherits the threshold from one that disables it", () => {
     const inherits = ThreadSettlementService.autoSettlementSettingsKey({
@@ -1206,9 +1279,9 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }).pipe(Effect.provide(projectionStoreSql)),
   );
 
-  it.effect("settles a finished subagent whose pinned parent never settles", () =>
+  const finishedChildOfPinnedParent = (clockMs: number) =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
+      yield* TestClock.setTime(clockMs);
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const parent = { ...appThread("pinned-parent", null), pinnedAt: DateTime.makeUnsafe(NOW) };
       const child = {
@@ -1257,15 +1330,34 @@ describe("ThreadSettlementServiceV2 worker", () => {
         projections: store,
         settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: 2 },
       });
-      yield* Effect.gen(function* () {
+      return yield* Effect.gen(function* () {
         const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
         yield* startHarness(service, fixture.activation, fixture.snapshotReads);
         yield* service.drain;
-        expect(yield* Ref.get(fixture.commands)).toEqual([
-          expect.objectContaining({ type: "thread.auto-settle", threadId: child.id }),
-        ]);
+        return { child, commands: yield* Ref.get(fixture.commands) };
       }).pipe(Effect.provide(fixture.layer));
-    }).pipe(Effect.provide(projectionStoreSql)),
+    }).pipe(Effect.provide(projectionStoreSql));
+
+  it.effect("keeps a finished delegated child In review while its pinned parent stays open", () =>
+    Effect.gen(function* () {
+      const { commands } = yield* finishedChildOfPinnedParent(Date.parse(NOW));
+      expect(commands).toEqual([]);
+    }),
+  );
+
+  it.effect("settles a finished delegated child once it idles past the auto-settle window", () =>
+    Effect.gen(function* () {
+      const { child, commands } = yield* finishedChildOfPinnedParent(
+        Date.parse(NOW) + 2 * DAY_MS + 60_000,
+      );
+      expect(commands).toEqual([
+        expect.objectContaining({
+          type: "thread.auto-settle",
+          threadId: child.id,
+          settledAt: DateTime.makeUnsafe(NOW),
+        }),
+      ]);
+    }),
   );
 
   it.effect(
@@ -1348,14 +1440,20 @@ describe("ThreadSettlementServiceV2 worker", () => {
   );
 
   it.effect(
-    "settles a finished task delegated from a linked environment, which has no parent here",
+    "keeps forks and tasks delegated from a linked environment open with auto-settle off",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
         const store = yield* ProjectionStore.ProjectionStoreV2;
+        // Its parent lives on the other machine, so it is missing here, not closed.
         const delegated: OrchestrationV2AppThread = {
           ...appThread("delegated-here", null),
           branch: "feature",
+          lineage: {
+            rootThreadId: ThreadId.make("parent-elsewhere"),
+            parentThreadId: ThreadId.make("parent-elsewhere"),
+            relationshipToParent: "subagent",
+          },
           delegatedFrom: {
             environmentId: EnvironmentId.make("environment-elsewhere"),
             threadId: ThreadId.make("parent-elsewhere"),
@@ -1363,7 +1461,17 @@ describe("ThreadSettlementServiceV2 worker", () => {
           },
         };
         const ordinary = { ...appThread("ordinary", null), branch: "feature" };
-        for (const thread of [delegated, ordinary]) {
+        // A fork names its source as its parent; a settled source must not settle the fork.
+        const source = appThread("fork-source", "settled");
+        const fork: OrchestrationV2AppThread = {
+          ...appThread("fork", null),
+          lineage: {
+            rootThreadId: source.id,
+            parentThreadId: source.id,
+            relationshipToParent: "fork",
+          },
+        };
+        for (const thread of [delegated, ordinary, source, fork]) {
           yield* store.apply({
             type: "thread.created",
             id: EventId.make(`created:${thread.id}`),
@@ -1385,14 +1493,20 @@ describe("ThreadSettlementServiceV2 worker", () => {
           const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
           yield* startHarness(service, fixture.activation, fixture.snapshotReads);
           yield* service.drain;
-          expect(yield* Ref.get(fixture.commands)).toEqual([
-            expect.objectContaining({
-              type: "thread.auto-settle",
-              threadId: delegated.id,
-              snapshotAt: delegated.updatedAt,
-            }),
-          ]);
-          expect(yield* Ref.get(fixture.branchCalls)).toEqual([]);
+          // Automatic settlement is off, so none settles: the delegated task no longer closes
+          // itself the moment its work is done, and neither does the fork of a settled thread.
+          expect(yield* Ref.get(fixture.commands)).toEqual([]);
+          const candidates = yield* store.getSettlementCandidates();
+          expect(
+            candidates
+              .filter((thread) => thread.id === delegated.id || thread.id === fork.id)
+              .map((thread) => [thread.id, thread.parentClosed]),
+          ).toEqual(
+            expect.arrayContaining([
+              [delegated.id, false],
+              [fork.id, false],
+            ]),
+          );
         }).pipe(Effect.provide(fixture.layer));
       }).pipe(Effect.provide(projectionStoreSql)),
   );

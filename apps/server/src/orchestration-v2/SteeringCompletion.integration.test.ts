@@ -47,7 +47,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { layerTestWithCodex } from "../serverSettings.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -3852,7 +3852,12 @@ const goalHarness = Effect.fn("goalHarness")(function* (name: string, nativeGoal
     true,
     nativeGoals,
   );
-  const send = (id: string, text: string, delivery: "queue" | "auto", freshContext = false) =>
+  const send = (
+    id: string,
+    text: string,
+    delivery: "queue" | "auto" | "restart",
+    freshContext = false,
+  ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* orchestrator.dispatch({
@@ -3866,7 +3871,7 @@ const goalHarness = Effect.fn("goalHarness")(function* (name: string, nativeGoal
         ...(freshContext ? { freshContext } : {}),
         ...(delivery === "queue"
           ? { dispatchMode: { type: "queue_after_active" } }
-          : { dispatchMode: { type: "start_immediately" }, deliveryIntent: "auto" }),
+          : { dispatchMode: { type: "start_immediately" }, deliveryIntent: delivery }),
         createdBy: "user",
         creationSource: "web",
       });
@@ -3988,6 +3993,30 @@ it.effect("restarts by stopping the running turn when the provider cannot interr
   }),
 );
 
+// The composer's "Interrupt and send" sends deliveryIntent "restart": the running turn stops
+// and the message starts as the next turn instead of waiting to be read as a steer.
+it.effect("interrupt and send from the composer stops the turn and starts the message next", () =>
+  Effect.gen(function* () {
+    const { steered, layer, startFirstTurn, send, read } = yield* goalHarness(
+      "composer-interrupt-and-send",
+    );
+    yield* Effect.gen(function* () {
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      yield* send("queued", "queued", "queue");
+      yield* send("interrupt", "read this now", "restart");
+      yield* worker.drain();
+
+      assert.deepEqual(steered, []);
+      assert.deepEqual(yield* read(threadId), {
+        queue: ["queued"],
+        started: ["first", "read this now"],
+        stopRequested: true,
+      });
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("starts a restart that stops the running turn ahead of an older held queue", () =>
   Effect.gen(function* () {
     const { started, layer, startFirstTurn, send, read } =
@@ -4088,7 +4117,7 @@ it.effect("reports a restart that stops the running turn as restarted", () =>
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),
@@ -4177,7 +4206,7 @@ it.effect("replays an accepted steer after its target turn completes", () =>
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),
@@ -4642,7 +4671,7 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),

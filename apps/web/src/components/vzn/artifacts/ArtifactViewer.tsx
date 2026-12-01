@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef, VznArtifact, VznArtifactType } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   AlertTriangleIcon,
   BotIcon,
@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   Maximize2Icon,
   Minimize2Icon,
   MoreHorizontalIcon,
@@ -24,6 +25,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "rea
 import { useComposerDraftStore } from "../../../composerDraftStore";
 import { cn } from "../../../lib/utils";
 import { useRightPanelStore } from "../../../rightPanelStore";
+import { readLocalApi } from "../../../localApi";
 import { vznArtifactsComplete } from "../../../state/claudeAgents";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { Button } from "../../ui/button";
@@ -33,9 +35,14 @@ import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import {
   allowArtifactToCallClaude,
   answerArtifactStorage,
+  ARTIFACT_COMPLETE_LIMITS,
+  ARTIFACT_SANDBOX,
+  artifactExternalUrl,
   artifactFileName,
   artifactMayCallClaude,
   buildArtifactDocument,
+  makeArtifactCompleteLimiter,
+  makeArtifactLinkCooldown,
   parseArtifactMessage,
   type ArtifactRequest,
 } from "./artifactDocument";
@@ -43,6 +50,11 @@ import { artifactReadAtom, useArtifactActions } from "./useArtifacts";
 import { useArtifactTypeLabel } from "./ArtifactParts";
 
 const ChatMarkdown = lazy(() => import("../../ChatMarkdown"));
+
+// One for the whole app, so closing and reopening an artifact does not reset its count.
+const artifactCompleteLimiter = makeArtifactCompleteLimiter();
+// Also app-wide, so a page cannot bring the bar straight back after Cancel by reopening.
+const artifactLinkCooldown = makeArtifactLinkCooldown();
 
 const FENCE_LANGUAGE: Record<VznArtifactType, string> = {
   html: "html",
@@ -88,6 +100,11 @@ function ArtifactFrame({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const complete = useAtomCommand(vznArtifactsComplete, { reportFailure: false });
   const [asking, setAsking] = useState<((allowed: boolean) => void) | null>(null);
+  const [opening, setOpening] = useState<{
+    readonly url: string;
+    readonly answer: (allowed: boolean) => void;
+  } | null>(null);
+  const openingRef = useRef(false);
   const srcDoc = buildArtifactDocument(artifact.type, content);
 
   const askToUseClaude = () =>
@@ -95,16 +112,59 @@ function ArtifactFrame({
       ? Promise.resolve(true)
       : new Promise<boolean>((resolve) => setAsking(() => resolve));
 
+  const openLink = async (raw: unknown): Promise<boolean> => {
+    const url = artifactExternalUrl(raw);
+    if (url === null) throw new Error(gt("Artifacts can only open http and https links."));
+    if (openingRef.current) throw new Error(gt("This page is already waiting to open a link."));
+    if (artifactLinkCooldown.coolingDown(artifactKey)) {
+      throw new Error(
+        gt("You cancelled a link from this page. Wait a few seconds before it can ask again."),
+      );
+    }
+    openingRef.current = true;
+    const allowed = await new Promise<boolean>((answer) => setOpening({ url, answer })).finally(
+      () => {
+        openingRef.current = false;
+      },
+    );
+    if (!allowed) {
+      artifactLinkCooldown.cancelled(artifactKey);
+      return false;
+    }
+    const api = readLocalApi();
+    if (!api) throw new Error(gt("Link opening is unavailable."));
+    await api.shell.openExternal(url);
+    return true;
+  };
+
   const run = async (request: ArtifactRequest): Promise<unknown> => {
+    if (request.method === "openExternal") return openLink(request.params.url);
     if (request.method !== "complete") {
       return answerArtifactStorage(artifactKey, request.method, request.params);
     }
     if (!(await askToUseClaude()))
       throw new Error("The user didn't allow this page to use Claude.");
-    const result = await complete({
-      environmentId,
-      input: { prompt: String(request.params.prompt ?? "") },
-    });
+    const prompt = String(request.params.prompt ?? "");
+    const call = artifactCompleteLimiter.begin(artifactKey, prompt);
+    if (!call.ok) {
+      const limits = ARTIFACT_COMPLETE_LIMITS;
+      throw new Error(
+        call.reason === "too-long"
+          ? gt("This prompt is too long for window.claude.complete (over {count} characters).", {
+              count: limits.maxPromptChars,
+            })
+          : call.reason === "busy"
+            ? gt(
+                "This page already has {count} window.claude.complete calls running. Wait for one to finish.",
+                { count: limits.maxConcurrent },
+              )
+            : gt(
+                "This page called window.claude.complete {count} times in the last minute, the most VZN allows. Try again in a minute.",
+                { count: limits.maxPerMinute },
+              ),
+      );
+    }
+    const result = await complete({ environmentId, input: { prompt } }).finally(() => call.end());
     if (result._tag === "Success") return result.value.text;
     throw new Error(gt("Claude couldn't answer. Check that Claude is signed in on this computer."));
   };
@@ -165,10 +225,39 @@ function ArtifactFrame({
           </Button>
         </div>
       ) : null}
+      {opening ? (
+        <div className="flex items-center gap-2 border-b bg-card px-3 py-2 text-sm">
+          <ExternalLinkIcon className="size-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1">
+            <T>
+              This page wants to open <Var>{opening.url}</Var> in your browser.
+            </T>
+          </span>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              opening.answer(false);
+              setOpening(null);
+            }}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => {
+              opening.answer(true);
+              setOpening(null);
+            }}
+          >
+            <T>Open</T>
+          </Button>
+        </div>
+      ) : null}
       <iframe
         ref={frameRef}
         title={artifact.title}
-        sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+        sandbox={ARTIFACT_SANDBOX}
         srcDoc={srcDoc}
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />

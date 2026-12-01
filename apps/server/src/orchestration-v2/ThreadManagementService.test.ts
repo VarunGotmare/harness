@@ -31,6 +31,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { layerTestWithCodex } from "../serverSettings.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -286,7 +287,7 @@ it.effect.each([
           }),
       }),
     ),
-    Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(layerTestWithCodex()),
     Layer.provideMerge(layerReceiptsTest),
   );
 

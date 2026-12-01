@@ -613,6 +613,25 @@ describe("resolveThreadStatusPill", () => {
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
   });
 
+  it("names the background work a waiting thread is held by", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          runtime: { ...baseThread.runtime, status: "idle" as const, activeRunId: null },
+          pendingBackgroundTasks: [
+            {
+              taskId: "build",
+              kind: "command" as const,
+              description: "Release build",
+              awaited: true as const,
+            },
+          ],
+        },
+      }),
+    ).toMatchObject({ label: "Waiting", waitingOn: "Release build" });
+  });
+
   it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
     expect(
       resolveThreadStatusPill({

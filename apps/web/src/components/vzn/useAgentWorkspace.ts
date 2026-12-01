@@ -10,12 +10,16 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { claudeAgentsList, claudeAgentsRemove, claudeAgentsSave } from "../../state/claudeAgents";
 import { useWorkEnvironmentId } from "../../state/workEnvironment";
+import { usePreparedConnection } from "../../state/session";
+import { designSidekicks } from "./sidekicks/designSidekicks";
+import { needsSidekickDesign, serializeSidekickRoster } from "./sidekicks/sidekicks";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -48,6 +52,7 @@ export function useVznAgents() {
   const result = useAtomValue(atom);
   const list = AsyncResult.getOrElse(result, () => null);
   const save = useAtomCommand(claudeAgentsSave);
+  const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const remove = useAtomCommand(claudeAgentsRemove);
   const refresh = () => registry.refresh(atom);
 
@@ -66,10 +71,33 @@ export function useVznAgents() {
     loading: list === null && result._tag !== "Failure",
     saveAgent: async (agent: ClaudeAgentDefinition, previousName?: string) => {
       if (environmentId === null) return false;
+      const isNew =
+        previousName === undefined &&
+        !(list?.agents ?? []).some((other) => other.name === agent.name);
       const saved = await save({
         environmentId,
         input: { agent, ...(previousName ? { previousName } : {}) },
       });
+      // A new custom agent gets its sidekicks designed once, in the background. A dev or test
+      // build writes the installed app's agents folder, so it never does this unasked.
+      if (saved._tag === "Success" && isNew && prepared && !list?.sharedWithInstalledApp) {
+        const created = toVznAgent({ ...agent, filePath: "" }, list?.styles);
+        if (needsSidekickDesign(created)) {
+          const crew = (list?.agents ?? []).map((file) => toVznAgent(file, list?.styles));
+          void designSidekicks(prepared, created, crew).then(async (designed) => {
+            if (designed === null) return;
+            // Only the roster, written into the file as it is then, and never over one saved since.
+            await save({
+              environmentId,
+              input: {
+                agent: { ...agent, sidekicks: serializeSidekickRoster(designed) },
+                onlyNewSidekicks: true,
+              },
+            });
+            registry.refresh(atom);
+          });
+        }
+      }
       if (saved._tag === "Success" && agent.lead) {
         // One lead at a time: the lead is who the Agents page hands new work to.
         for (const other of list?.agents ?? []) {

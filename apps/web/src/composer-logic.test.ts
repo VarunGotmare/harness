@@ -143,6 +143,15 @@ describe("composerSubmissionIntentForKey", () => {
     },
   );
 
+  it.each(["enter", "mod-enter"] as const)(
+    "interrupts and sends on Alt+Enter only while a turn runs with %s",
+    (sendShortcut) => {
+      const altEnter = { ...input, sendShortcut, event: { ...enter, altKey: true } };
+      expect(composerSubmissionIntentForKey({ ...altEnter, isRunning: true })).toBe("interrupt");
+      expect(composerSubmissionIntentForKey(altEnter)).toBeNull();
+    },
+  );
+
   it("honors the send preference with an existing install's saved alternate binding", () => {
     const keybindings = mergeWithDefaultKeybindings(
       compileResolvedKeybindingsConfig([

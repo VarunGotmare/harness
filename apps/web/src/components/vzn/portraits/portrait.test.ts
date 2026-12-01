@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { renameInPrompt, toVznAgent } from "../agents";
 import { CHARACTER_SKINS } from "./characters";
 import {
+  drawMoodLayer,
   drawPortraitLayers,
   FACE_SHAPES,
   faceOnly,
   parsePortraitSpec,
+  PORTRAIT_MOODS,
   PORTRAIT_SIZE,
   portraitRuns,
 } from "./portrait";
@@ -19,6 +21,20 @@ describe("character portraits", () => {
       expect(layers.base).toHaveLength(PORTRAIT_SIZE * PORTRAIT_SIZE);
       expect(portraitRuns(layers.base).length).toBeGreaterThan(30);
       if (skin.spec.fx) expect(portraitRuns(layers.fx!.grid).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("draws every mood over every character as a small overlay", () => {
+    for (const skin of CHARACTER_SKINS) {
+      const { base } = drawPortraitLayers(skin.spec);
+      const drawn = PORTRAIT_MOODS.map((mood) => drawMoodLayer(mood, skin.spec, base));
+      for (const grid of drawn) {
+        expect(grid).toHaveLength(PORTRAIT_SIZE * PORTRAIT_SIZE);
+        // An overlay, not a new face: only a few pixels change.
+        expect(grid.filter(Boolean).length).toBeLessThan(96);
+      }
+      // The marks off the face (dots, sweat, spark, "z") always show, even behind shades.
+      for (const grid of drawn.slice(1)) expect(grid.filter(Boolean).length).toBeGreaterThan(0);
     }
   });
 

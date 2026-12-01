@@ -1,59 +1,68 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { AgentFace } from "./AgentFace";
-import { agentForThread, taskRouteParams, taskState, taskTitle, type VznAgent } from "./agents";
+import { taskRouteParams } from "./agents";
+import { CrewNodeFace, CrewTree } from "./VznCrewTree";
+import { useCrewTree } from "./useCrewTree";
+import { crewNodeIsLive, flattenCrewTree, type CrewTreeNode } from "./crewTree";
 import { listHandoffs } from "./handoffs";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { handoffCountsLine, HandoffBoard } from "./VznHandoffBoard";
 import { SectionTitle, VznPage } from "./VznParts";
 
-type ActivityKind = "assigned" | "handed" | "started" | "finished" | "failed" | "needs-you";
+type ActivityKind =
+  | "assigned"
+  | "handed"
+  | "started"
+  | "review"
+  | "finished"
+  | "failed"
+  | "needs-you";
 type ActivityEvent = {
   readonly at: string;
   readonly kind: ActivityKind;
-  readonly thread: EnvironmentThreadShell;
-  /** Who the row is about: the agent, or you for work you assigned. */
-  readonly who: VznAgent | "you" | undefined;
-  readonly to?: VznAgent;
+  readonly node: CrewTreeNode;
+  /** Who the row is about: an agent or sidekick, or you for work you assigned. */
+  readonly who: CrewTreeNode | "you";
+  readonly to?: CrewTreeNode;
 };
 
 function activityEvents(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  agents: ReadonlyArray<VznAgent>,
+  nodes: ReadonlyArray<CrewTreeNode>,
   limit: number,
 ): ReadonlyArray<ActivityEvent> {
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  return threads
-    .flatMap((thread) => {
-      const agent = agentForThread(thread, agents);
-      const parent = thread.lineage.parentThreadId
-        ? byId.get(thread.lineage.parentThreadId)
-        : undefined;
-      const from = parent ? agentForThread(parent, agents) : undefined;
+  const parents = new Map<string, CrewTreeNode>();
+  for (const node of nodes) for (const child of node.children) parents.set(child.key, node);
+  return nodes
+    .flatMap((node) => {
+      const { thread } = node;
+      const parent = parents.get(node.key);
       const list: ActivityEvent[] = [];
-      if (from && agent && from.name !== agent.name) {
-        list.push({ at: thread.createdAt, kind: "handed", thread, who: from, to: agent });
-      } else if (!parent && agent) {
-        list.push({ at: thread.createdAt, kind: "assigned", thread, who: "you", to: agent });
+      if (parent) {
+        // A sidekick is handed its work by the agent whose roster named it.
+        list.push({ at: thread.createdAt, kind: "handed", node, who: parent, to: node });
+      } else if (node.agent) {
+        list.push({ at: thread.createdAt, kind: "assigned", node, who: "you", to: node });
       }
       list.push({
         at: thread.latestRun?.startedAt ?? thread.createdAt,
         kind: "started",
-        thread,
-        who: agent,
+        node,
+        who: node,
       });
-      const state = taskState(thread);
+      const { state } = node;
       const completedAt = thread.latestRun?.completedAt;
       if (state === "needs-you")
-        list.push({ at: thread.updatedAt, kind: "needs-you", thread, who: agent });
+        list.push({ at: thread.updatedAt, kind: "needs-you", node, who: node });
       else if (state === "failed")
-        list.push({ at: thread.updatedAt, kind: "failed", thread, who: agent });
-      else if (state === "completed" && completedAt) {
-        list.push({ at: completedAt, kind: "finished", thread, who: agent });
+        list.push({ at: thread.updatedAt, kind: "failed", node, who: node });
+      else if (state === "review" && completedAt) {
+        list.push({ at: completedAt, kind: "review", node, who: node });
+      } else if (state === "finished") {
+        if (completedAt) list.push({ at: completedAt, kind: "review", node, who: node });
+        list.push({ at: thread.settledAt ?? thread.updatedAt, kind: "finished", node, who: node });
       }
       return list;
     })
@@ -61,21 +70,21 @@ function activityEvents(
     .slice(0, limit);
 }
 
+/** The feed reads the crew tree, so native subagents and sidekicks show by their names. */
 export function ActivityList({
-  threads,
-  agents,
+  nodes,
   limit,
 }: {
-  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly agents: ReadonlyArray<VznAgent>;
+  /** Every node of the crew tree, flattened. */
+  readonly nodes: ReadonlyArray<CrewTreeNode>;
   readonly limit: number;
 }) {
   const gt = useGT();
   const { timestampFormat } = usePrimarySettings();
-  const events = activityEvents(threads, agents, limit);
+  const events = activityEvents(nodes, limit);
   const describe = (event: ActivityEvent) => {
-    const task = taskTitle(event.thread);
-    const to = event.to?.label ?? "";
+    const task = event.node.title;
+    const to = event.to?.name ?? "";
     switch (event.kind) {
       case "assigned":
         return gt("Assigned {task} to {to}", { task, to });
@@ -83,6 +92,8 @@ export function ActivityList({
         return gt("Handed {task} to {to}", { task, to });
       case "started":
         return gt("Started {task}", { task });
+      case "review":
+        return gt("{task} is ready for review", { task });
       case "finished":
         return gt("Finished {task}", { task });
       case "failed":
@@ -102,24 +113,24 @@ export function ActivityList({
   return (
     <ol className="grid">
       {events.map((event) => (
-        <li key={`${event.thread.environmentId}:${event.thread.id}:${event.kind}`}>
+        <li key={`${event.node.key}:${event.kind}`}>
           <Link
             to="/task/$taskEnvironmentId/$taskId"
-            params={taskRouteParams(event.thread)}
+            params={taskRouteParams(event.node.thread)}
             className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-accent"
           >
             <span className="w-16 shrink-0 text-muted-foreground text-xs tabular-nums">
               {formatShortTimestamp(event.at, timestampFormat)}
             </span>
-            <span className="flex w-20 shrink-0 items-center gap-1.5 truncate text-muted-foreground">
+            <span className="flex w-24 shrink-0 items-center gap-1.5 truncate text-muted-foreground">
               {event.who === "you" ? (
                 <T>You</T>
-              ) : event.who ? (
+              ) : (
                 <>
-                  <AgentFace agent={event.who} size={16} />
-                  {event.who.label}
+                  <CrewNodeFace node={event.who} size={16} />
+                  <span className="truncate">{event.who.name}</span>
                 </>
-              ) : null}
+              )}
             </span>
             <span className="min-w-0 flex-1 truncate">{describe(event)}</span>
           </Link>
@@ -133,6 +144,15 @@ export function VznActivityPage() {
   const gt = useGT();
   const { agents, threads, allThreads, sendToThread } = useAgentWorkspace();
   const handoffs = listHandoffs(threads, allThreads, agents);
+  const tree = useCrewTree(allThreads, agents);
+  // Live work first; finished tasks with helpers stay a while so a run can be read back.
+  const treeRoots = [
+    ...tree.filter(crewNodeIsLive),
+    ...tree
+      .filter((node) => !crewNodeIsLive(node) && node.children.length > 0)
+      .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
+      .slice(0, 5),
+  ];
   return (
     <VznPage
       title={gt("Activity")}
@@ -153,11 +173,19 @@ export function VznActivityPage() {
           <HandoffBoard handoffs={handoffs} threads={threads} onSend={sendToThread} />
         </section>
       ) : null}
+      {treeRoots.length > 0 ? (
+        <section className="grid max-w-3xl gap-2" data-crew-tree>
+          <SectionTitle>
+            <T>Crew tree</T>
+          </SectionTitle>
+          <CrewTree nodes={treeRoots} onSend={sendToThread} />
+        </section>
+      ) : null}
       <section className="grid max-w-3xl gap-2">
         <SectionTitle>
           <T>Feed</T>
         </SectionTitle>
-        <ActivityList threads={threads} agents={agents} limit={200} />
+        <ActivityList nodes={flattenCrewTree(tree)} limit={200} />
       </section>
     </VznPage>
   );

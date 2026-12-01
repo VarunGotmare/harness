@@ -284,6 +284,32 @@ function buildConnectingSplashDataUrl(
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
+/**
+ * A srcdoc frame (mod panel, artifact, file preview) may only load another srcdoc page or move
+ * within its document, so it cannot carry data away in a URL. Frames it nests are left to its CSP,
+ * so MCP Apps that nest frames keep working.
+ */
+export function shouldBlockSrcdocFrameNavigation(input: {
+  readonly isMainFrame: boolean;
+  readonly isSameDocument: boolean;
+  readonly frameUrl: string | undefined;
+  readonly navigationUrl: string;
+}): boolean {
+  if (input.isMainFrame || input.isSameDocument) return false;
+  const isSrcdoc = (url: string | undefined) =>
+    url !== undefined && url.toLowerCase().startsWith("about:srcdoc");
+  return isSrcdoc(input.frameUrl) && !isSrcdoc(input.navigationUrl);
+}
+
+// A frame that has gone away throws when read.
+function safeFrameUrl(frame: Electron.WebFrameMain | null | undefined): string | undefined {
+  try {
+    return frame?.url;
+  } catch {
+    return undefined;
+  }
+}
+
 export function isSameOriginRendererNavigation(input: {
   readonly applicationUrl: string;
   readonly navigationUrl: string;
@@ -800,6 +826,18 @@ export const make = Effect.gen(function* () {
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(permission !== "openExternal"),
     );
+    window.webContents.on("will-frame-navigate", (event) => {
+      if (
+        shouldBlockSrcdocFrameNavigation({
+          isMainFrame: event.isMainFrame,
+          isSameDocument: event.isSameDocument,
+          frameUrl: safeFrameUrl(event.frame),
+          navigationUrl: event.url,
+        })
+      ) {
+        event.preventDefault();
+      }
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({

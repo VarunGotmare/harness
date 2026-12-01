@@ -1,9 +1,12 @@
 import { BanIcon } from "lucide-react";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { ClaudeAgentDefinition } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { CalendarDaysIcon, KanbanIcon, ListIcon } from "lucide-react";
+import { CalendarDaysIcon, EyeIcon, KanbanIcon, ListIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -45,7 +48,9 @@ import {
   type TaskState,
   type VznAgent,
 } from "./agents";
+import { backgroundHint } from "./lanes";
 import { CharacterPicker, type CustomFaces } from "./portraits/CharacterPicker";
+import { SidekickRosterEditor } from "./sidekicks/SidekickRosterEditor";
 import { characterSkin } from "./portraits/characters";
 import { getVznPrefs } from "./vznPrefs";
 
@@ -162,7 +167,8 @@ const TASK_TONE: Record<TaskState, string> = {
   queued: "text-muted-foreground",
   "needs-you": "text-orange-400",
   failed: "text-red-400",
-  completed: "text-muted-foreground",
+  review: "text-violet-400",
+  finished: "text-muted-foreground",
 };
 
 export function TaskStateLabel({ state }: { readonly state: TaskState }) {
@@ -172,9 +178,25 @@ export function TaskStateLabel({ state }: { readonly state: TaskState }) {
     queued: gt("Queued"),
     "needs-you": gt("Needs you"),
     failed: gt("Failed"),
-    completed: gt("Completed"),
+    review: gt("In review"),
+    finished: gt("Finished"),
   }[state];
   return <span className={cn("shrink-0 text-xs", TASK_TONE[state])}>{label}</span>;
+}
+
+/** What an In review thread still watches once its run ended, e.g. its pull request. */
+export function BackgroundHintLabel({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const gt = useGT();
+  const hint = backgroundHint(thread);
+  if (hint === null) return null;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1 text-2xs text-muted-foreground">
+      <EyeIcon className="size-3 shrink-0" />
+      <span className="truncate">
+        {hint === "pull-request" ? gt("Watching PR") : gt("Waiting on background work")}
+      </span>
+    </span>
+  );
 }
 
 const projectKey = (project: Pick<EnvironmentProject, "environmentId" | "id">) =>
@@ -368,10 +390,13 @@ export function AgentEditorDialog({
   onApplyStyleToCrew,
   onSave,
   onRemove,
+  crew = [],
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly agent: VznAgent | null;
+  /** The rest of the crew, whose names sidekicks must not take. */
+  readonly crew?: ReadonlyArray<VznAgent>;
   readonly directory: string | null;
   readonly sharedWithInstalledApp: boolean;
   readonly customFaces: CustomFaces;
@@ -638,6 +663,12 @@ export function AgentEditorDialog({
                 ))}
               </div>
             </div>
+            <SidekickRosterEditor
+              agent={preview}
+              crew={crew}
+              customFaces={customFaces}
+              onChange={(sidekicks) => set({ sidekicks })}
+            />
             <label className="grid gap-1 text-xs">
               <span className="text-muted-foreground">
                 <T>When to use it</T>

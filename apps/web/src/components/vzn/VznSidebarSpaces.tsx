@@ -125,6 +125,13 @@ export function VznSidebarSpaces() {
                         aria-label={gt("Working")}
                         className="size-1.5 shrink-0 rounded-full bg-info"
                       />
+                    ) : entry.inReview > 0 ? (
+                      <span
+                        aria-label={gt("{count} in review", { count: entry.inReview })}
+                        className="rounded-full bg-muted px-1.5 text-3xs text-muted-foreground tabular-nums"
+                      >
+                        {entry.inReview}
+                      </span>
                     ) : null}
                   </SidebarMenuButton>
                   {isOpen && rows.length > 0 ? (

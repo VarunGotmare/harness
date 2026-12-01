@@ -1490,3 +1490,86 @@ export function drawPortraitLayers(
     ...(spec.fx ? { fx: { style: spec.fx, grid: drawFx(spec.fx, spec, base) } } : {}),
   };
 }
+
+/** The expressions a portrait can wear over its face; the others keep the plain face. */
+export const PORTRAIT_MOODS = ["focused", "patient", "sweating", "smug", "asleep"] as const;
+export type PortraitMood = (typeof PORTRAIT_MOODS)[number];
+
+const SWEAT = "#7cc8ff";
+const SWEAT_SHINE = "#e6f6ff";
+const ZZZ = "#c8c8d0";
+const SPARK = "#c6f432";
+
+/**
+ * A mood drawn over a finished face: narrowed eyes while focused, "…" while waiting, a sweat
+ * drop after a failed run, a wink and a spark after a ship, and shut eyes with a "z" asleep.
+ */
+export function drawMoodLayer(mood: PortraitMood, spec: PortraitSpec, base: PortraitGrid) {
+  const canvas = new Canvas();
+  // Shades and visors hide the eyes, so only the marks around the face change there.
+  const eyes = spec.glasses === "shades" || spec.mask === "visor" ? [] : eyePixels(base, spec);
+  const shut = (x: number, y: number) => canvas.set(x, y, y >= 12 ? INK : closedLid(spec));
+  switch (mood) {
+    case "focused": {
+      const top = Math.min(...eyes.map(([, y]) => y));
+      for (const [x, y] of eyes) if (y === top) canvas.set(x, y, closedLid(spec));
+      break;
+    }
+    case "patient":
+      canvas.points(
+        [
+          [17, 2],
+          [19, 2],
+          [21, 2],
+        ],
+        ZZZ,
+      );
+      break;
+    case "sweating":
+      canvas.points(
+        [
+          [20, 4],
+          [20, 5],
+          [19, 6],
+          [20, 6],
+          [21, 6],
+          [19, 7],
+          [20, 7],
+          [21, 7],
+          [20, 8],
+        ],
+        SWEAT,
+      );
+      canvas.set(19, 6, SWEAT_SHINE);
+      break;
+    case "smug":
+      for (const [x, y] of eyes) if (x >= 12) shut(x, y);
+      canvas.points(
+        [
+          [20, 1],
+          [19, 2],
+          [20, 2],
+          [21, 2],
+          [20, 3],
+        ],
+        SPARK,
+      );
+      break;
+    case "asleep":
+      for (const [x, y] of eyes) shut(x, y);
+      canvas.points(
+        [
+          [18, 1],
+          [19, 1],
+          [20, 1],
+          [19, 2],
+          [18, 3],
+          [19, 3],
+          [20, 3],
+        ],
+        ZZZ,
+      );
+      break;
+  }
+  return canvas.pixels;
+}

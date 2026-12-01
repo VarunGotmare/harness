@@ -107,6 +107,22 @@ export function backgroundWorkHoldsCompletion(
   );
 }
 
+/** What a thread held by background work waits on, e.g. `Release build` or `Tests +1 more`. */
+export function heldBackgroundWorkLabel(
+  tasks: ReadonlyArray<
+    Pick<PendingBackgroundWorkTask, "kind" | "awaited" | "description" | "command" | "taskId">
+  >,
+): string | null {
+  const held = tasks.filter(
+    (task) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind),
+  );
+  const [first] = held;
+  if (first === undefined) return null;
+  const name = (first.description ?? first.command ?? first.taskId).replace(/\s+/gu, " ").trim();
+  const short = name.length > 60 ? `${name.slice(0, 59)}…` : name;
+  return held.length === 1 ? short : `${short} +${held.length - 1} more`;
+}
+
 // Commands and monitors are as often a dev server or its watchdog as a wait, so they hold
 // only when the agent marks them awaited.
 function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind"]): boolean {

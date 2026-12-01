@@ -4,7 +4,7 @@
  * audio files. Every cue is short and quiet.
  */
 
-export type MotifEvent = "start" | "finish" | "needs-you";
+export type MotifEvent = "start" | "finish" | "needs-you" | "ship";
 
 export interface CrewMotif {
   readonly wave: "sine" | "triangle";
@@ -89,6 +89,11 @@ export const NEUTRAL_MOTIF: CrewMotif = {
 };
 
 function motifNotes(motif: CrewMotif, event: MotifEvent): ReadonlyArray<number> {
+  if (event === "ship") {
+    // The motif's first and last rising notes, then up an octave from the first: a tiny fanfare.
+    const first = motif.start[0]!;
+    return [first, motif.start[motif.start.length - 1]!, first * 2];
+  }
   return event === "start" ? motif.start : event === "finish" ? motif.finish : [motif.needsYou];
 }
 
@@ -103,6 +108,7 @@ export const MOTIF_VIBRATION: Readonly<Record<MotifEvent, ReadonlyArray<number>>
   start: [12],
   finish: [18, 50, 18],
   "needs-you": [40, 70, 40],
+  ship: [18, 40, 18, 40, 30],
 };
 
 /** Schedules one cue on a running context. Returns when it ends, on the context's clock. */

@@ -8,7 +8,6 @@ import {
   listSpaceEntries,
   listSpaces,
   spaceFolderPath,
-  SPACE_DONE_TAG,
   spaceOrchestratorKeys,
   spaceThreadState,
 } from "./spaces";
@@ -21,6 +20,7 @@ const thread = (
     readonly tags?: ReadonlyArray<string>;
     readonly running?: boolean;
     readonly asks?: boolean;
+    readonly settled?: boolean;
   } = {},
 ) =>
   ({
@@ -35,6 +35,7 @@ const thread = (
     },
     source: { tags: options.tags ?? [] },
     archivedAt: null,
+    settledOverride: options.settled ? "settled" : null,
     hasPendingApprovals: false,
     hasPendingUserInput: options.asks === true,
     runtime: options.running ? { status: "running", lastError: null } : null,
@@ -49,7 +50,7 @@ const finished = thread("finished", { parent: "orchestrator", root: "orchestrato
 const closed = thread("closed", {
   parent: "orchestrator",
   root: "orchestrator",
-  tags: [SPACE_DONE_TAG],
+  settled: true,
 });
 const chat = thread("chat");
 const all = [orchestrator, asked, working, finished, closed, chat];
@@ -64,7 +65,7 @@ describe("spaces", () => {
     expect([asked, working, finished, closed].map(spaceThreadState)).toEqual([
       "needs-you",
       "working",
-      "idle",
+      "review",
       "done",
     ]);
   });
@@ -80,6 +81,7 @@ describe("spaces", () => {
     ]);
     expect(space?.needsYou).toBe(1);
     expect(space?.working).toBe(1);
+    expect(space?.inReview).toBe(1);
   });
 });
 

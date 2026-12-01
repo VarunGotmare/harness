@@ -8,8 +8,8 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
-  isDelegatedAppThread,
   isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
   type ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
@@ -282,6 +282,23 @@ export function resolveAutoSettlementAt(input: {
     : null;
 }
 
+/**
+ * Settles as soon as it is done, even with auto-settle off: a local subagent whose parent here
+ * closed, or a provider-native subagent. Forks and tasks from another machine never do; other
+ * finished threads wait In review for the user, a merge or the idle window.
+ */
+export function closesWithParent(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "lineage" | "creationSource" | "parentClosed" | "delegatedFrom"
+  >,
+): boolean {
+  if (thread.lineage.relationshipToParent !== "subagent" || thread.delegatedFrom != null) {
+    return false;
+  }
+  return thread.parentClosed === true || isProviderNativeSubagentThread(thread);
+}
+
 export class ThreadSettlementServiceV2 extends Context.Service<
   ThreadSettlementServiceV2,
   {
@@ -382,18 +399,15 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-        (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
+        (automaticSettlementEnabled || closesWithParent(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 
     // Runs per candidate thread, thousands per sweep on busy servers; the sweep owns the span.
     const settleThread = Effect.fnUntraced(
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
-        if (isDelegatedAppThread(thread)) {
+        if (closesWithParent(thread)) {
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
-          // The store returns a subagent once its parent is done, or once its own run ended and
-          // the parent holds its result. A task delegated from a linked environment has no parent
-          // here, so it settles once its own work is done. Neither runs its own lookup.
           const uuid = yield* random.uuidV4();
           yield* orchestrator.dispatch({
             type: "thread.auto-settle",
@@ -447,7 +461,7 @@ export const make = Effect.gen(function* () {
     const lookupCandidates = (yield* Effect.forEach(
       candidates,
       (thread) => {
-        if (isDelegatedAppThread(thread)) return settleThread(thread, null);
+        if (closesWithParent(thread)) return settleThread(thread, null);
         const projectSettings = resolveProjectSettings(settings, thread.projectId).settings;
         // Skip no-op decisions; actual settlement still reads fresh settings before dispatch.
         const settledAt = resolveAutoSettlementAt({

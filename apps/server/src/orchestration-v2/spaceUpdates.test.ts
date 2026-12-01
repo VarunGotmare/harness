@@ -115,19 +115,19 @@ describe("space update", () => {
 
   it("sums up a batch on the card and carries every thread", () => {
     const notification = spaceUpdateNotification(updates);
-    expect(notification.summary).toBe("Thread updates: 1 needs you, 1 done");
+    expect(notification.summary).toBe("Thread updates: 1 waits for you, 1 in review");
     expect(notification.outcome).toBe("updated");
     expect(notification.source).toEqual({ kind: "space_threads", threads: updates });
   });
 
   it("names a single thread on its own", () => {
-    expect(spaceUpdateNotification([updates[0]]).summary).toBe("“Fix login” is done");
+    expect(spaceUpdateNotification([updates[0]]).summary).toBe("“Fix login” is ready for review");
   });
 
   it("groups the wake text the way the card does", () => {
     const text = spaceUpdateWakeText(updates);
-    expect(text.indexOf("Needs you:")).toBeLessThan(text.indexOf("Done:"));
-    expect(text.indexOf("Done:")).toBeLessThan(text.indexOf("Still working:"));
+    expect(text.indexOf("Waiting for you:")).toBeLessThan(text.indexOf("In review:"));
+    expect(text.indexOf("In review:")).toBeLessThan(text.indexOf("Still working:"));
     expect(text).toContain('- "Fix login" (threadId a): Opened PR #12');
     expect(text).not.toContain("Failed:");
   });

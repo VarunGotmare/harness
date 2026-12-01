@@ -60,6 +60,7 @@ import {
   isOrchestrationV2WorkActive,
   type MessageId,
   type OrchestrationV2IdleCompaction,
+  type OrchestrationV2PlanStep,
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
@@ -556,6 +557,22 @@ type MessagesTimelineRowContent =
       createdAt: string | null;
       /** A running compaction owns the working row, so its divider appears only once it ends. */
       compacting?: true;
+      /** The running turn's folded work; the row toggles it and counts its steps. */
+      fold?: {
+        runId: RunId;
+        stepCount: number;
+        expanded: boolean;
+        /** Work bodies the server deferred; opening the fold loads them. */
+        deferredWorkItemIds?: ReadonlyArray<string>;
+      };
+    }
+  | {
+      kind: "task-progress";
+      id: string;
+      createdAt: string;
+      steps: ReadonlyArray<OrchestrationV2PlanStep>;
+      /** The run is still going, so its running step spins. */
+      active: boolean;
     }
   | {
       kind: "thinking";
@@ -595,6 +612,7 @@ type MessagesTimelineRowContent =
       runId: RunId;
       label: string;
       expanded: boolean;
+      stepCount?: number;
     }
   | {
       kind: "attempt-fold";
@@ -769,6 +787,10 @@ interface TurnFold {
   /** Every entry in the segment, including the cards a fold never hides. */
   entryIds: ReadonlySet<string>;
   label: string;
+  /** Tool calls and other work the fold hides, shown as "· N steps". */
+  stepCount: number;
+  /** The run is still going: the fold hides its finished work and rides on the working row. */
+  live: boolean;
 }
 
 interface SupersededAttemptFold {
@@ -1070,6 +1092,10 @@ function deriveTurnFolds(input: {
   runlessWorkActive: boolean;
   liveSubagentEntryIds: ReadonlySet<string>;
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
+  /** Running turns that fold everything before their latest message. */
+  liveRunIds?: ReadonlySet<RunId> | undefined;
+  /** Entries a fold must leave in place, like a run's task progress card. */
+  pinnedEntryIds?: ReadonlySet<string> | undefined;
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
@@ -1170,25 +1196,37 @@ function deriveTurnFolds(input: {
 
   const foldsByAnchorEntryId = new Map<string, TurnFold>();
   for (const [runId, group] of groupsByRunId) {
+    const live = input.liveRunIds?.has(runId) === true;
     if (
-      input.unfoldedRunIds.has(runId) ||
+      (!live && input.unfoldedRunIds.has(runId)) ||
       interruptedRunIds.has(runId) ||
       runlessFailedKeys.has(runId) ||
-      (input.runlessWorkActive && runId === runlessKey)
+      (!live && input.runlessWorkActive && runId === runlessKey)
     ) {
       continue;
     }
-    if (group.hasStreamingMessage) {
+    if (!live && group.hasStreamingMessage) {
       continue;
     }
     const hiddenEntryIds = new Set<string>();
-    const terminalEntryIndex = group.terminalEntry
-      ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
-      : group.entries.length;
+    // A running turn keeps its latest message (narration or the answer as it streams) and the
+    // work after it, which the live activity row already sums up in one line.
+    const terminalEntryIndex = live
+      ? group.entries.findLastIndex((entry) => entry.kind === "message")
+      : group.terminalEntry
+        ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
+        : group.entries.length;
+    if (live && terminalEntryIndex <= 0) {
+      continue;
+    }
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompactionId = group.entries.findLast(timelineEntryIsCompaction)?.id;
     for (const [index, entry] of group.entries.entries()) {
-      if (entry.id === group.terminalEntry?.id) {
+      if (entry.id === group.terminalEntry?.id || (live && index >= terminalEntryIndex)) {
+        continue;
+      }
+      if (input.pinnedEntryIds?.has(entry.id)) continue;
+      if (live && entry.kind === "work" && entry.entry.toolLifecycleStatus === "inProgress") {
         continue;
       }
       const isCompaction = timelineEntryIsCompaction(entry);
@@ -1254,13 +1292,15 @@ function deriveTurnFolds(input: {
           );
     const { resolve } = input;
     const duration = elapsedMs !== null ? formatDuration(elapsedMs, resolve) : null;
-    const label = isLatestInterruptedTurn
-      ? duration
-        ? resolve(msg("You stopped after {duration}", { duration }))
-        : resolve(msg("You stopped this response"))
-      : duration
-        ? resolve(msg("Worked for {duration}", { duration }))
-        : resolve(msg("Worked"));
+    const label = live
+      ? resolve(msg("Working"))
+      : isLatestInterruptedTurn
+        ? duration
+          ? resolve(msg("You stopped after {duration}", { duration }))
+          : resolve(msg("You stopped this response"))
+        : duration
+          ? resolve(msg("Worked for {duration}", { duration }))
+          : resolve(msg("Worked"));
 
     // The top row keeps the whole turn's time, steers included. Work after a
     // steer folds under its own row below that steer, keyed apart from the run
@@ -1275,6 +1315,8 @@ function deriveTurnFolds(input: {
       hiddenEntryIds: segmentHiddenIds(firstSegment),
       entryIds: new Set(firstSegment.map((entry) => entry.id)),
       label,
+      stepCount: countFoldSteps(firstSegment, hiddenEntryIds),
+      live,
     });
     for (const [index, { startIndex, steer }] of group.steerSegments.entries()) {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
@@ -1293,6 +1335,8 @@ function deriveTurnFolds(input: {
         createdAt: steer.createdAt,
         hiddenEntryIds: segmentHiddenIds(entries),
         entryIds: new Set(entries.map((entry) => entry.id)),
+        stepCount: countFoldSteps(entries, hiddenEntryIds),
+        live: false,
         label:
           segmentMs !== null
             ? resolve(
@@ -1303,6 +1347,73 @@ function deriveTurnFolds(input: {
     }
   }
   return foldsByAnchorEntryId;
+}
+
+/** Hidden tool calls and other work in a fold; narration and dividers are not steps. */
+export function countFoldSteps(
+  entries: ReadonlyArray<TimelineEntry>,
+  hiddenEntryIds: ReadonlySet<string>,
+): number {
+  let steps = 0;
+  for (const entry of entries) {
+    if (
+      hiddenEntryIds.has(entry.id) &&
+      entry.kind === "work" &&
+      !timelineEntryIsCompaction(entry) &&
+      entry.entry.itemType !== "reasoning" &&
+      entry.entry.itemType !== "todo_list"
+    ) {
+      steps += 1;
+    }
+  }
+  return steps;
+}
+
+/** A run's todo list, kept up to date in one card where the agent first wrote it. */
+export interface TaskProgressPlacement {
+  readonly runKey: string;
+  /** The run's first todo entry, where the card sits. */
+  readonly anchorEntryId: string;
+  /** Every todo entry of the run; all but the anchor render nothing. */
+  readonly entryIds: ReadonlySet<string>;
+  readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
+  readonly updatedAt: string;
+}
+
+/**
+ * Agents rewrite their todo list on every update; showing each copy repeats the
+ * list. Group the copies by run so one card shows the latest steps in place.
+ */
+export function deriveTaskProgressPlacements(
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+): ReadonlyMap<string, TaskProgressPlacement> {
+  const byRunKey = new Map<string, TaskProgressPlacement>();
+  let responseKey = "start";
+  for (const entry of timelineEntries) {
+    if (timelineEntryStartsResponse(entry)) {
+      responseKey = `response:${entry.id}`;
+      continue;
+    }
+    if (entry.kind !== "work") continue;
+    const item = entry.entry.projectedItem?.item;
+    if (item?.type !== "todo_list") continue;
+    const runKey = entry.entry.runId ?? responseKey;
+    const previous = byRunKey.get(runKey);
+    byRunKey.set(runKey, {
+      runKey,
+      anchorEntryId: previous?.anchorEntryId ?? entry.id,
+      entryIds: new Set([...(previous?.entryIds ?? []), entry.id]),
+      // An empty rewrite (every task deleted) clears the list, so the card goes away.
+      steps: item.steps,
+      updatedAt: entry.createdAt,
+    });
+  }
+  const byAnchorEntryId = new Map<string, TaskProgressPlacement>();
+  for (const placement of byRunKey.values()) {
+    if (placement.steps.length === 0) continue;
+    byAnchorEntryId.set(placement.anchorEntryId, placement);
+  }
+  return byAnchorEntryId;
 }
 
 function attachTrailingToolGroupsToAssistant(
@@ -1586,9 +1697,12 @@ function deriveTimelineTurnFolds(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "collapseAgentWork"
   >,
 ) {
-  if (input.toolCallVisibility === "zen") return new Map<string, TurnFold>();
+  if (input.toolCallVisibility === "zen" || input.collapseAgentWork === false) {
+    return new Map<string, TurnFold>();
+  }
   const timelineEntries = timelineRowEntries(input);
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
@@ -1596,6 +1710,12 @@ function deriveTimelineTurnFolds(
     timelineEntries,
     unsettledRunId,
     isWorking: input.isWorking,
+  });
+  const liveRunIds = liveFoldRunIds({
+    collapseAgentWork: input.collapseAgentWork,
+    isWorking: input.isWorking,
+    activeVisualResponseRunIds,
+    failedRunIds,
   });
   return deriveTurnFolds({
     timelineEntries,
@@ -1605,8 +1725,46 @@ function deriveTimelineTurnFolds(
     runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
+    liveRunIds,
+    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries), {
+      liveRunIds,
+      latestRunId: input.latestRun?.runId ?? null,
+    }),
     resolve: m,
   });
+}
+
+/** Runs that fold while they work: only when the user collapses agent work. */
+function liveFoldRunIds(input: {
+  collapseAgentWork: boolean | undefined;
+  isWorking: boolean;
+  activeVisualResponseRunIds: ReadonlySet<RunId>;
+  failedRunIds: ReadonlySet<RunId>;
+}): ReadonlySet<RunId> | undefined {
+  if (input.collapseAgentWork !== true || !input.isWorking) return undefined;
+  return new Set(
+    [...input.activeVisualResponseRunIds].filter((runId) => !input.failedRunIds.has(runId)),
+  );
+}
+
+/**
+ * The running or latest run's todo card stays out of its fold, so progress is
+ * visible at a glance; older turns fold theirs away.
+ */
+function pinnedTaskProgressEntryIds(
+  placements: ReadonlyMap<string, TaskProgressPlacement>,
+  input: { liveRunIds: ReadonlySet<RunId> | undefined; latestRunId: RunId | null },
+): ReadonlySet<string> {
+  const pinned = new Set<string>();
+  for (const placement of placements.values()) {
+    if (
+      placement.runKey === input.latestRunId ||
+      input.liveRunIds?.has(RunId.make(placement.runKey)) === true
+    ) {
+      pinned.add(placement.anchorEntryId);
+    }
+  }
+  return pinned;
 }
 
 export function deriveMessagesTimelineRows(
@@ -1631,6 +1789,11 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /**
+     * true folds a running turn's finished work too; false shows every turn expanded.
+     * Left out, only settled turns fold.
+     */
+    collapseAgentWork?: boolean;
   },
   resolve: MessageResolver = m,
 ): MessagesTimelineRow[] {
@@ -1683,8 +1846,23 @@ export function deriveMessagesTimelineRows(
     isWorking: input.isWorking,
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
+  const taskProgressByAnchorEntryId = deriveTaskProgressPlacements(timelineEntries);
+  // Every todo rewrite belongs to its card; an emptied list shows nothing at all.
+  const taskProgressEntryIds = new Set(
+    timelineEntries.flatMap((entry) =>
+      entry.kind === "work" && entry.entry.projectedItem?.item.type === "todo_list"
+        ? [entry.id]
+        : [],
+    ),
+  );
+  const liveRunIds = liveFoldRunIds({
+    collapseAgentWork: input.collapseAgentWork,
+    isWorking: input.isWorking,
+    activeVisualResponseRunIds,
+    failedRunIds,
+  });
   const foldsByAnchorEntryId =
-    input.toolCallVisibility === "zen"
+    input.toolCallVisibility === "zen" || input.collapseAgentWork === false
       ? new Map<string, TurnFold>()
       : deriveTurnFolds({
           timelineEntries: timelineEntries,
@@ -1694,9 +1872,27 @@ export function deriveMessagesTimelineRows(
           runlessWorkActive,
           liveSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
+          liveRunIds,
+          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId, {
+            liveRunIds,
+            latestRunId: input.latestRun?.runId ?? null,
+          }),
           resolve,
         });
+  const liveFold = [...foldsByAnchorEntryId.values()].find((fold) => fold.live);
   const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
+  // Folded work whose bodies the server deferred; opening the fold loads them.
+  const foldDeferredWorkItemIds = (fold: TurnFold) =>
+    [...fold.entryIds].flatMap((entryId) => {
+      const entry = timelineEntryById.get(entryId);
+      return entry?.kind === "work" &&
+        entry.entry.projectedItem?.item.deferredWork &&
+        !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
+        ? [String(entry.entry.projectedItem.sourceItemId)]
+        : [];
+    });
+  // Where the running turn's fold shows: on the working row, or as its own row if that is absent.
+  const liveFoldState: { placement: "none" | "working-row" | "fold-row" } = { placement: "none" };
   const collapsedEntryIds = new Set<string>();
   const collapsedFoldMemberIds = new Set<string>();
   for (const fold of foldsByAnchorEntryId.values()) {
@@ -1894,6 +2090,9 @@ export function deriveMessagesTimelineRows(
   const appendWorkingRow = () => {
     if (compactionOnlyRunFinished || zenAnswerLanded) return;
     if (runningCompactionRunId !== null && activeCompactionRunId === null) return;
+    const carriesLiveFold = liveFold !== undefined && liveFoldState.placement === "none";
+    if (carriesLiveFold) liveFoldState.placement = "working-row";
+    const liveDeferredWorkItemIds = carriesLiveFold ? foldDeferredWorkItemIds(liveFold) : [];
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
@@ -1902,6 +2101,18 @@ export function deriveMessagesTimelineRows(
         input.activeTurnStartedAt ??
         null,
       ...(activeCompactionRunId !== null ? { compacting: true as const } : {}),
+      ...(carriesLiveFold
+        ? {
+            fold: {
+              runId: liveFold.runId,
+              stepCount: liveFold.stepCount,
+              expanded: input.expandedRunIds?.has(liveFold.runId) ?? false,
+              ...(liveDeferredWorkItemIds.length > 0
+                ? { deferredWorkItemIds: liveDeferredWorkItemIds }
+                : {}),
+            },
+          }
+        : {}),
     });
   };
   let hasActivityRow = false;
@@ -1956,15 +2167,9 @@ export function deriveMessagesTimelineRows(
     }
 
     const turnFold = foldsByAnchorEntryId.get(timelineEntry.id);
-    if (turnFold) {
-      const deferredWorkItemIds = [...turnFold.entryIds].flatMap((entryId) => {
-        const entry = timelineEntryById.get(entryId);
-        return entry?.kind === "work" &&
-          entry.entry.projectedItem?.item.deferredWork &&
-          !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
-          ? [String(entry.entry.projectedItem.sourceItemId)]
-          : [];
-      });
+    if (turnFold?.live && liveFoldState.placement === "none") liveFoldState.placement = "fold-row";
+    if (turnFold && !(turnFold.live && liveFoldState.placement === "working-row")) {
+      const deferredWorkItemIds = foldDeferredWorkItemIds(turnFold);
       nextRows.push({
         kind: "turn-fold",
         id: `turn-fold:${turnFold.runId}`,
@@ -1973,6 +2178,7 @@ export function deriveMessagesTimelineRows(
         runId: turnFold.runId,
         label: turnFold.label,
         expanded: input.expandedRunIds?.has(turnFold.runId) ?? false,
+        ...(turnFold.stepCount > 0 ? { stepCount: turnFold.stepCount } : {}),
       });
     }
 
@@ -2050,6 +2256,21 @@ export function deriveMessagesTimelineRows(
       timelineEntry.entry.questionAnswer !== undefined &&
       claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
     ) {
+      continue;
+    }
+
+    if (timelineEntry.kind === "work" && taskProgressEntryIds.has(timelineEntry.id)) {
+      const placement = taskProgressByAnchorEntryId.get(timelineEntry.id);
+      if (placement) {
+        const runId = timelineEntry.entry.runId;
+        nextRows.push({
+          kind: "task-progress",
+          id: `task-progress:${placement.runKey}`,
+          createdAt: timelineEntry.createdAt,
+          steps: placement.steps,
+          active: input.isWorking && runId != null && activeVisualResponseRunIds.has(runId),
+        });
+      }
       continue;
     }
 
@@ -2539,6 +2760,7 @@ export function timelineTurnFoldRunIdsByEntryId(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "collapseAgentWork"
   >,
 ): ReadonlyMap<string, RunId> {
   const byEntryId = new Map<string, RunId>();
@@ -2774,10 +2996,22 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
   if (a.kind !== b.kind || a.id !== b.id) return false;
 
   switch (a.kind) {
-    case "working":
+    case "working": {
+      const bw = b as typeof a;
       return (
-        a.createdAt === (b as typeof a).createdAt && a.compacting === (b as typeof a).compacting
+        a.createdAt === bw.createdAt &&
+        a.compacting === bw.compacting &&
+        a.fold?.runId === bw.fold?.runId &&
+        a.fold?.stepCount === bw.fold?.stepCount &&
+        a.fold?.expanded === bw.fold?.expanded &&
+        (a.fold?.deferredWorkItemIds ?? []).join("\n") ===
+          (bw.fold?.deferredWorkItemIds ?? []).join("\n")
       );
+    }
+    case "task-progress": {
+      const bt = b as typeof a;
+      return a.createdAt === bt.createdAt && a.active === bt.active && a.steps === bt.steps;
+    }
     case "thinking": {
       const bt = b as typeof a;
       return (
@@ -2810,6 +3044,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bf.createdAt &&
         a.label === bf.label &&
         a.expanded === bf.expanded &&
+        (a.kind === "turn-fold" ? a.stepCount : undefined) ===
+          (bf.kind === "turn-fold" ? bf.stepCount : undefined) &&
         anchors.length === nextAnchors.length &&
         anchors.every((id, index) => id === nextAnchors[index])
       );

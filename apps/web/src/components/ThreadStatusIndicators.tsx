@@ -866,18 +866,23 @@ function ThreadStatusLabel({
   compact?: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const label = m(status.label);
+  const tooltip =
+    status.waitingOn === undefined
+      ? label
+      : gt("Waiting on: {work}", { work: status.waitingOn, $context: "background work" });
   if (compact) {
     return (
       <SharedTooltipTrigger
         render={
           <span
             role="img"
-            aria-label={label}
+            aria-label={tooltip}
             className={`inline-flex size-3.5 shrink-0 items-center justify-center ${status.colorClass}`}
           />
         }
-        label={label}
+        label={tooltip}
       >
         <span
           className={`size-[9px] rounded-full ${status.dotClass} ${
@@ -893,11 +898,11 @@ function ThreadStatusLabel({
       render={
         <span
           role="img"
-          aria-label={label}
+          aria-label={tooltip}
           className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
         />
       }
-      label={label}
+      label={tooltip}
     >
       <span
         className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
