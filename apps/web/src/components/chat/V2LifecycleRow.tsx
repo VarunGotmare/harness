@@ -15,7 +15,7 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
-import { AgentFace } from "../vzn/AgentFace";
+import { ShipAwareFace } from "../vzn/ShipMoment";
 import { crewHandoffFor } from "../vzn/agents";
 import { useVznAgents } from "../vzn/useAgentWorkspace";
 import {
@@ -510,7 +510,7 @@ function SubagentTimelineLink(props: {
         />
       ) : (
         <span aria-hidden className="relative inline-flex size-6 shrink-0">
-          <AgentFace agent={handoff.agent} size={24} />
+          <ShipAwareFace agent={handoff.agent} size={24} />
           {status ? (
             <span
               className={cn(

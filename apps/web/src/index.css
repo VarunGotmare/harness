@@ -310,6 +310,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  /* VZN's one celebratory accent: ship moments and nothing else. */
+  --color-ship: #c6f432;
   --color-popover-foreground: var(--contrast-popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--contrast-card-foreground);
@@ -2963,6 +2965,54 @@ code {
     .vzn-face[data-animated][data-state="blocked"] .vzn-body {
       animation: vzn-shake 3s steps(1, end) infinite;
     }
+
+    /* Moods: a waiting face breathes slowly, a sleeping one nods, a failing one sweats. */
+    .vzn-face[data-animated] .vzn-mood {
+      transform-box: fill-box;
+    }
+    .vzn-face[data-animated][data-mood="patient"] .vzn-body {
+      animation: vzn-breathe 7s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-mood="patient"] .vzn-mood {
+      animation: vzn-mood-dots 2.4s steps(1, end) infinite;
+    }
+    .vzn-face[data-animated][data-mood="asleep"] .vzn-body {
+      animation: vzn-nod 9s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-mood="asleep"] .vzn-mood {
+      animation: vzn-mood-float 3.2s steps(1, end) var(--vzn-delay) infinite;
+    }
+    .vzn-face[data-animated][data-mood="sweating"] .vzn-mood {
+      animation: vzn-mood-drip 2.2s steps(1, end) infinite;
+    }
+    .vzn-face[data-animated][data-mood="smug"] .vzn-body {
+      animation: vzn-tilt 5s steps(1, end) var(--vzn-delay) infinite;
+    }
+
+    /* Ship moment: the signature move plays big and fast, more times for a bigger change. */
+    .vzn-face[data-ship] {
+      --vzn-ship-runs: 2;
+    }
+    .vzn-face[data-ship="small"] {
+      --vzn-ship-runs: 1;
+    }
+    .vzn-face[data-ship="big"] {
+      --vzn-ship-runs: 3;
+    }
+    .vzn-face[data-ship] .vzn-body {
+      animation: vzn-ship-hop 0.9s steps(1, end) 0s var(--vzn-ship-runs);
+    }
+    .vzn-portrait[data-ship] .vzn-fx,
+    .vzn-portrait[data-ship] .vzn-fx[data-fx="frames"] {
+      animation: vzn-ship-fx 0.9s steps(1, end) 0.1s var(--vzn-ship-runs);
+    }
+    .vzn-portrait[data-ship] .vzn-fx[data-fx="frames"] {
+      animation-name: vzn-ship-frame;
+      animation-delay: calc(0.1s + 0.2s * var(--vzn-frame));
+    }
+    .vzn-portrait[data-ship] .vzn-blink {
+      animation: none;
+    }
   }
 }
 
@@ -3023,6 +3073,74 @@ code {
   51%,
   62% {
     transform: translateY(-6%);
+  }
+}
+@keyframes vzn-mood-dots {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes vzn-mood-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes vzn-mood-drip {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  60% {
+    transform: translateY(1px);
+  }
+  85% {
+    transform: translateY(2px);
+    opacity: 0.6;
+  }
+}
+@keyframes vzn-ship-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  15% {
+    transform: translateY(0) scale(1.06, 0.9);
+  }
+  30%,
+  60% {
+    transform: translateY(-12%) scale(1.08);
+  }
+  75% {
+    transform: translateY(0) scale(0.96, 1.04);
+  }
+}
+@keyframes vzn-ship-fx {
+  0%,
+  20% {
+    visibility: hidden;
+  }
+  21%,
+  90% {
+    visibility: visible;
+  }
+  91% {
+    visibility: hidden;
+  }
+}
+@keyframes vzn-ship-frame {
+  0% {
+    visibility: visible;
+  }
+  22% {
+    visibility: hidden;
   }
 }
 @keyframes vzn-hop {
