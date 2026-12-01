@@ -25,6 +25,8 @@ import {
   isSpaceFolder,
   isSpaceOrchestrator,
   relaysToSpace,
+  spaceRosterNotification,
+  spaceRosterWakeText,
   spaceThreadUpdate,
   spaceUpdateNotification,
   spaceUpdateWakeText,
@@ -34,6 +36,7 @@ import {
 const BATCH_WINDOW = Duration.seconds(15);
 const BATCH_MAX = 64;
 const STILL_WORKING_MAX = 12;
+const ROSTER_MAX = 30;
 
 type Relay = { readonly orchestratorId: ThreadId; readonly threadId: ThreadId };
 
@@ -53,6 +56,8 @@ export class SpaceThreadRelay extends Context.Service<
       orchestratorId: ThreadId,
       threadIds: ReadonlyArray<ThreadId>,
     ) => Effect.Effect<void>;
+    /** After the orchestrator compacts, tells it where every thread in its Space stands. */
+    readonly postRoster: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
   }
 >()("t3/orchestration-v2/SpaceThreadRelay") {}
 
@@ -122,9 +127,11 @@ const make = Effect.gen(function* () {
     return relevant ? relayForThread(event) : Effect.succeed(null);
   };
 
-  const stillWorking = Effect.fnUntraced(function* (
+  const threadsOf = Effect.fnUntraced(function* (
     orchestratorId: ThreadId,
     exclude: ReadonlySet<ThreadId>,
+    keep: (update: SpaceThreadUpdate) => boolean,
+    max: number,
   ) {
     const orchestrator = yield* projections.getThreadShell(orchestratorId);
     if (orchestrator === null) return [];
@@ -135,9 +142,9 @@ const make = Effect.gen(function* () {
         !exclude.has(thread.id) &&
         (wholeProject || thread.lineage.rootThreadId === orchestratorId),
     );
-    const working: SpaceThreadUpdate[] = [];
+    const kept: SpaceThreadUpdate[] = [];
     for (const candidate of candidates) {
-      if (working.length >= STILL_WORKING_MAX) break;
+      if (kept.length >= max) break;
       const shell = yield* projections.getThreadShell(candidate.id);
       if (shell === null || shell.archivedAt !== null) continue;
       if (shell.lineage.sideChat === true || shell.lineage.workflowStep === true) continue;
@@ -149,9 +156,9 @@ const make = Effect.gen(function* () {
         continue;
       }
       const update = spaceThreadUpdate(shell);
-      if (update?.state === "working") working.push(update);
+      if (update !== null && keep(update)) kept.push(update);
     }
-    return working;
+    return kept;
   });
 
   const post: SpaceThreadRelay["Service"]["post"] = Effect.fn("SpaceThreadRelay.post")(
@@ -170,7 +177,12 @@ const make = Effect.gen(function* () {
       if (reported.length === 0) return;
       const updates = [
         ...reported,
-        ...(yield* stillWorking(orchestratorId, new Set(reported.map((u) => u.threadId)))),
+        ...(yield* threadsOf(
+          orchestratorId,
+          new Set(reported.map((u) => u.threadId)),
+          (update) => update.state === "working",
+          STILL_WORKING_MAX,
+        )),
       ];
       const key = `${orchestratorId}:${reported
         .map((update) => `${update.threadId}.${update.state}`)
@@ -196,10 +208,57 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const postRosterAfter = Effect.fn("SpaceThreadRelay.postRoster")(
+    function* (threadId: ThreadId, compactionId: string) {
+      const orchestrator = yield* projections.getThreadShell(threadId);
+      if (
+        orchestrator === null ||
+        orchestrator.archivedAt !== null ||
+        !isSpaceOrchestrator(orchestrator)
+      ) {
+        return;
+      }
+      const updates = yield* threadsOf(orchestrator.id, new Set(), () => true, ROSTER_MAX);
+      if (updates.length === 0) return;
+      // One wake per compaction: the commandId dedupes repeated updates of the same item.
+      const key = `${orchestrator.id}:${compactionId}`;
+      yield* engine.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`server:space-roster:${key}`),
+        threadId: orchestrator.id,
+        messageId: MessageId.make(`message:space-roster:${key}`),
+        text: spaceRosterWakeText(updates),
+        notification: spaceRosterNotification(updates),
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("posting a Space thread list after compaction failed", {
+            threadId,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  // Every domain event passes here, so only a finished compaction reads anything.
+  const postRoster: SpaceThreadRelay["Service"]["postRoster"] = (event) =>
+    event.type === "turn-item.updated" &&
+    event.payload.type === "compaction" &&
+    event.payload.status === "completed"
+      ? postRosterAfter(event.threadId, event.payload.id)
+      : Effect.void;
+
   const start: SpaceThreadRelay["Service"]["start"] = Effect.fn("SpaceThreadRelay.start")(
     function* () {
       yield* forkParked(
         engine.streamDomainEvents.pipe(
+          Stream.tap(postRoster),
           Stream.mapEffect(relayFor),
           Stream.filter((relay): relay is Relay => relay !== null),
           Stream.groupedWithin(BATCH_MAX, BATCH_WINDOW),
@@ -222,7 +281,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return { start, relayFor, post } satisfies SpaceThreadRelay["Service"];
+  return { start, relayFor, post, postRoster } satisfies SpaceThreadRelay["Service"];
 });
 
 export const layer = Layer.effect(SpaceThreadRelay, make);
