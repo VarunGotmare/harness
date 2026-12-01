@@ -1,0 +1,226 @@
+import { ThreadId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import { BotIcon, ChevronDownIcon, ExternalLinkIcon, MessagesSquareIcon } from "lucide-react";
+import { use, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { formatShortTimestamp } from "../../timestampFormat";
+import ChatMarkdown from "../ChatMarkdown";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { TimelineRowCtx } from "../chat/timelineRowContext";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+import { AgentFace } from "./AgentFace";
+import { crewHandoffFor } from "./agents";
+import {
+  delegateCardView,
+  delegateChoiceReply,
+  type DelegateChoiceOption,
+  type DelegateResult,
+  type DelegateResultStatus,
+} from "./delegateResults";
+import { useVznAgents } from "./useAgentWorkspace";
+
+const STATUS_TONE: Record<DelegateResultStatus, string> = {
+  completed: "bg-success/10 text-success",
+  failed: "bg-destructive/10 text-destructive",
+  cancelled: "bg-muted text-muted-foreground",
+  interrupted: "bg-warning/10 text-warning",
+};
+
+/** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
+export function VznDelegateResultCards(props: {
+  readonly results: ReadonlyArray<DelegateResult>;
+  readonly text: string;
+  readonly createdAt: string;
+}) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <div className="group flex flex-col gap-1.5" data-delegate-results="">
+      {props.results.map((result) => (
+        <DelegateResultCard key={result.taskId} result={result} />
+      ))}
+      <div className="flex items-center justify-end gap-1 pe-1 text-muted-foreground text-xs tabular-nums">
+        {formatShortTimestamp(props.createdAt, ctx.timestampFormat)}
+        <MessageCopyButton text={props.text} variant="ghost" />
+      </div>
+    </div>
+  );
+}
+
+function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
+  const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const { agents } = useVznAgents();
+  const [expanded, setExpanded] = useState(false);
+  const crew = result.title ? crewHandoffFor(result.title, agents) : null;
+  const name = crew?.agent.label ?? result.agentName ?? gt("Agent");
+  const statusLabel: Record<DelegateResultStatus, string> = {
+    completed: gt("Done"),
+    failed: gt("Failed"),
+    cancelled: gt("Cancelled"),
+    interrupted: gt("Interrupted"),
+  };
+  const childThreadId = result.childThreadId;
+  const view = delegateCardView(result);
+  const showBody = view.expandable;
+  // Find reads the DOM, so the full result stays mounted but hidden while find is open.
+  const bodyMounted = showBody && (expanded || ctx.findActive);
+
+  return (
+    <article
+      className="w-full min-w-0 rounded-xl border border-border/70 bg-card/60 px-3.5 py-3"
+      data-delegate-result={result.taskId}
+    >
+      <header className="flex min-w-0 items-center gap-2">
+        {crew ? (
+          <AgentFace agent={crew.agent} size={22} />
+        ) : (
+          <BotIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        )}
+        <span className="shrink-0 font-medium text-sm">{name}</span>
+        {result.taskTitle ? (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">
+            {result.taskTitle}
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        {result.status ? (
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
+              STATUS_TONE[result.status],
+            )}
+          >
+            <span className="size-1.5 rounded-full bg-current" />
+            {statusLabel[result.status]}
+          </span>
+        ) : null}
+      </header>
+
+      {result.summary.length > 0 ? (
+        <ul className="mt-2 grid gap-0.5 text-sm" data-delegate-summary="">
+          {result.summary.map((line, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- summary lines can repeat and never reorder
+            <li key={index} className="break-words">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : view.resultInThread ? (
+        <p className="mt-2 text-muted-foreground text-sm">
+          <T>The result is too long to show here; open the thread to read it.</T>
+        </p>
+      ) : null}
+
+      {result.choices ? <DelegateChoiceCard result={result} /> : null}
+
+      <footer className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        {showBody ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            data-scroll-anchor-ignore
+            onClick={() => setExpanded((value) => !value)}
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {expanded ? <T>Hide full result</T> : <T>Show full result</T>}
+            <ChevronDownIcon
+              className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+            />
+          </button>
+        ) : null}
+        {result.prUrl ? (
+          <a
+            href={result.prUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+          >
+            <ExternalLinkIcon className="size-3.5" />
+            {view.prNumber ? gt("PR #{number}", { number: view.prNumber }) : gt("Pull request")}
+          </a>
+        ) : null}
+        {view.shortSha ? <code className="text-muted-foreground">{view.shortSha}</code> : null}
+        {childThreadId ? (
+          <button
+            type="button"
+            onClick={() =>
+              ctx.onOpenThread(ThreadId.make(childThreadId), ctx.activeThreadEnvironmentId)
+            }
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+          >
+            <MessagesSquareIcon className="size-3.5" />
+            <T>Open thread</T>
+          </button>
+        ) : null}
+      </footer>
+
+      {bodyMounted ? (
+        <div
+          hidden={!expanded}
+          className={cn(
+            "mt-2 border-border/60 border-t pt-2",
+            !ctx.findActive && "max-h-96 overflow-auto",
+          )}
+          data-thread-find-text="true"
+        >
+          <ChatMarkdown
+            text={result.body ?? ""}
+            cwd={ctx.markdownCwd}
+            threadRef={ctx.threadRef ?? undefined}
+            skills={ctx.skills}
+            lineBreaks
+            parseRawHtml={false}
+          />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+/** A child's offer of options; a pick goes back to this thread as a message. */
+function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
+  const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const send = ctx.onSendAppMessage;
+  const choices = result.choices;
+  if (choices === null) return null;
+  const pick = async (option: DelegateChoiceOption) => {
+    if (send === undefined || sending) return;
+    setSending(true);
+    try {
+      await send(delegateChoiceReply(result, option));
+      setPicked(option.label);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not send your choice"),
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="mt-2 grid gap-2 rounded-lg bg-muted/40 px-3 py-2" data-delegate-choices="">
+      <p className="text-sm">{choices.question}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {choices.options.map((option) => (
+          <Button
+            key={option.label}
+            size="sm"
+            variant={picked === option.label ? "default" : "outline"}
+            disabled={send === undefined || sending || picked !== null}
+            onClick={() => void pick(option)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}

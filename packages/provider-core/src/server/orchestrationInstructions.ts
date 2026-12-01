@@ -1,6 +1,19 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+/** The fenced block a delegated child uses to offer its parent a choice; the parent shows buttons. */
+export const DELEGATE_CHOICES_FENCE = "vzn-choices";
+
+export const DELEGATED_CHILD_RESULT_INSTRUCTIONS = `### Reporting back as a delegated child
+
+When you run as a delegated task, your final reply is the result your parent reads. Keep it to at most 8 short plain-text lines: no tables, logs, headings or long caveats.
+- Line 1: the outcome in one sentence.
+- Then only key facts: PR, head SHA, test status.
+- Then anything that needs a decision.
+Details belong in files, the PR body or your own thread, which the parent can open; never paste them into the result.
+To offer a choice, put one fenced \`${DELEGATE_CHOICES_FENCE}\` block before your last line, holding JSON: \`{"question":"…","options":[{"label":"…","reply":"…"}]}\`. 2 to 4 options; plain-text labels of at most 60 characters, no markup; \`reply\` is optional, the text sent back when picked. The parent thread shows it as buttons.
+The PR last-line rule still applies.`;
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
   `## VZN orchestration
@@ -27,6 +40,7 @@ Ordinary coding tasks need no VZN tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+  DELEGATED_CHILD_RESULT_INSTRUCTIONS,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
