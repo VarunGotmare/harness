@@ -57,6 +57,19 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.9",
+    steps: [
+      {
+        id: "clean-loader-logo",
+        icon: SmileIcon,
+        title: msg("A cleaner start"),
+        body: msg(
+          "The V logo on the loading screen no longer shows dark corners around it, on any theme.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.8",
     steps: [
       {
