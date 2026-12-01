@@ -15,6 +15,7 @@ const row = (overrides: Partial<ThreadUsageRow>): ThreadUsageRow => ({
   threadId: "t",
   title: "Thread",
   agent: undefined,
+  spaceMainChat: false,
   costUsd: 1,
   totalTokens: 1000,
   costUnknown: false,

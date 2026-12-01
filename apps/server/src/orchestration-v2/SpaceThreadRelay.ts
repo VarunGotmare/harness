@@ -16,6 +16,8 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+
 import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -58,6 +60,10 @@ export class SpaceThreadRelay extends Context.Service<
     ) => Effect.Effect<void>;
     /** After the orchestrator compacts, tells it where every thread in its Space stands. */
     readonly postRoster: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    /** Keeps a Space's main chat named after the Space, never after its first message. */
+    readonly nameMainChat: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    /** Names every Space main chat after its Space, for chats titled before this existed. */
+    readonly nameAllMainChats: () => Effect.Effect<void>;
   }
 >()("t3/orchestration-v2/SpaceThreadRelay") {}
 
@@ -254,11 +260,71 @@ const make = Effect.gen(function* () {
       ? postRosterAfter(event.threadId, event.payload.id)
       : Effect.void;
 
+  const nameAfterSpace = Effect.fnUntraced(function* (
+    thread: { readonly id: ThreadId; readonly title: string },
+    project: { readonly projectId: ProjectId; readonly title: string },
+  ) {
+    const title = project.title.trim();
+    if (title === "" || thread.title === title) return;
+    yield* engine.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make(yield* randomUuidV4),
+      threadId: thread.id,
+      title,
+    });
+  });
+
+  const nameMainChatOf = Effect.fn("SpaceThreadRelay.nameMainChat")(
+    function* (threadId: ThreadId) {
+      const shell = yield* projections.getThreadShell(threadId);
+      if (shell === null || shell.archivedAt !== null || !isSpaceOrchestrator(shell)) return;
+      const project = yield* projectStore.get(shell.projectId);
+      if (Option.isSome(project)) yield* nameAfterSpace(shell, project.value);
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("naming a Space main chat failed", { threadId, cause }),
+        ),
+      ),
+  );
+
+  // A rename or a new title lands on these events; a run is when a Space renamed since shows up.
+  const nameMainChat: SpaceThreadRelay["Service"]["nameMainChat"] = (event) =>
+    (event.type === "thread.created" ||
+      event.type === "thread.metadata-updated" ||
+      event.type === "thread.tags-updated" ||
+      event.type === "thread.unarchived") &&
+    isSpaceOrchestrator(event.payload)
+      ? nameMainChatOf(event.threadId)
+      : event.type === "run.created"
+        ? nameMainChatOf(event.threadId)
+        : Effect.void;
+
+  const nameAllMainChats: SpaceThreadRelay["Service"]["nameAllMainChats"] = Effect.fn(
+    "SpaceThreadRelay.nameAllMainChats",
+  )(
+    function* () {
+      const projects = new Map(
+        (yield* projectStore.list()).map((project) => [project.projectId, project]),
+      );
+      for (const thread of (yield* projections.getShellSnapshot()).threads) {
+        const project = projects.get(thread.projectId);
+        if (project !== undefined && isSpaceOrchestrator(thread)) {
+          yield* nameAfterSpace(thread, project);
+        }
+      }
+    },
+    Effect.catchCause((cause) => Effect.logWarning("naming Space main chats failed", { cause })),
+  );
+
   const start: SpaceThreadRelay["Service"]["start"] = Effect.fn("SpaceThreadRelay.start")(
     function* () {
+      yield* forkParked(nameAllMainChats());
       yield* forkParked(
         engine.streamDomainEvents.pipe(
           Stream.tap(postRoster),
+          Stream.tap(nameMainChat),
           Stream.mapEffect(relayFor),
           Stream.filter((relay): relay is Relay => relay !== null),
           Stream.groupedWithin(BATCH_MAX, BATCH_WINDOW),
@@ -281,7 +347,14 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return { start, relayFor, post, postRoster } satisfies SpaceThreadRelay["Service"];
+  return {
+    start,
+    relayFor,
+    post,
+    postRoster,
+    nameMainChat,
+    nameAllMainChats,
+  } satisfies SpaceThreadRelay["Service"];
 });
 
 export const layer = Layer.effect(SpaceThreadRelay, make);

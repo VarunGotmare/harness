@@ -417,6 +417,58 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
+  it.effect("never titles a Space's main chat after its first message", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = ThreadId.make("thread:title:space-main-chat");
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:title:space:create"),
+          threadId,
+          projectId,
+          title: "VZN",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* threads.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make("command:title:space:tag"),
+          threadId,
+          tag: "vzn:coordinator",
+          tagged: true,
+        });
+        const requestId = CommandId.make("command:title:space:message");
+        yield* threads.dispatch({
+          type: "message.dispatch",
+          commandId: requestId,
+          threadId,
+          messageId: MessageId.make("command:title:space:message:message"),
+          text: "app repo context check",
+          titleSeed: "VZN",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        assert.equal((yield* threads.getThreadProjection(threadId)).thread.title, "VZN");
+        assert.isFalse(
+          (yield* outbox.listByCommandId(requestId)).some(
+            (effect) => effect.request.type === "thread-title.generate",
+          ),
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("keeps a fork's own rename when its first message arrives", () =>
     Effect.gen(function* () {
       const seed = "Try SQLite instead";

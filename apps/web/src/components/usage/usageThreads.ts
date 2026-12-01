@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { ThreadUsageTotals } from "@t3tools/shared/usageMerge";
 
-import { agentForThread, taskTitle, type VznAgent } from "../vzn/agents";
+import { agentForThread, isCoordinatorThread, taskTitle, type VznAgent } from "../vzn/agents";
 
 export interface ThreadUsageRow {
   readonly key: string;
@@ -11,6 +11,8 @@ export interface ThreadUsageRow {
   /** Null when this client has no shell for the thread, such as one deleted after it ran. */
   readonly title: string | null;
   readonly agent: VznAgent | undefined;
+  /** A Space's main chat, titled after the Space, rather than one of its threads. */
+  readonly spaceMainChat: boolean;
   readonly costUsd: number;
   readonly totalTokens: number;
   readonly costUnknown: boolean;
@@ -28,7 +30,10 @@ export interface CrewUsageRow {
 
 export function threadUsageRows(
   totals: readonly ThreadUsageTotals[],
-  shells: readonly Pick<EnvironmentThreadShell, "environmentId" | "id" | "title" | "source">[],
+  shells: readonly Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "id" | "title" | "source" | "lineage"
+  >[],
   agents: readonly VznAgent[],
   metric: "cost" | "tokens",
 ): readonly ThreadUsageRow[] {
@@ -44,6 +49,7 @@ export function threadUsageRows(
       // The crew member's face stands in for a delegated title's `[Name]` prefix.
       title: shell ? (agent ? taskTitle(shell) : shell.title) : null,
       agent,
+      spaceMainChat: shell !== undefined && isCoordinatorThread(shell),
       costUsd: entry.costUsd,
       totalTokens: entry.totalTokens,
       costUnknown: entry.records > 0 && entry.unpricedRecords >= entry.records,

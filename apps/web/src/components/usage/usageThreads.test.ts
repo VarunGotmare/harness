@@ -20,15 +20,23 @@ const shell = (id: string, title: string, tags: string[] = []) => ({
   id,
   title,
   source: { tags },
+  lineage: { parentThreadId: null },
 });
 
 describe("usage by thread and crew", () => {
   const rows = threadUsageRows(
-    [totals("a", 3, 100), totals("b", 2, 900), totals("c", 1, 50), totals("gone", 0, 10, true)],
+    [
+      totals("a", 3, 100),
+      totals("b", 2, 900),
+      totals("c", 1, 50),
+      totals("gone", 0, 10, true),
+      totals("space", 4, 500),
+    ],
     [
       shell("a", "Fix login", ["agent:scout"]) as never,
       shell("b", "[Scout] Read the logs") as never,
       shell("c", "Plain chat") as never,
+      shell("space", "VZN", ["agent:scout", "vzn:coordinator"]) as never,
     ],
     [scout],
     "cost",
@@ -40,14 +48,19 @@ describe("usage by thread and crew", () => {
       ["Read the logs", "scout", false],
       ["Plain chat", null, false],
       [null, null, true],
+      ["VZN", "scout", false],
     ]);
+  });
+
+  it("marks a Space's main chat apart from its threads", () => {
+    expect(rows.filter((row) => row.spaceMainChat).map((row) => row.threadId)).toEqual(["space"]);
   });
 
   it("totals the crew, threads without a crew member together", () => {
     expect(crewUsageRows(rows, "cost").map((row) => [row.name, row.threads, row.costUsd])).toEqual([
-      ["scout", 2, 5],
+      ["scout", 3, 9],
       [null, 2, 1],
     ]);
-    expect(crewUsageRows(rows, "tokens")[0]).toMatchObject({ name: "scout", totalTokens: 1000 });
+    expect(crewUsageRows(rows, "tokens")[0]).toMatchObject({ name: "scout", totalTokens: 1500 });
   });
 });

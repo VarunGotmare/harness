@@ -130,6 +130,8 @@ describe("space update", () => {
     expect(text.indexOf("In review:")).toBeLessThan(text.indexOf("Still working:"));
     expect(text).toContain('- "Fix login" (threadId a): Opened PR #12');
     expect(text).not.toContain("Failed:");
+    // How to act on an update lives once in the main chat's system prompt, not in every wake.
+    expect(text).not.toContain("t3_pending_request");
   });
 
   it("lists every thread again after the orchestrator compacts, as a quiet row", () => {

@@ -138,7 +138,7 @@ export function VznProjectWorkspace({
     if (text === "" || !lead || sending) return;
     setSending(true);
     const ok = await startTask(lead, text, project, {
-      title: gt("Coordinator"),
+      title: project.title,
       tags: [COORDINATOR_TAG],
       worktree: false,
       open: "chat",

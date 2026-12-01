@@ -183,6 +183,11 @@ export function UsageThreadTable({
                 >
                   {row.agent ? <AgentFace agent={row.agent} size={18} /> : null}
                   <span className="min-w-0 truncate">{row.title ?? gt("Deleted thread")}</span>
+                  {row.spaceMainChat ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      <T>Space main chat</T>
+                    </span>
+                  ) : null}
                   {showEnvironment ? (
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {environmentLabels.get(row.environmentId)}

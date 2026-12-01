@@ -19,6 +19,8 @@ import {
   renderClaudeAgentFile,
   saveClaudeAgent,
   sharesAgentsWithInstalledApp,
+  SPACE_MAIN_CHAT_INSTRUCTIONS,
+  threadInstructions,
 } from "./ClaudeAgentFiles.ts";
 
 describe("Claude agent files", () => {
@@ -215,4 +217,44 @@ describe("designed sidekicks", () => {
       expect(yield* fileSystem.readFileString(file)).not.toContain("Other");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+});
+
+describe("Space main chat instructions", () => {
+  const notes = {
+    instructions: "",
+    memory: "",
+    goal: "",
+    autoMemory: true,
+    confirmMemory: true,
+    threadModel: "",
+    memoryPath: "/home/user/.claude/vzn/projects/acme/memory.md",
+  };
+  const thread = { title: "VZN", projectId: "acme", tags: ["vzn:coordinator"] };
+
+  it("tells only the main chat how to stay lean and read Space updates", () => {
+    const main = threadInstructions({
+      agents: [],
+      thread,
+      spaceMainChat: true,
+      notes,
+      modsGuidePath: "/mods.md",
+    });
+    const other = threadInstructions({ agents: [], thread, notes, modsGuidePath: "/mods.md" });
+    expect(main).toContain(SPACE_MAIN_CHAT_INSTRUCTIONS);
+    expect(other).not.toContain(SPACE_MAIN_CHAT_INSTRUCTIONS);
+  });
+
+  it("puts only the newest lines of a long memory into the prompt", () => {
+    const memory = Array.from({ length: 1000 }, (_, i) => `- fact ${i}`).join("\n");
+    const text = threadInstructions({
+      agents: [],
+      thread,
+      notes: { ...notes, memory },
+      modsGuidePath: "/mods.md",
+    });
+    expect(text).toContain("- fact 999");
+    expect(text).not.toContain("- fact 0\n");
+    expect(text).toContain("read the file for the rest");
+    expect(text.length).toBeLessThan(memory.length);
+  });
 });

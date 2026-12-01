@@ -3,10 +3,14 @@
 // What VZN appends to each kind of Claude thread's system prompt, piece by piece; Claude Code's own
 // prompt comes on top. AgentContextBudget.test.ts pins the totals. `--exact` counts with the API
 // (needs ANTHROPIC_API_KEY); otherwise tokens are estimated.
-import { ProviderInstanceId, type ClaudeAgentFile } from "@t3tools/contracts";
+import { ProviderInstanceId, ThreadId, type ClaudeAgentFile } from "@t3tools/contracts";
 
-import { threadInstructions } from "../src/claudeAgents/ClaudeAgentFiles.ts";
+import {
+  SPACE_MAIN_CHAT_INSTRUCTIONS,
+  threadInstructions,
+} from "../src/claudeAgents/ClaudeAgentFiles.ts";
 import { makeClaudeQueryOptions } from "../src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { spaceUpdateWakeText } from "../src/orchestration-v2/spaceUpdates.ts";
 
 /** Prose and JSON average about 3.5 characters a token; --exact asks the API instead. */
 const estimateTokens = (text: string) => Math.ceil(text.length / 3.5);
@@ -93,6 +97,7 @@ export function promptScenarios(): Record<string, ReadonlyArray<PromptPiece>> {
     thread: Parameters<typeof threadInstructions>[0]["thread"],
     notes: typeof EMPTY_NOTES,
     delegated = false,
+    spaceMainChat = false,
   ) => {
     const agentText = threadInstructions({
       agents: CREW,
@@ -100,6 +105,7 @@ export function promptScenarios(): Record<string, ReadonlyArray<PromptPiece>> {
       notes,
       modsGuidePath: MODS_GUIDE,
     });
+    const spaceText = spaceMainChat ? SPACE_MAIN_CHAT_INSTRUCTIONS : "";
     const noCrew = threadInstructions({ agents: [], thread, notes, modsGuidePath: MODS_GUIDE });
     const noNotes = threadInstructions({
       agents: [],
@@ -121,6 +127,9 @@ export function promptScenarios(): Record<string, ReadonlyArray<PromptPiece>> {
         noCrew.slice(0, noCrew.length - noNotes.length),
       ),
       piece("Mods and artifacts guidance", noNotes),
+      ...(spaceMainChat
+        ? [piece("Space main chat rules (lean, how to read updates)", spaceText)]
+        : []),
     ];
   };
   return {
@@ -128,6 +137,8 @@ export function promptScenarios(): Record<string, ReadonlyArray<PromptPiece>> {
     "Space main chat": scenario(
       { title: "Coordinator", projectId: "acme", tags: ["vzn:coordinator", "agent:homelander"] },
       SPACE_NOTES,
+      false,
+      true,
     ),
     "Crew thread": scenario(
       {
@@ -184,4 +195,15 @@ if (import.meta.main) {
     }
     console.log(`  ${String(total).padStart(6)} ${label}  total system prompt added by VZN`);
   }
+  // Wakes stay in the Space main chat's history, so every later call re-reads each one.
+  const wake = spaceUpdateWakeText([
+    {
+      threadId: ThreadId.make("t1"),
+      title: "Fix the login bug",
+      state: "done",
+      detail: "Opened PR #12",
+    },
+  ]);
+  console.log(`\nSpace update wake (one thread done)`);
+  console.log(`  ${String(await count(wake)).padStart(6)} ${label}  per wake, kept in history`);
 }
