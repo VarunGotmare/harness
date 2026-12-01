@@ -2470,10 +2470,10 @@ function claudeLiveSelectionFlagSettings(
   };
 }
 
-// A delegated child is its own SDK session, so Claude Code gives it the main-conversation cache
-// TTL. When the user sets Claude's subagentPromptCacheTtl, the child follows it like a native
-// subagent would. A resumed session's first request otherwise goes out before its MCP servers
-// connect, and Claude Code tells the agent they disconnected. Explicit instance values still win.
+// Delegated children follow subagentPromptCacheTtl like native subagents. Resumed sessions wait
+// for MCP servers before their first request. Claude Code hides its task tools from models newer
+// than its built-in list without CLAUDE_CODE_ENABLE_TODO_TOOLS, and the progress card needs them.
+// Explicit instance values still win.
 export function claudeQueryEnvironment(
   environment: NodeJS.ProcessEnv,
   appThread: Pick<OrchestrationV2AppThread, "lineage">,
@@ -2487,11 +2487,11 @@ export function claudeQueryEnvironment(
       ? subagentPromptCacheTtl
       : undefined;
   const blockingMcpConnect = resume && environment.MCP_CONNECTION_NONBLOCKING === undefined;
-  if (promptCacheTtl === undefined && !blockingMcpConnect) {
-    return environment;
-  }
   return {
     ...environment,
+    ...(environment.CLAUDE_CODE_ENABLE_TODO_TOOLS === undefined
+      ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" }
+      : {}),
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
   };
@@ -2603,6 +2603,10 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
 `;
+
+// VZN shows Claude Code's task list as a progress card above the composer.
+export const CLAUDE_TASK_LIST_INSTRUCTIONS =
+  "For work with 3 or more steps, keep a task list with TaskCreate and mark each task with TaskUpdate as it starts and finishes. VZN shows it to the user as a progress card.";
 
 // Native subagents start from their task, not this session's system prompt.
 const subagentDeviceInstructions: HookCallback = () =>
@@ -2807,6 +2811,7 @@ export function makeClaudeQueryOptions(input: {
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
+          `\n\n${CLAUDE_TASK_LIST_INSTRUCTIONS}` +
           (input.mcpServers === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
