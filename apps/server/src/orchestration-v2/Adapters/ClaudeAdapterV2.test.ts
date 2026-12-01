@@ -964,6 +964,26 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
   });
 
+  it("leads only a delegated child's first prompt with the task list line", () => {
+    const line = ClaudeAdapterV2.CLAUDE_DELEGATED_TASK_LIST_LINE;
+    const first = { delegated: true, firstTurn: true };
+    assert.equal(
+      ClaudeAdapterV2.withDelegatedTaskListLine("Fix the bug.", first),
+      `${line}\n\nFix the bug.`,
+    );
+    assert.include(line, 'ToolSearch "select:TaskCreate,TaskUpdate"');
+    assert.equal(
+      ClaudeAdapterV2.withDelegatedTaskListLine("Fix the bug.", { ...first, firstTurn: false }),
+      "Fix the bug.",
+    );
+    assert.equal(
+      ClaudeAdapterV2.withDelegatedTaskListLine("Fix the bug.", { ...first, delegated: false }),
+      "Fix the bug.",
+    );
+    // Claude Code reads slash commands and skill mentions from the start of the prompt.
+    assert.equal(ClaudeAdapterV2.withDelegatedTaskListLine("/compact", first), "/compact");
+  });
+
   it("compacts a Space main chat sooner unless the user chose a smaller window", () => {
     const cap = String(ClaudeAdapterV2.SPACE_MAIN_CHAT_COMPACT_WINDOW);
     assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", true), cap);

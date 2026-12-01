@@ -2651,6 +2651,20 @@ Text you write before a tool call may reach the user only as a one-line summary.
 export const CLAUDE_TASK_LIST_INSTRUCTIONS =
   'Before work that takes several tool calls, load ToolSearch "select:TaskCreate,TaskUpdate" and add 3-6 short steps; mark each in progress, then done. The user sees it.';
 
+// A system prompt line alone did not get delegated children to keep a task list, so their first
+// message starts with this. It is a hint the model reads before the parent's brief.
+export const CLAUDE_DELEGATED_TASK_LIST_LINE =
+  '[VZN: before several tool calls, load ToolSearch "select:TaskCreate,TaskUpdate" and add 3-6 steps.]';
+
+/** The delegated child's first prompt, led by the task list line. Slash commands stay first. */
+export function withDelegatedTaskListLine(
+  text: string,
+  input: { readonly delegated: boolean; readonly firstTurn: boolean },
+): string {
+  if (!input.delegated || !input.firstTurn || /^\s*[/$]/.test(text)) return text;
+  return `${CLAUDE_DELEGATED_TASK_LIST_LINE}\n\n${text}`;
+}
+
 // Only a delegated child reports back to a parent, so top-level threads skip that section.
 const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = `
 
@@ -14870,7 +14884,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               persistAttachmentBudget(nativeThreadId),
             );
             const promptText = applyClaudePromptEffortPrefix(
-              turnInput.message.text,
+              withDelegatedTaskListLine(turnInput.message.text, {
+                delegated: isDelegatedAppThread(turnInput.appThread),
+                firstTurn:
+                  turnInput.providerTurnOrdinal === 1 && turnInput.nativeThreadHasTurns !== true,
+              }),
               compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
             );
             const appContext = turnInput.appContext ?? [];

@@ -59,8 +59,10 @@ export interface LiveActivityItem {
 }
 
 export interface LiveActivity {
-  /** The run's checklist, when the agent keeps one. */
+  /** The run's checklist: the agent's own, else the one built from its progress lines. */
   readonly steps: ReadonlyArray<OrchestrationV2PlanStep>;
+  /** The steps come from progress lines because the agent kept no task list. */
+  readonly fallback: boolean;
   /** The step the agent is on: the running one, else the next pending one. */
   readonly step: { readonly index: number; readonly text: string } | null;
   /** The newest command, judged by what it does; never its raw text. */
@@ -73,7 +75,10 @@ export interface LiveActivity {
  * What the running turn is doing, for the card pinned above the composer: its checklist step, its
  * newest command and its test runs. Null when the turn has none of them.
  */
-export function deriveLiveActivity(items: ReadonlyArray<LiveActivityItem>): LiveActivity | null {
+export function deriveLiveActivity(
+  items: ReadonlyArray<LiveActivityItem>,
+  fallbackSteps: ReadonlyArray<OrchestrationV2PlanStep> = [],
+): LiveActivity | null {
   let steps: ReadonlyArray<OrchestrationV2PlanStep> = [];
   let command: LiveActivity["command"] = null;
   const tests: LiveActivityItem[] = [];
@@ -87,6 +92,9 @@ export function deriveLiveActivity(items: ReadonlyArray<LiveActivityItem>): Live
     };
     if (testRunCard(item) !== null) tests.push(entry);
   }
+  // The agent's own task list wins as soon as it has one.
+  const fallback = steps.length === 0 && fallbackSteps.length > 0;
+  if (fallback) steps = fallbackSteps;
   if (steps.length === 0 && command === null) return null;
   const index =
     steps.findIndex((step) => step.status === "running") >= 0
@@ -95,6 +103,7 @@ export function deriveLiveActivity(items: ReadonlyArray<LiveActivityItem>): Live
   const current = index >= 0 ? steps[index] : undefined;
   return {
     steps,
+    fallback,
     step: current === undefined ? null : { index, text: current.text },
     command,
     tests,

@@ -385,6 +385,7 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/Compos
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { VznLiveActivityCard } from "./vzn/VznTestRuns";
+import { deriveRunChecklist } from "./vzn/progressChecklist";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -2187,17 +2188,10 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
-  // The running turn's checklist and commands, for the activity card pinned above the composer.
-  const liveActivityItems =
-    isWorking && activeRunningTurnId !== null
-      ? timelineEntries.flatMap((entry) =>
-          entry.kind === "work" &&
-          entry.entry.runId === activeRunningTurnId &&
-          entry.entry.projectedItem !== undefined
-            ? [entry.entry.projectedItem]
-            : [],
-        )
-      : [];
+  // The turn's checklist and commands, for the activity card pinned above the composer. After the
+  // turn ends the card keeps its final checklist until the next turn starts.
+  const liveActivityRunId = isWorking ? activeRunningTurnId : (activeLatestRun?.runId ?? null);
+  const liveActivity = deriveRunChecklist(timelineEntries, liveActivityRunId, !isWorking);
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
@@ -3932,9 +3926,12 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
-                    {liveActivityItems.length > 0 ? (
+                    {liveActivity.items.length > 0 || liveActivity.fallbackSteps.length > 0 ? (
                       <VznLiveActivityCard
-                        items={liveActivityItems}
+                        key={liveActivityRunId}
+                        items={liveActivity.items}
+                        fallbackSteps={liveActivity.fallbackSteps}
+                        finished={!isWorking}
                         startedAt={activeWorkStartedAt ?? null}
                         environmentId={environmentId}
                       />
