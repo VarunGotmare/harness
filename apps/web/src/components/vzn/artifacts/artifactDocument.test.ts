@@ -4,6 +4,7 @@ import {
   ARTIFACT_CSP,
   artifactFileName,
   buildArtifactDocument,
+  makeArtifactCompleteLimiter,
   parseArtifactMessage,
   reactImports,
 } from "./artifactDocument";
@@ -53,5 +54,47 @@ describe("artifactFileName", () => {
   it("names a download after the title and type", () => {
     expect(artifactFileName("Launch plan", "markdown", undefined)).toBe("launch-plan.md");
     expect(artifactFileName("Parser", "code", "python")).toBe("parser.py");
+  });
+});
+
+describe("makeArtifactCompleteLimiter", () => {
+  const limits = { maxConcurrent: 2, maxPerMinute: 3, maxPromptChars: 10 };
+
+  it("caps concurrent calls per artifact", () => {
+    const limiter = makeArtifactCompleteLimiter(limits, () => 0);
+    const first = limiter.begin("a", "hi");
+    const second = limiter.begin("a", "hi");
+    expect(first.ok && second.ok).toBe(true);
+    const third = limiter.begin("a", "hi");
+    expect(third.ok).toBe(false);
+    if (!third.ok) expect(third.reason).toBe("busy");
+    // Another artifact has its own count.
+    expect(limiter.begin("b", "hi").ok).toBe(true);
+    if (first.ok) {
+      first.end();
+      first.end();
+    }
+    expect(limiter.begin("a", "hi").ok).toBe(true);
+  });
+
+  it("caps calls per minute and frees them after a minute", () => {
+    let now = 0;
+    const limiter = makeArtifactCompleteLimiter(limits, () => now);
+    for (let index = 0; index < 3; index += 1) {
+      const call = limiter.begin("a", "hi");
+      expect(call.ok).toBe(true);
+      if (call.ok) call.end();
+    }
+    const refused = limiter.begin("a", "hi");
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toBe("rate");
+    now = 60_001;
+    expect(limiter.begin("a", "hi").ok).toBe(true);
+  });
+
+  it("refuses prompts over the size cap", () => {
+    const call = makeArtifactCompleteLimiter(limits, () => 0).begin("a", "x".repeat(11));
+    expect(call.ok).toBe(false);
+    if (!call.ok) expect(call.reason).toBe("too-long");
   });
 });

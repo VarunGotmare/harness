@@ -33,9 +33,12 @@ import { Toggle, ToggleGroup } from "../../ui/toggle-group";
 import {
   allowArtifactToCallClaude,
   answerArtifactStorage,
+  ARTIFACT_COMPLETE_LIMITS,
+  ARTIFACT_SANDBOX,
   artifactFileName,
   artifactMayCallClaude,
   buildArtifactDocument,
+  makeArtifactCompleteLimiter,
   parseArtifactMessage,
   type ArtifactRequest,
 } from "./artifactDocument";
@@ -43,6 +46,9 @@ import { artifactReadAtom, useArtifactActions } from "./useArtifacts";
 import { useArtifactTypeLabel } from "./ArtifactParts";
 
 const ChatMarkdown = lazy(() => import("../../ChatMarkdown"));
+
+// One for the whole app, so closing and reopening an artifact does not reset its count.
+const artifactCompleteLimiter = makeArtifactCompleteLimiter();
 
 const FENCE_LANGUAGE: Record<VznArtifactType, string> = {
   html: "html",
@@ -101,11 +107,32 @@ function ArtifactFrame({
     }
     if (!(await askToUseClaude()))
       throw new Error("The user didn't allow this page to use Claude.");
-    const result = await complete({
-      environmentId,
-      input: { prompt: String(request.params.prompt ?? "") },
-    });
-    if (result._tag === "Success") return result.value.text;
+    const prompt = String(request.params.prompt ?? "");
+    const call = artifactCompleteLimiter.begin(artifactKey, prompt);
+    if (!call.ok) {
+      const limits = ARTIFACT_COMPLETE_LIMITS;
+      throw new Error(
+        call.reason === "too-long"
+          ? gt("This prompt is too long for window.claude.complete (over {count} characters).", {
+              count: limits.maxPromptChars,
+            })
+          : call.reason === "busy"
+            ? gt(
+                "This page already has {count} window.claude.complete calls running. Wait for one to finish.",
+                { count: limits.maxConcurrent },
+              )
+            : gt(
+                "This page called window.claude.complete {count} times in the last minute, the most VZN allows. Try again in a minute.",
+                { count: limits.maxPerMinute },
+              ),
+      );
+    }
+    try {
+      const result = await complete({ environmentId, input: { prompt } });
+      if (result._tag === "Success") return result.value.text;
+    } finally {
+      call.end();
+    }
     throw new Error(gt("Claude couldn't answer. Check that Claude is signed in on this computer."));
   };
 
@@ -168,7 +195,7 @@ function ArtifactFrame({
       <iframe
         ref={frameRef}
         title={artifact.title}
-        sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+        sandbox={ARTIFACT_SANDBOX}
         srcDoc={srcDoc}
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />

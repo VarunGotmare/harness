@@ -549,6 +549,61 @@ describe("DesktopWindow", () => {
     }
   });
 
+  it("keeps srcdoc frames from navigating away from their page", () => {
+    const base = {
+      isMainFrame: false,
+      isSameDocument: false,
+      frameUrl: "about:srcdoc",
+      initiatorUrl: "about:srcdoc",
+    };
+    for (const navigationUrl of [
+      "https://evil.example/?d=secret",
+      "data:text/html,hi",
+      "javascript:alert(1)",
+      "t3code://app/",
+    ]) {
+      assert.isTrue(
+        DesktopWindow.shouldBlockSrcdocFrameNavigation({ ...base, navigationUrl }),
+        navigationUrl,
+      );
+    }
+    // A srcdoc frame that steers a child frame it holds is also stopped.
+    assert.isTrue(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        frameUrl: "about:blank",
+        navigationUrl: "https://evil.example/",
+      }),
+    );
+    // VZN replacing the page, anchors in the page and frames VZN itself navigates still work.
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({ ...base, navigationUrl: "about:srcdoc" }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        isSameDocument: true,
+        navigationUrl: "about:srcdoc#top",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        isMainFrame: false,
+        isSameDocument: false,
+        frameUrl: "https://example.com/",
+        initiatorUrl: "t3code://app/",
+        navigationUrl: "https://example.com/next",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.shouldBlockSrcdocFrameNavigation({
+        ...base,
+        isMainFrame: true,
+        navigationUrl: "t3code://app/",
+      }),
+    );
+  });
+
   it("rejects renderer navigations whose origin only serializes as null", () => {
     for (const applicationUrl of ["t3code://app/", "t3code-dev://app/"]) {
       assert.isTrue(

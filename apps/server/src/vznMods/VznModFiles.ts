@@ -171,7 +171,8 @@ target, timer, trending-up, trophy, waves, zap.
 ## Panels: index.html
 
 A panel is one self-contained HTML page in \`index.html\` (under 512 KB). VZN shows it in a sandbox:
-no network, no external scripts, styles or fonts, no access to VZN's page. Inline all CSS and JS and
+no network requests, no external scripts, styles or fonts, no forms or nested frames, no access to
+VZN's page, and the page cannot navigate away from itself. Inline all CSS and JS and
 draw charts with inline SVG or canvas. Use VZN's colours so it fits the app: CSS variables
 --vzn-bg, --vzn-card, --vzn-fg, --vzn-muted, --vzn-border, --vzn-accent, --vzn-success, --vzn-warning,
 --vzn-danger and --vzn-font are set on :root, and the page background is already --vzn-bg.

@@ -284,6 +284,35 @@ function buildConnectingSplashDataUrl(
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
+/**
+ * Mod panels, artifacts and file previews render in `srcdoc` iframes. Their CSP blocks requests,
+ * but a sandboxed frame may still navigate itself (or a frame it opened) to any URL, carrying
+ * data in the address. Once a frame shows a srcdoc page, it may only reload a srcdoc page or move
+ * within the same document; VZN itself replaces the page by setting `srcdoc` again.
+ */
+export function shouldBlockSrcdocFrameNavigation(input: {
+  readonly isMainFrame: boolean;
+  readonly isSameDocument: boolean;
+  readonly frameUrl: string | undefined;
+  readonly initiatorUrl: string | undefined;
+  readonly navigationUrl: string;
+}): boolean {
+  if (input.isMainFrame || input.isSameDocument) return false;
+  const isSrcdoc = (url: string | undefined) =>
+    url !== undefined && url.toLowerCase().startsWith("about:srcdoc");
+  if (isSrcdoc(input.navigationUrl)) return false;
+  return isSrcdoc(input.frameUrl) || isSrcdoc(input.initiatorUrl);
+}
+
+// A frame that has gone away throws when read.
+function safeFrameUrl(frame: Electron.WebFrameMain | null | undefined): string | undefined {
+  try {
+    return frame?.url;
+  } catch {
+    return undefined;
+  }
+}
+
 export function isSameOriginRendererNavigation(input: {
   readonly applicationUrl: string;
   readonly navigationUrl: string;
@@ -800,6 +829,19 @@ export const make = Effect.gen(function* () {
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(permission !== "openExternal"),
     );
+    window.webContents.on("will-frame-navigate", (event) => {
+      if (
+        shouldBlockSrcdocFrameNavigation({
+          isMainFrame: event.isMainFrame,
+          isSameDocument: event.isSameDocument,
+          frameUrl: safeFrameUrl(event.frame),
+          initiatorUrl: safeFrameUrl(event.initiator),
+          navigationUrl: event.url,
+        })
+      ) {
+        event.preventDefault();
+      }
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
