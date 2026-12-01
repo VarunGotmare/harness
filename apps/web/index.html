@@ -443,9 +443,11 @@
         height: 96px;
       }
 
+      /* Clip the icon's soft corner shadow so no dark fringe shows outside the rounded corners. */
       #boot-shell-logo {
         width: 64px;
         height: 64px;
+        border-radius: 23.5%;
         object-fit: contain;
       }
 
@@ -700,7 +702,7 @@
     <div id="root">
       <div id="boot-shell">
         <div id="boot-shell-card" aria-label="VZN splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="VZN" />
+          <img id="boot-shell-logo" src="/icon-192x192.png" alt="VZN" />
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>
