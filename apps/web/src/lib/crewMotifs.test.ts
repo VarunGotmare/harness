@@ -19,7 +19,7 @@ const CREW = [
   { name: "thanos", hex: "#5ad1e6" },
 ];
 const SCALE_HZ = new Set(PENTATONIC_MIDI.map((midi) => midiToHz(midi)));
-const EVENTS: ReadonlyArray<MotifEvent> = ["start", "finish", "needs-you"];
+const EVENTS: ReadonlyArray<MotifEvent> = ["start", "finish", "needs-you", "ship"];
 
 describe("crew motifs", () => {
   it("is deterministic for an agent's name and colour", () => {

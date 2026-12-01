@@ -13,6 +13,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { LiveAgentFace } from "./ShipMoment";
 import { AgentFace } from "./AgentFace";
 import {
   AGENT_STATE_TONE,
@@ -158,7 +159,7 @@ export function VznAgentsPage() {
                   className="grid min-w-0 gap-3 rounded-xl border bg-card p-4"
                 >
                   <header className="flex items-center gap-3">
-                    <AgentFace agent={agent} state={stateOf(agent)} size={40} animated />
+                    <LiveAgentFace agent={agent} own={own} size={40} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="truncate font-medium">{agent.label}</h3>

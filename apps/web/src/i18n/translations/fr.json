@@ -14275,5 +14275,8 @@
   "ef695415e2ec771f": "Easier setup",
   "b96eeee4ce6c2a47": "New to Claude Code? VZN now installs it and signs you in for you, with no terminal needed.",
   "c6f5ae3fb20550c3": "Better on Windows",
-  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install."
+  "a29d628143ec89f6": "The title bar buttons sit beside the agents panel, updates keep VZN in its own folder, and VZN starts reliably after an install.",
+  "ef7150c16a3f386d": "{name} l’a livré",
+  "edaf0fe1fcb6e735": "{name} a fusionné #{number}",
+  "4cd3dbe5366dcc17": "{lines} lignes intégrées"
 }

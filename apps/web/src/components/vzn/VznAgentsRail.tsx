@@ -19,6 +19,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { AgentFace } from "./AgentFace";
+import { LiveAgentFace, ShipMomentHost } from "./ShipMoment";
 import { openAgentDialog, useAgentDialog } from "./agentDialogs";
 import {
   AGENT_STATE_TONE,
@@ -109,7 +110,7 @@ function AgentProfileCard({
   return (
     <div className="grid w-72 gap-3 p-1">
       <div className="flex items-center gap-3">
-        <AgentFace agent={agent} state={state} size={48} animated />
+        <LiveAgentFace agent={agent} own={own} size={48} />
         <div className="min-w-0">
           <div className="font-medium">{agent.label}</div>
           <div className="text-muted-foreground text-xs">
@@ -238,11 +239,11 @@ function AgentPresence({
         }
       >
         {compact ? (
-          <AgentFace agent={agent} state={state} size={22} animated />
+          <LiveAgentFace agent={agent} own={own} size={22} />
         ) : (
           <>
             <span className="flex items-center gap-2">
-              <AgentFace agent={agent} state={state} size={20} animated />
+              <LiveAgentFace agent={agent} own={own} size={20} />
               <span className="flex-1 truncate font-medium text-sm">{agent.label}</span>
               <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
                 <span
@@ -365,7 +366,12 @@ function AgentDialogHost() {
   const dialog = useAgentDialog();
   const workspace = useAgentWorkspace();
   const { agents, byAgent, projects, startTask, directory, allThreads } = workspace;
-  const toasts = <VznAgentToasts agents={agents} threads={allThreads} />;
+  const toasts = (
+    <>
+      <VznAgentToasts agents={agents} threads={allThreads} />
+      <ShipMomentHost agents={agents} threads={allThreads} />
+    </>
+  );
   if (dialog === null) return toasts;
   const close = (open: boolean) => {
     if (!open) openAgentDialog(null);
