@@ -25,6 +25,15 @@ export type ArtifactViewerItem =
       readonly createdAt?: string | undefined;
     }
   | {
+      /** An HTML report in the thread's project or Space folder. */
+      readonly kind: "page";
+      readonly threadRef: ScopedThreadRef;
+      /** Relative to the thread's workspace; the server signs nothing outside it. */
+      readonly path: string;
+      readonly name: string;
+      readonly createdAt?: string | undefined;
+    }
+  | {
       readonly kind: "artifact";
       readonly threadRef: ScopedThreadRef;
       readonly projectId: string;
@@ -46,6 +55,8 @@ export function artifactViewerItemKey(item: ArtifactViewerItem): string {
       return `render:${thread}:${item.htmlRender.title}`;
     case "image":
       return `image:${thread}:${item.path}`;
+    case "page":
+      return `page:${thread}:${item.path}`;
     case "artifact":
       return `artifact:${item.threadRef.environmentId}:${item.projectId}:${item.artifactId}`;
   }
@@ -56,6 +67,7 @@ export function artifactViewerItemName(item: ArtifactViewerItem): string {
     case "html-render":
       return item.htmlRender.title;
     case "image":
+    case "page":
       return item.name;
     case "artifact":
       return item.title;
@@ -75,6 +87,7 @@ const ARTIFACT_TYPE_BADGES: Record<VznArtifactType, string> = {
 export function artifactViewerBadge(item: ArtifactViewerItem): string {
   switch (item.kind) {
     case "html-render":
+    case "page":
       return "HTML";
     case "image": {
       const extension = /\.([A-Za-z0-9]{1,5})$/.exec(item.path.split(/[?#]/, 1)[0] ?? "")?.[1];

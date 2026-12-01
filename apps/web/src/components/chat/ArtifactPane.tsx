@@ -143,6 +143,13 @@ function usePaneSource(item: ArtifactViewerItem, polling: boolean, reloadNonce: 
       : null,
     `${reloadNonce}:${polling ? tick : 0}`,
   );
+  const pageUrl = useAssetUrlState(
+    item.kind === "page" ? environmentId : null,
+    item.kind === "page"
+      ? { _tag: "workspace-file", threadId: item.threadRef.threadId, path: item.path }
+      : null,
+    `${reloadNonce}:${polling ? tick : 0}`,
+  );
   const artifactRead = useAtomValue(readAtom ?? NO_ARTIFACT_READ);
   if (item.kind === "html-render") {
     return {
@@ -161,6 +168,14 @@ function usePaneSource(item: ArtifactViewerItem, polling: boolean, reloadNonce: 
           : null,
       failed: imageUrl._tag === "Failure",
       revision: fileRevision,
+      updatedAt: item.createdAt ?? null,
+    };
+  }
+  if (item.kind === "page") {
+    return {
+      url: pageUrl._tag === "Success" ? pageUrl.url : null,
+      failed: pageUrl._tag === "Failure",
+      revision: pageUrl._tag === "Success" ? (pageUrl.fileRevision ?? null) : null,
       updatedAt: item.createdAt ?? null,
     };
   }
@@ -305,7 +320,7 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
     if (draft === null || text === "" || sending) return;
     setSending(true);
     const location =
-      item.kind === "image"
+      item.kind === "image" || item.kind === "page"
         ? item.path
         : item.kind === "artifact"
           ? `VZN artifact id "${item.artifactId}"`
@@ -346,7 +361,7 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
       link.download =
         item.kind === "html-render"
           ? htmlRenderFileName(name)
-          : item.kind === "image"
+          : item.kind === "image" || item.kind === "page"
             ? (item.path.split(/[\\/]/).at(-1) ?? name)
             : name;
       link.click();
@@ -389,11 +404,11 @@ export function ArtifactPane(props: { readonly item: ArtifactViewerItem }) {
         {source.failed ? <T>This file is unavailable. Reconnect and try again.</T> : <Spinner />}
       </div>
     );
-  } else if (item.kind === "html-render") {
+  } else if (item.kind === "html-render" || item.kind === "page") {
     content = (
       <div className="relative" style={{ zoom, width: `${100 / zoom}%`, height: `${100 / zoom}%` }}>
         <HtmlRenderDocument
-          key={`${item.htmlRender.attachmentId}:${reloadNonce}`}
+          key={`${item.kind === "page" ? (source.revision ?? item.path) : item.htmlRender.attachmentId}:${reloadNonce}`}
           src={source.url}
           title={name}
           threadRef={item.threadRef}

@@ -3541,6 +3541,8 @@
     }
   ],
   "1b1131295f62c44c": "Der Anbieterprozess ist beendet. Unterbrich den untergeordneten Thread oder starte ihn neu, um zu antworten.",
+  "39cadc9197c1c551": "Abgelaufen",
+  "a206c5a78aaf31a3": "Anderswo beantwortet",
   "1488abba383dab5f": "Gewählte Antwort",
   "987796c2241442d7": "Geschlossen",
   "da66023072c473d1": [
@@ -3628,9 +3630,9 @@
   "6a03aa0ca9085274": "Genehmigen",
   "b031a0756856e051": "Weitere Genehmigungsoptionen",
   "cfa5d26f22e0c364": "Mehr",
+  "4ba809b241e0decb": "Frage ohne Antwort schließen",
   "d69b98c233cff637": "Frage und Optionen anzeigen",
   "a99a39a39e74c3a4": "Frage und Optionen ausblenden",
-  "4ba809b241e0decb": "Frage ohne Antwort schließen",
   "1a69170d892d1e8f": "Wird gesendet...",
   "6217adf8c8894798": "Senden",
   "47db6ee3a2986075": "Weiter",
@@ -13162,6 +13164,8 @@
   "1e1220e3addb3439": "{lead} on deck",
   "336f9dac53f26b80": "Prüfen",
   "b6eb81018aeeb8f5": "Sends: {message}",
+  "f989109597be254a": "Bericht {title} öffnen",
+  "7ff4c9a4e61d7b2f": "Bericht öffnen",
   "eaa290074c836da3": "Still working",
   "f9620aff574410af": "Geparkt",
   "02a984f961558127": "{count, plural, one {Ein Thread braucht dich.} other {{count} Threads brauchen dich.}}",

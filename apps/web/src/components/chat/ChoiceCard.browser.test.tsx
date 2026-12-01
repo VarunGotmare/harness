@@ -64,6 +64,24 @@ describe("ChoiceCard", () => {
     await expect.element(screen.getByText("Closed")).toBeVisible();
     expect(document.querySelector("[data-choice-letter]")).toBeNull();
   });
+
+  it.each([
+    ["expired", "Closed · Expired"],
+    ["answered_elsewhere", "Closed · Answered elsewhere"],
+  ] as const)("says why a stale offer closed (%s) and takes no clicks", async (reason, label) => {
+    const onPick = vi.fn();
+    await using screen = await render(
+      <ChoiceCard
+        question={QUESTION}
+        options={OPTIONS}
+        state={{ kind: "closed", reason }}
+        onPick={onPick}
+      />,
+    );
+    await expect.element(screen.getByText(label)).toBeVisible();
+    expect(screen.getByRole("button").elements()).toHaveLength(0);
+    expect(onPick).not.toHaveBeenCalled();
+  });
 });
 
 describe("resolved thread banner", () => {

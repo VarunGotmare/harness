@@ -28,6 +28,32 @@ function plain(value: unknown, max = 240): string | null {
 const list = (value: unknown): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value.slice(0, MAX_ITEMS) : [];
 
+/**
+ * A report card's file: a .md or .html path, relative to the project or Space folder or absolute
+ * inside it. No `..` segment, no scheme (`file:`, `javascript:`), no `~`, backslash or backtick.
+ * Whether an absolute path is inside the folder is checked where the folder is known.
+ */
+export function isSafeReportPath(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 400) return false;
+  if (value !== value.trim() || /[\\`<>~]/.test(value)) return false;
+  if ([...value].some((char) => char.charCodeAt(0) < 0x20)) return false;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) || value.startsWith("//")) return false;
+  if (value.split("/").some((segment) => segment === "..")) return false;
+  return /\.(?:md|html?)$/i.test(value);
+}
+
+/** A report path relative to `root`, or null when it points outside it. */
+export function reportPathWithin(path: string, root: string | null | undefined): string | null {
+  if (!isSafeReportPath(path)) return null;
+  if (!path.startsWith("/")) {
+    const relative = path.replace(/^(?:\.\/)+/, "");
+    return relative === "" ? null : relative;
+  }
+  if (!root) return null;
+  const base = root.replace(/\/+$/, "");
+  return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
+}
+
 const PR_URL = /^https:\/\/[^\s/()<>]+\/([^\s()<>]+)\/pull\/(\d+)\/?$/;
 
 const STATUS_HEADINGS: ReadonlyArray<readonly [string, string]> = [
@@ -89,6 +115,12 @@ function cardMarkdown(card: Json): string | null {
       if (items.length === 0) return null;
       const title = plain(card.title, 80);
       return `${title ? `**${title}:** ` : ""}${items.join(" · ")}`;
+    }
+    case "report": {
+      const title = plain(card.title, 80);
+      const summary = plain(card.summary);
+      if (!title || !summary || !isSafeReportPath(card.path)) return null;
+      return `**📄 ${title}:** ${summary}\n\`${card.path}\``;
     }
     default:
       return null;

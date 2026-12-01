@@ -525,6 +525,7 @@ export const LEAD_REPLY_INSTRUCTIONS = [
 - \`${LEAD_CARD_FENCE}\` done when a thread finishes: {"type":"done","threadId":"…","result":"one line","pr":"https://github.com/o/r/pull/57"}
 - \`${LEAD_CARD_FENCE}\` needs_you for a decision: {"type":"needs_you","threadId":"…","question":"…","options":["Merge","Wait"]}
 - \`${LEAD_CARD_FENCE}\` stat for numbers: {"type":"stat","title":"Today","items":[{"label":"Threads","value":"4"}]}
+- \`${LEAD_CARD_FENCE}\` report for long details, written to a .md or .html file in the project: {"type":"report","title":"…","summary":"one line","path":"reports/x.md"}
 - \`${SPACE_STATUS_FENCE}\` when asked for status: {"summary":"One thing is moving.","threads":[{"threadId":"…","state":"working","note":"one-liner"}]}; state is working, waiting, parked (finished, awaiting review) or done. It stays live.`,
 ].join("\n\n");
 

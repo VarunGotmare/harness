@@ -5,6 +5,7 @@ import {
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
+  reportViewer,
 } from "./leadCards";
 
 const fence = (body: unknown) => `\`\`\`vzn-card\n${JSON.stringify(body)}\n\`\`\``;
@@ -67,5 +68,29 @@ describe("pullRequestActionable", () => {
     expect(pullRequestActionable(null)).toBe(false);
     expect(pullRequestActionable("merged")).toBe(false);
     expect(pullRequestActionable("closed")).toBe(false);
+  });
+});
+
+describe("report cards", () => {
+  it("reads a report card with a safe path", () => {
+    const card = { type: "report", title: "Audit", summary: "All clear.", path: "reports/a.html" };
+    const { cards, text } = extractLeadCards(`Done.\n\n${fence(card)}`);
+    expect(text).toBe("Done.");
+    expect(cards).toEqual([card]);
+  });
+
+  it("leaves a report with a bad path or bad JSON as text", () => {
+    for (const path of ["../a.md", "file:///a.md", "https://e.com/a.html", "a.exe", "~/a.md"]) {
+      const reply = `Hi\n\n${fence({ type: "report", title: "T", summary: "S", path })}`;
+      expect(extractLeadCards(reply), path).toEqual({ cards: [], text: reply });
+    }
+    const broken = '```vzn-card\n{"type":"report","title":"T",\n```';
+    expect(extractLeadCards(broken).cards).toEqual([]);
+  });
+
+  it("opens a page in the artifact viewer and Markdown in the files viewer", () => {
+    expect(reportViewer("r/a.html")).toBe("page");
+    expect(reportViewer("r/a.HTM")).toBe("page");
+    expect(reportViewer("r/a.md")).toBe("files");
   });
 });

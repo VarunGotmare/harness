@@ -3,9 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   answeredChoice,
+  childTookNewerTurn,
   choiceIndexForKey,
   choiceLetter,
+  closedReasonForRequest,
   delegateChoiceState,
+  pendingChoiceClosedReason,
   questionCardsFor,
 } from "./choiceCard.logic";
 
@@ -102,17 +105,35 @@ describe("questionCardsFor", () => {
     ]);
   });
 
-  it("closes a question that ended unanswered", () => {
+  it("closes a question that ended unanswered, saying it expired", () => {
     expect(questionCardsFor(item({ status: "cancelled" }))?.[0]?.state).toEqual({
       kind: "closed",
+      reason: "expired",
     });
     expect(questionCardsFor(item({ status: "completed" }))?.[0]?.state).toEqual({
       kind: "closed",
+      reason: "expired",
     });
   });
 
-  it("never closes a message-mode question, which stays answerable after its turn", () => {
+  it("keeps a message-mode question open while its request is pending", () => {
     expect(questionCardsFor(item({ status: "completed", responseMode: "message" }))).toBeNull();
+    expect(
+      questionCardsFor(item({ status: "completed", responseMode: "message" }), "pending"),
+    ).toBeNull();
+  });
+
+  it("closes a question whose request timed out or was settled elsewhere", () => {
+    const messageMode = item({ status: "completed", responseMode: "message" });
+    expect(questionCardsFor(messageMode, "expired")?.[0]?.state).toEqual({
+      kind: "closed",
+      reason: "expired",
+    });
+    expect(questionCardsFor(item({ status: "waiting" }), "resolved")?.[0]?.state).toEqual({
+      kind: "closed",
+      reason: "answered_elsewhere",
+    });
+    expect(questionCardsFor(item({ status: "waiting" }), "pending")).toBeNull();
   });
 
   it("keeps the plain row for multi-select and option-less questions", () => {
@@ -142,6 +163,60 @@ describe("delegateChoiceState", () => {
   it("closes once a newer offer supersedes it", () => {
     expect(delegateChoiceState(options, reply, ["do something else"], true)).toEqual({
       kind: "closed",
+      reason: "expired",
     });
+  });
+
+  it("closes as answered elsewhere once its thread took a newer turn", () => {
+    expect(delegateChoiceState(options, reply, [], false, true)).toEqual({
+      kind: "closed",
+      reason: "answered_elsewhere",
+    });
+    // An answer in this chat still wins.
+    expect(
+      delegateChoiceState(options, reply, ["What next? Retry later"], false, true),
+    ).toMatchObject({ kind: "answered", index: 0 });
+  });
+});
+
+describe("stale offers", () => {
+  const asked = "2026-12-01T10:00:00.000Z";
+
+  it("names why a request is no longer pending", () => {
+    expect(closedReasonForRequest("pending")).toBeNull();
+    expect(closedReasonForRequest(undefined)).toBeNull();
+    expect(closedReasonForRequest("expired")).toBe("expired");
+    expect(closedReasonForRequest("cancelled")).toBe("expired");
+    expect(closedReasonForRequest("resolved")).toBe("answered_elsewhere");
+  });
+
+  it("closes the composer's question once its run ended or a newer turn started", () => {
+    const base = { createdAt: asked, latestRunStartedAt: "2026-12-01T09:59:00.000Z" };
+    expect(pendingChoiceClosedReason({ ...base, responseCapability: "live" })).toBeNull();
+    expect(pendingChoiceClosedReason({ ...base, responseCapability: "message" })).toBeNull();
+    expect(pendingChoiceClosedReason({ ...base, responseCapability: "not_resumable" })).toBe(
+      "expired",
+    );
+    expect(
+      pendingChoiceClosedReason({
+        responseCapability: "message",
+        createdAt: asked,
+        latestRunStartedAt: "2026-12-01T10:05:00.000Z",
+      }),
+    ).toBe("expired");
+    expect(
+      pendingChoiceClosedReason({
+        responseCapability: "live",
+        createdAt: asked,
+        latestRunStartedAt: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("sees a child thread's newer turn after its offer", () => {
+    expect(childTookNewerTurn(asked, "2026-12-01T10:01:00.000Z")).toBe(true);
+    expect(childTookNewerTurn(asked, "2026-12-01T09:00:00.000Z")).toBe(false);
+    expect(childTookNewerTurn(asked, null)).toBe(false);
+    expect(childTookNewerTurn("", "2026-12-01T10:01:00.000Z")).toBe(false);
   });
 });
