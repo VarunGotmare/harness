@@ -33,13 +33,26 @@ describe("staleChoiceAnswerReason", () => {
     ).toBeNull();
   });
 
-  it("refuses an answer once the thread started a newer turn", () => {
+  it("accepts an answer when a buffered wake started a run while the question still waits", () => {
     expect(
       staleChoiceAnswerReason({
         request: question(live),
         askingRunId: asking,
         runs: [
           run("run:asking", "waiting", "2026-12-01T09:59:00.000Z"),
+          run("run:wake", "running", "2026-12-01T10:01:00.000Z"),
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses an answer once the asking turn is over and a newer turn started", () => {
+    expect(
+      staleChoiceAnswerReason({
+        request: question(live),
+        askingRunId: asking,
+        runs: [
+          run("run:asking", "completed", "2026-12-01T09:59:00.000Z"),
           run("run:newer", "running", "2026-12-01T10:01:00.000Z"),
         ],
       }),

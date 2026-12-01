@@ -3284,3 +3284,180 @@ it.each([
     assert.isAtMost(reads.count, 2 * (size + size));
   },
 );
+
+it.effect.each([
+  { asking: "waiting", expectStale: false },
+  { asking: "completed", expectStale: true },
+] as const)(
+  "answers a question while its turn waits and closes it once that turn is over ($asking)",
+  ({ asking, expectStale }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make(`thread:stale-choice:${asking}`);
+      const askedAt = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
+      const wokeAt = DateTime.makeUnsafe("2026-12-01T10:01:00.000Z");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`create-stale-choice:${asking}`),
+        threadId,
+        projectId: ProjectId.make("project:stale-choice"),
+        title: "Stale choice",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const sessionId = ProviderSessionId.make(`session:stale-choice:${asking}`);
+      yield* projections.apply({
+        id: EventId.make(`stale-choice:${asking}:session`),
+        type: "provider-session.attached",
+        threadId,
+        occurredAt: askedAt,
+        payload: {
+          id: sessionId,
+          driver: adapter.driver,
+          providerInstanceId: instanceId,
+          status: "ready",
+          cwd: "/repo",
+          model: "gpt-5.1-codex",
+          capabilities: CodexProviderCapabilitiesV2,
+          createdAt: askedAt,
+          updatedAt: askedAt,
+          lastError: null,
+        },
+      });
+      // The asking turn, then a run a buffered wake started while the question was still open.
+      const askingRunId = RunId.make(`run:stale-choice:${asking}:asking`);
+      for (const [ordinal, runId, status, startedAt] of [
+        [1, askingRunId, asking, DateTime.makeUnsafe("2026-12-01T09:59:00.000Z")],
+        [2, RunId.make(`run:stale-choice:${asking}:wake`), "running", wokeAt],
+      ] as const) {
+        yield* projections.apply({
+          id: EventId.make(`stale-choice:${asking}:run:${ordinal}`),
+          type: "run.created",
+          threadId,
+          occurredAt: startedAt,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal,
+            providerInstanceId: instanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make(`message:stale-choice:${asking}:${ordinal}`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status,
+            requestedAt: startedAt,
+            startedAt,
+            completedAt: status === "completed" ? wokeAt : null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+      }
+      const requestId = RuntimeRequestId.make(`request:stale-choice:${asking}`);
+      const nodeId = NodeId.make(`node:stale-choice:${asking}`);
+      yield* projections.apply({
+        id: EventId.make(`stale-choice:${asking}:request`),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: askedAt,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: sessionId },
+          createdAt: askedAt,
+          resolvedAt: null,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make(`stale-choice:${asking}:node`),
+        type: "node.updated",
+        threadId,
+        occurredAt: askedAt,
+        payload: {
+          id: nodeId,
+          threadId,
+          runId: askingRunId,
+          parentNodeId: null,
+          rootNodeId: nodeId,
+          kind: "user_input_request",
+          status: "waiting",
+          countsForRun: false,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          runtimeRequestId: requestId,
+          checkpointScopeId: null,
+          startedAt: askedAt,
+          completedAt: null,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make(`stale-choice:${asking}:item`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: askedAt,
+        payload: {
+          id: TurnItemId.make(`item:stale-choice:${asking}`),
+          threadId,
+          runId: askingRunId,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: null,
+          startedAt: askedAt,
+          completedAt: null,
+          updatedAt: askedAt,
+          type: "user_input_request",
+          requestId,
+          questions: [],
+        },
+      });
+      const answer = (id: string) =>
+        orchestrator
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make(`answer-stale-choice:${asking}:${id}`),
+            threadId,
+            requestId,
+            answers: { color: "Blue" },
+          })
+          .pipe(Effect.result);
+      assert.isTrue(Result.isSuccess(yield* answer("first")));
+      const response = yield* projections.getRuntimeResponseContext(threadId, requestId);
+      const effects = yield* outbox.listByCommandId(
+        CommandId.make(`answer-stale-choice:${asking}:first`),
+      );
+      if (expectStale) {
+        // Closed, not left pending: nothing reaches the provider and a retry is refused.
+        assert.equal(response.request?.status, "expired");
+        assert.equal(response.request?.responseCapability.type, "not_resumable");
+        assert.equal(response.node?.status, "cancelled");
+        assert.equal(response.item?.status, "cancelled");
+        assert.deepEqual(effects, []);
+        assert.isTrue(Result.isFailure(yield* answer("retry")));
+      } else {
+        assert.equal(response.request?.status, "resolved");
+        assert.equal(response.node?.status, "completed");
+        assert.deepEqual(
+          effects.map((effect) => effect.request.type),
+          ["runtime-request.respond"],
+        );
+      }
+    }).pipe(Effect.provide(layerTest)),
+);

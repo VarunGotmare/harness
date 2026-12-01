@@ -1016,7 +1016,7 @@ function isTerminalDelegatedTaskStatus(status: OrchestrationV2Subagent["status"]
 
 /**
  * Why an answer to an agent's choice question comes too late, or null while it can still be given.
- * A newer turn always closes it; an ended turn closes a live one but not a message-mode question.
+ * Only once the asking turn is over: a newer turn closes any question, an ended turn a live one.
  * Mirrors `pendingChoiceClosedReason` on the web.
  */
 export function staleChoiceAnswerReason(input: {
@@ -1028,6 +1028,12 @@ export function staleChoiceAnswerReason(input: {
   readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "startedAt">>;
 }): string | null {
   if (input.request.kind !== "user_input") return null;
+  const askingRun =
+    input.askingRunId == null ? undefined : input.runs.find((run) => run.id === input.askingRunId);
+  // A turn still waiting on its question takes the answer, even if a buffered wake started a run.
+  if (askingRun !== undefined && delegatedTaskTerminalStatus(askingRun.status) === null) {
+    return null;
+  }
   const askedAt = DateTime.toEpochMillis(input.request.createdAt);
   const newerTurn = input.runs.some(
     (run) =>
@@ -1036,9 +1042,7 @@ export function staleChoiceAnswerReason(input: {
       DateTime.toEpochMillis(run.startedAt) > askedAt,
   );
   if (newerTurn) return "This question was closed because the thread has moved on to a newer turn.";
-  if (input.request.responseCapability.type !== "live" || input.askingRunId == null) return null;
-  const askingRun = input.runs.find((run) => run.id === input.askingRunId);
-  if (askingRun !== undefined && delegatedTaskTerminalStatus(askingRun.status) !== null) {
+  if (input.request.responseCapability.type === "live" && askingRun !== undefined) {
     return "This question was closed because the turn that asked it has ended.";
   }
   return null;
@@ -11803,11 +11807,52 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runs,
         });
         if (stale !== null) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: stale,
+          // Close the question instead of failing, so it never stays pending with no way to answer.
+          // A later answer then fails as an expired request, and the card shows it closed.
+          const now = yield* DateTime.now;
+          const emitEvent = emit(events, command);
+          const node = context.node;
+          const runIdField = node?.runId == null ? {} : { runId: node.runId };
+          yield* emitEvent({
+            type: "runtime-request.updated",
+            threadId: command.threadId,
+            ...runIdField,
+            nodeId: runtimeRequest.nodeId,
+            occurredAt: now,
+            payload: {
+              ...runtimeRequest,
+              status: "expired",
+              responseCapability: { type: "not_resumable", reason: stale },
+              resolvedAt: now,
+            },
           });
+          if (node !== undefined) {
+            yield* emitEvent({
+              type: "node.updated",
+              threadId: command.threadId,
+              ...runIdField,
+              nodeId: node.id,
+              occurredAt: now,
+              payload: { ...node, status: "cancelled", completedAt: node.completedAt ?? now },
+            });
+          }
+          const item = context.item;
+          if (item !== undefined) {
+            yield* emitEvent({
+              type: "turn-item.updated",
+              threadId: command.threadId,
+              ...(item.runId === null ? {} : { runId: item.runId }),
+              ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+              occurredAt: now,
+              payload: {
+                ...item,
+                status: "cancelled",
+                completedAt: item.completedAt ?? now,
+                updatedAt: now,
+              },
+            });
+          }
+          return;
         }
       }
       if (
