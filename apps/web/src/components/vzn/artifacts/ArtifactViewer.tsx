@@ -164,12 +164,8 @@ function ArtifactFrame({
               ),
       );
     }
-    try {
-      const result = await complete({ environmentId, input: { prompt } });
-      if (result._tag === "Success") return result.value.text;
-    } finally {
-      call.end();
-    }
+    const result = await complete({ environmentId, input: { prompt } }).finally(() => call.end());
+    if (result._tag === "Success") return result.value.text;
     throw new Error(gt("Claude couldn't answer. Check that Claude is signed in on this computer."));
   };
 

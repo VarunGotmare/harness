@@ -125,10 +125,10 @@ export const FEEDBACK_CLI_CLIENT_LABEL = "vzn feedback cli";
 
 /** Listed `vzn` command paths a report may name. A CLI test keeps this in step with binCli. */
 export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
+  "vzn",
   "vzn help",
   "vzn serve",
-  "t3 app",
+  "vzn app",
   "vzn pair",
   "vzn auth",
   "vzn auth connect-device",

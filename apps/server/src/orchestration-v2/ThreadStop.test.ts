@@ -30,7 +30,7 @@ import * as EventStore from "./EventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { layerTestWithCodex } from "../serverSettings.testkit.ts";
 import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -71,7 +71,7 @@ const layerTest = ThreadManagementService.layer.pipe(
       ),
     ),
   ),
-  Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(layerTestWithCodex()),
   Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
 );
 
@@ -2247,7 +2247,7 @@ it.effect.each([
             ),
           ),
         ),
-        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provideMerge(layerTestWithCodex()),
         Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
       );
 

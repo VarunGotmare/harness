@@ -14,6 +14,7 @@ const scopes = vi.hoisted(() => ({
   denied: undefined as string | undefined,
   sourceControl: undefined as unknown,
   lookupRepository: vi.fn(),
+  repositoriesQuery: { repositories: true },
 }));
 const setup = (deniedScope?: string, sourceControl?: unknown) => {
   scopes.denied = deniedScope;
@@ -129,9 +130,23 @@ vi.mock("../state/filesystem", async (original) => ({
   ...(await original<typeof import("../state/filesystem")>()),
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
 }));
+vi.mock("../state/sourceControl", async (original) => {
+  const actual = await original<typeof import("../state/sourceControl")>();
+  return {
+    ...actual,
+    sourceControlEnvironment: {
+      ...actual.sourceControlEnvironment,
+      repositories: () => scopes.repositoriesQuery,
+    },
+  };
+});
 vi.mock("../state/query", async (original) => ({
   ...(await original<typeof import("../state/query")>()),
-  useEnvironmentQuery: () => ({ data: scopes.sourceControl, isLoading: false }),
+  // The repository picker lists none, so typing a name looks it up.
+  useEnvironmentQuery: (query: unknown) =>
+    query === scopes.repositoriesQuery
+      ? { data: [], isLoading: false }
+      : { data: scopes.sourceControl, isLoading: false },
 }));
 vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],

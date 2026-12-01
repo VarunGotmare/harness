@@ -100,20 +100,20 @@ export function PluginsSettingsPanel() {
 
   const act = async (key: string, action: VznPluginsAction, quiet = false) => {
     setBusy(key);
+    let done = true;
     try {
       const message = await plugins.act(action);
       if (!quiet) toastManager.add({ type: "success", title: message });
-      return true;
     } catch (error) {
       toastManager.add({
         type: "error",
         title: gt("Claude Code couldn't do that"),
         description: error instanceof Error ? error.message : String(error),
       });
-      return false;
-    } finally {
-      setBusy(null);
+      done = false;
     }
+    setBusy(null);
+    return done;
   };
 
   const confirm = async (message: string) =>
@@ -148,9 +148,8 @@ export function PluginsSettingsPanel() {
         title: gt("Couldn't read the plugin's settings"),
         description: error instanceof Error ? error.message : String(error),
       });
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
 
   const openExtensionOptions = (extension: ClaudeDesktopExtension) =>
