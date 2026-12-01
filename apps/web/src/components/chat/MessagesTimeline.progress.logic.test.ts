@@ -187,6 +187,34 @@ describe("collapsing a running turn", () => {
     expect(rows.some((row) => row.kind === "work-live")).toBe(true);
   });
 
+  it("carries deferred work bodies on the working row so opening it loads them", () => {
+    const deferred: TimelineEntry = {
+      ...tool("old", 3),
+      entry: {
+        ...(tool("old", 3) as Extract<TimelineEntry, { kind: "work" }>).entry,
+        projectedItem: {
+          sourceItemId: "old-anchor",
+          item: {
+            type: "command_execution",
+            deferredWork: { cursor: "old", itemCount: 40, lastOrdinal: 40 },
+          },
+        } as never,
+      },
+    } as TimelineEntry;
+    const rows = deriveMessagesTimelineRows({
+      ...running,
+      timelineEntries: [
+        user("prompt", 0),
+        assistant("note", 1),
+        deferred,
+        assistant("latest", 5, { streaming: true }),
+      ],
+      collapseAgentWork: true,
+    });
+    expect(find(rows, "working")?.fold).toMatchObject({ deferredWorkItemIds: ["old-anchor"] });
+    expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
+  });
+
   it("opens the running fold when the user expands it", () => {
     const rows = deriveMessagesTimelineRows({
       ...running,
@@ -302,19 +330,50 @@ describe("task progress card", () => {
     expect(find(rows, "task-progress")?.active).toBe(false);
   });
 
-  it("keeps the last steps when the agent clears its list", () => {
-    const placements = deriveTaskProgressPlacements([
+  it("hides the card once the agent deletes every task", () => {
+    const entries = [
       user("prompt", 0),
       todo("todo-1", 1, [step("1", "completed")]),
       todo("todo-2", 2, []),
-    ]);
-    expect([...placements.values()]).toEqual([
-      expect.objectContaining({
-        anchorEntryId: "todo-1",
-        entryIds: new Set(["todo-1", "todo-2"]),
-        steps: [step("1", "completed")],
-      }),
-    ]);
+    ];
+    expect(deriveTaskProgressPlacements(entries).size).toBe(0);
+    const rows = deriveMessagesTimelineRows({ ...running, timelineEntries: entries });
+    expect(rows.some((row) => row.kind === "task-progress")).toBe(false);
+    expect(ids(rows)).not.toContain("todo-1");
+    expect(ids(rows)).not.toContain("todo-2");
+  });
+
+  it("folds the card of a finished turn once a newer turn is the latest", () => {
+    const nextRun = RunId.make("turn-2");
+    const rows = deriveMessagesTimelineRows({
+      ...settled,
+      latestRun: { runId: nextRun, status: "completed", startedAt: at(10), completedAt: at(20) },
+      timelineEntries: [
+        user("prompt", 0),
+        todo("todo", 1, [step("1", "completed")]),
+        tool("read", 2),
+        assistant("answer", 3),
+        user("next-prompt", 10, nextRun),
+        assistant("note", 11, { run: nextRun }),
+        tool("grep", 12, { run: nextRun }),
+        assistant("next-answer", 13, { run: nextRun }),
+      ],
+    });
+    expect(ids(rows)).not.toContain("task-progress:turn-1");
+    expect(ids(rows)).toContain("turn-fold:turn-1");
+  });
+
+  it("keeps the latest run's card visible after it settles", () => {
+    const rows = deriveMessagesTimelineRows({
+      ...settled,
+      timelineEntries: [
+        user("prompt", 0),
+        todo("todo", 1, [step("1", "completed")]),
+        tool("read", 2),
+        assistant("answer", 3),
+      ],
+    });
+    expect(ids(rows)).toEqual(["prompt", "turn-fold:turn-1", "task-progress:turn-1", "answer"]);
   });
 
   it("drops a list that never had steps", () => {

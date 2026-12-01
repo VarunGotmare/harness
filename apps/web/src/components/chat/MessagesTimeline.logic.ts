@@ -558,7 +558,13 @@ type MessagesTimelineRowContent =
       /** A running compaction owns the working row, so its divider appears only once it ends. */
       compacting?: true;
       /** The running turn's folded work; the row toggles it and counts its steps. */
-      fold?: { runId: RunId; stepCount: number; expanded: boolean };
+      fold?: {
+        runId: RunId;
+        stepCount: number;
+        expanded: boolean;
+        /** Work bodies the server deferred; opening the fold loads them. */
+        deferredWorkItemIds?: ReadonlyArray<string>;
+      };
     }
   | {
       kind: "task-progress";
@@ -1397,8 +1403,8 @@ export function deriveTaskProgressPlacements(
       runKey,
       anchorEntryId: previous?.anchorEntryId ?? entry.id,
       entryIds: new Set([...(previous?.entryIds ?? []), entry.id]),
-      // An empty rewrite clears the list; keep the last steps the agent shared.
-      steps: item.steps.length > 0 || previous === undefined ? item.steps : previous.steps,
+      // An empty rewrite (every task deleted) clears the list, so the card goes away.
+      steps: item.steps,
       updatedAt: entry.createdAt,
     });
   }
@@ -1705,6 +1711,12 @@ function deriveTimelineTurnFolds(
     unsettledRunId,
     isWorking: input.isWorking,
   });
+  const liveRunIds = liveFoldRunIds({
+    collapseAgentWork: input.collapseAgentWork,
+    isWorking: input.isWorking,
+    activeVisualResponseRunIds,
+    failedRunIds,
+  });
   return deriveTurnFolds({
     timelineEntries,
     terminalAssistantMessageIds: deriveTerminalAssistantMessageIds(timelineEntries),
@@ -1713,13 +1725,11 @@ function deriveTimelineTurnFolds(
     runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
     retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
-    liveRunIds: liveFoldRunIds({
-      collapseAgentWork: input.collapseAgentWork,
-      isWorking: input.isWorking,
-      activeVisualResponseRunIds,
-      failedRunIds,
+    liveRunIds,
+    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries), {
+      liveRunIds,
+      latestRunId: input.latestRun?.runId ?? null,
     }),
-    pinnedEntryIds: pinnedTaskProgressEntryIds(deriveTaskProgressPlacements(timelineEntries)),
     resolve: m,
   });
 }
@@ -1737,12 +1747,24 @@ function liveFoldRunIds(input: {
   );
 }
 
-/** The newest todo card stays out of folds, so progress is visible at a glance. */
+/**
+ * The running or latest run's todo card stays out of its fold, so progress is
+ * visible at a glance; older turns fold theirs away.
+ */
 function pinnedTaskProgressEntryIds(
   placements: ReadonlyMap<string, TaskProgressPlacement>,
+  input: { liveRunIds: ReadonlySet<RunId> | undefined; latestRunId: RunId | null },
 ): ReadonlySet<string> {
-  const latest = [...placements.values()].at(-1);
-  return new Set(latest ? [latest.anchorEntryId] : []);
+  const pinned = new Set<string>();
+  for (const placement of placements.values()) {
+    if (
+      placement.runKey === input.latestRunId ||
+      input.liveRunIds?.has(RunId.make(placement.runKey)) === true
+    ) {
+      pinned.add(placement.anchorEntryId);
+    }
+  }
+  return pinned;
 }
 
 export function deriveMessagesTimelineRows(
@@ -1825,9 +1847,20 @@ export function deriveMessagesTimelineRows(
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
   const taskProgressByAnchorEntryId = deriveTaskProgressPlacements(timelineEntries);
+  // Every todo rewrite belongs to its card; an emptied list shows nothing at all.
   const taskProgressEntryIds = new Set(
-    [...taskProgressByAnchorEntryId.values()].flatMap((placement) => [...placement.entryIds]),
+    timelineEntries.flatMap((entry) =>
+      entry.kind === "work" && entry.entry.projectedItem?.item.type === "todo_list"
+        ? [entry.id]
+        : [],
+    ),
   );
+  const liveRunIds = liveFoldRunIds({
+    collapseAgentWork: input.collapseAgentWork,
+    isWorking: input.isWorking,
+    activeVisualResponseRunIds,
+    failedRunIds,
+  });
   const foldsByAnchorEntryId =
     input.toolCallVisibility === "zen" || input.collapseAgentWork === false
       ? new Map<string, TurnFold>()
@@ -1839,19 +1872,27 @@ export function deriveMessagesTimelineRows(
           runlessWorkActive,
           liveSubagentEntryIds,
           retainedAssistantReplyEntryIds: retainedAssistantReplyIds,
-          liveRunIds: liveFoldRunIds({
-            collapseAgentWork: input.collapseAgentWork,
-            isWorking: input.isWorking,
-            activeVisualResponseRunIds,
-            failedRunIds,
+          liveRunIds,
+          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId, {
+            liveRunIds,
+            latestRunId: input.latestRun?.runId ?? null,
           }),
-          pinnedEntryIds: pinnedTaskProgressEntryIds(taskProgressByAnchorEntryId),
           resolve,
         });
   const liveFold = [...foldsByAnchorEntryId.values()].find((fold) => fold.live);
+  const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
+  // Folded work whose bodies the server deferred; opening the fold loads them.
+  const foldDeferredWorkItemIds = (fold: TurnFold) =>
+    [...fold.entryIds].flatMap((entryId) => {
+      const entry = timelineEntryById.get(entryId);
+      return entry?.kind === "work" &&
+        entry.entry.projectedItem?.item.deferredWork &&
+        !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
+        ? [String(entry.entry.projectedItem.sourceItemId)]
+        : [];
+    });
   // Where the running turn's fold shows: on the working row, or as its own row if that is absent.
   const liveFoldState: { placement: "none" | "working-row" | "fold-row" } = { placement: "none" };
-  const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
   const collapsedEntryIds = new Set<string>();
   const collapsedFoldMemberIds = new Set<string>();
   for (const fold of foldsByAnchorEntryId.values()) {
@@ -2051,6 +2092,7 @@ export function deriveMessagesTimelineRows(
     if (runningCompactionRunId !== null && activeCompactionRunId === null) return;
     const carriesLiveFold = liveFold !== undefined && liveFoldState.placement === "none";
     if (carriesLiveFold) liveFoldState.placement = "working-row";
+    const liveDeferredWorkItemIds = carriesLiveFold ? foldDeferredWorkItemIds(liveFold) : [];
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
@@ -2065,6 +2107,9 @@ export function deriveMessagesTimelineRows(
               runId: liveFold.runId,
               stepCount: liveFold.stepCount,
               expanded: input.expandedRunIds?.has(liveFold.runId) ?? false,
+              ...(liveDeferredWorkItemIds.length > 0
+                ? { deferredWorkItemIds: liveDeferredWorkItemIds }
+                : {}),
             },
           }
         : {}),
@@ -2124,14 +2169,7 @@ export function deriveMessagesTimelineRows(
     const turnFold = foldsByAnchorEntryId.get(timelineEntry.id);
     if (turnFold?.live && liveFoldState.placement === "none") liveFoldState.placement = "fold-row";
     if (turnFold && !(turnFold.live && liveFoldState.placement === "working-row")) {
-      const deferredWorkItemIds = [...turnFold.entryIds].flatMap((entryId) => {
-        const entry = timelineEntryById.get(entryId);
-        return entry?.kind === "work" &&
-          entry.entry.projectedItem?.item.deferredWork &&
-          !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
-          ? [String(entry.entry.projectedItem.sourceItemId)]
-          : [];
-      });
+      const deferredWorkItemIds = foldDeferredWorkItemIds(turnFold);
       nextRows.push({
         kind: "turn-fold",
         id: `turn-fold:${turnFold.runId}`,
@@ -2965,7 +3003,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.compacting === bw.compacting &&
         a.fold?.runId === bw.fold?.runId &&
         a.fold?.stepCount === bw.fold?.stepCount &&
-        a.fold?.expanded === bw.fold?.expanded
+        a.fold?.expanded === bw.fold?.expanded &&
+        (a.fold?.deferredWorkItemIds ?? []).join("\n") ===
+          (bw.fold?.deferredWorkItemIds ?? []).join("\n")
       );
     }
     case "task-progress": {
