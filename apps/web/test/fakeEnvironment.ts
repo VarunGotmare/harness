@@ -130,7 +130,8 @@ const makeServerConfig = (
       otlpTracesEnabled: false,
       otlpMetricsEnabled: false,
     },
-    settings: {},
+    // VZN turns on only Claude by default; this server's threads run on Codex.
+    settings: { providerInstances: { codex: { driver: "codex", enabled: true } } },
     threadSnapshotPagination: true,
     threadResumeCompletionMarker: true,
     shellResumeCompletionMarker: true,

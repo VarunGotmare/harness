@@ -47,7 +47,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { layerTestWithCodex } from "../serverSettings.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -4117,7 +4117,7 @@ it.effect("reports a restart that stops the running turn as restarted", () =>
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),
@@ -4206,7 +4206,7 @@ it.effect("replays an accepted steer after its target turn completes", () =>
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),
@@ -4671,7 +4671,7 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
       Effect.provide(
         ThreadManagementService.layer.pipe(
           Layer.provideMerge(layer),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(layerTestWithCodex()),
           Layer.provide(
             CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
           ),

@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_TEXT_GENERATION_MODEL,
   globalIdleCompaction,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -71,6 +72,11 @@ const layerServerSettings = (policy?: ManagedPolicyDocument) =>
       ),
     ),
   );
+
+// VZN turns on only Claude by default.
+const codexEnabled = {
+  [ProviderInstanceId.make("codex")]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+};
 
 const layerServerSettingsWithSecrets = () =>
   ServerSettingsModule.layer.pipe(
@@ -424,12 +430,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       yield* serverSettings.updateSettings({
         observability: { otlpTracesUrl: "http://localhost:4318/v1/traces" },
+        providerInstances: codexEnabled,
         textGenerationModelSelection: {
           instanceId: ProviderInstanceId.make("codex"),
-          model: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
+          model: DEFAULT_TEXT_GENERATION_MODEL,
           options: createModelSelection(
             ProviderInstanceId.make("codex"),
-            DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
+            DEFAULT_TEXT_GENERATION_MODEL,
             [
               { id: "reasoningEffort", value: "high" },
               { id: "fastMode", value: true },
@@ -449,14 +456,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(next.observability.otlpMetricsUrl, "http://localhost:4318/v1/metrics");
       assert.deepEqual(
         next.textGenerationModelSelection,
-        createModelSelection(
-          ProviderInstanceId.make("codex"),
-          DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
-          [
-            { id: "reasoningEffort", value: "high" },
-            { id: "fastMode", value: false },
-          ],
-        ),
+        createModelSelection(ProviderInstanceId.make("codex"), DEFAULT_TEXT_GENERATION_MODEL, [
+          { id: "reasoningEffort", value: "high" },
+          { id: "fastMode", value: false },
+        ]),
       );
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -692,6 +695,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       });
 
       const next = yield* serverSettings.updateSettings({
+        providerInstances: codexEnabled,
         textGenerationModelSelection: {
           instanceId: ProviderInstanceId.make("codex"),
           model: "gpt-5.4",
@@ -784,7 +788,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           });
           const fallbackSelection = {
             instanceId: fallbackInstanceId,
-            model: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
+            model: DEFAULT_TEXT_GENERATION_MODEL,
           };
           assert.deepEqual(next.textGenerationModelSelection, fallbackSelection);
           assert.deepEqual(
@@ -844,6 +848,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       const custom = yield* serverSettings.updateSettings({
         providerInstances,
+        // VZN's default writer is Claude; point it at the disabled Codex so a fallback runs.
+        textGenerationModelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: DEFAULT_TEXT_GENERATION_MODEL,
+        },
         defaultModelSelection: {
           instanceId: claude,
           model: "z-ai/glm-5.3-flash",

@@ -71,16 +71,18 @@ function PhoneNotificationRow({
         environmentId,
         input: { subscription, label: deviceLabel() },
       });
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      setEndpoint(subscription.endpoint);
-      rememberPhonePushEnabled(true);
-      refresh();
-      await sendTest({ environmentId, input: { endpoint: subscription.endpoint } });
+      if (result._tag === "Failure") {
+        setMessage(errorText(squashAtomCommandFailure(result)));
+      } else {
+        setEndpoint(subscription.endpoint);
+        rememberPhonePushEnabled(true);
+        refresh();
+        await sendTest({ environmentId, input: { endpoint: subscription.endpoint } });
+      }
     } catch (cause) {
       setMessage(errorText(cause));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const remove = async (target: string) => {

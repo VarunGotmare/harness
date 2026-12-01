@@ -187,7 +187,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
-  ) => state[command]) as never,
+    // The Claude setup card's command has no fake here, so its check never settles.
+  ) => state[command] ?? (() => new Promise(() => {}))) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -657,6 +658,8 @@ it("offers Update for a signed-in agent whose version is broken, and keeps Start
     },
   ]);
   await using _screen = await mountWelcome();
+  await vi.waitFor(() => button("Use a different agent or set up Claude myself"));
+  await click("Use a different agent or set up Claude myself");
   await vi.waitFor(() => expect(pageText()).toContain("Update Claude Code to 2.0 or later."));
   const update = [...document.querySelectorAll("a")].find(
     (element) => element.textContent?.trim() === "Update",
@@ -681,6 +684,8 @@ it("checks an agent again once its install command finishes in the setup termina
     { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
   ]);
   await using _screen = await mountWelcome();
+  await vi.waitFor(() => button("Use a different agent or set up Claude myself"));
+  await click("Use a different agent or set up Claude myself");
   await vi.waitFor(() => button("Install"));
   await click("Install");
   await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
