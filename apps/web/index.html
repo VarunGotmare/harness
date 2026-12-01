@@ -18,11 +18,15 @@
       (() => {
         const LIGHT_BACKGROUND = "#ffffff";
         const DARK_BACKGROUND = "#000000";
-        const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
-        const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
-        const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
-        const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
-        const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
+        const CUSTOM_THEMES_STORAGE_KEY = "vzn:themes:v1";
+        const ENVIRONMENT_THEMES_STORAGE_KEY = "vzn:environment-themes:v1";
+        const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "vzn:theme-follow-system";
+        const THEME_APPEARANCE_MODE_STORAGE_KEY = "vzn:theme-appearance-mode";
+        const THEME_HALVES_STORAGE_KEY = "vzn:theme-halves:v1";
+        // Runs before main.tsx moves keys saved under their old T3 Code names.
+        const readStored = (key) =>
+          window.localStorage.getItem(key) ??
+          window.localStorage.getItem(key.replace(/^vzn:/, "t3code:"));
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -204,7 +208,7 @@
         };
         const findStoredTheme = (storageKey, themeId) => {
           try {
-            const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+            const parsed = JSON.parse(readStored(storageKey) ?? "null");
             if (!Array.isArray(parsed)) return null;
             return (
               parsed.find((value) => isStoredCustomTheme(value) && value.id === themeId) ?? null
@@ -223,7 +227,7 @@
         };
 
         try {
-          const storedTheme = window.localStorage.getItem("t3code:theme");
+          const storedTheme = readStored("vzn:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
@@ -254,10 +258,8 @@
           const isThemed = isKnownTheme && themeModes !== null;
           const baseAppearance = customTheme ? customTheme.appearance : "light";
           const systemMode = prefersDark ? "dark" : "light";
-          const storedAppearanceMode = window.localStorage.getItem(
-            THEME_APPEARANCE_MODE_STORAGE_KEY,
-          );
-          const storedFollowSystem = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
+          const storedAppearanceMode = readStored(THEME_APPEARANCE_MODE_STORAGE_KEY);
+          const storedFollowSystem = readStored(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
           const preferenceMode =
             theme === "light" || theme === "dark" ? theme : (legacyMode ?? baseAppearance);
           const appearanceMode = isThemePreferenceMode(storedAppearanceMode)
@@ -276,9 +278,7 @@
           let halfThemeId = null;
           let halfCustomTheme = null;
           try {
-            const halvesRaw = JSON.parse(
-              window.localStorage.getItem(THEME_HALVES_STORAGE_KEY) ?? "null",
-            );
+            const halvesRaw = JSON.parse(readStored(THEME_HALVES_STORAGE_KEY) ?? "null");
             const candidate = isRecord(halvesRaw) ? halvesRaw[wantedMode] : null;
             if (typeof candidate === "string") {
               const halfId = LEGACY_THEME_IDS[candidate] ?? candidate;

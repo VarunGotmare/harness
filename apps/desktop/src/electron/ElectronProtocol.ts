@@ -26,8 +26,8 @@ import { BAKED_DESKTOP_TEST_BUILD } from "../app/DesktopBuildIdentity.ts";
 export const DESKTOP_HOST = "app";
 
 /**
- * The app's own scheme: `t3code` (release), `t3code-dev` (dev) or `vzn-test` (local test build).
- * Clerk registers it with the OS, so a test build must never resolve to `t3code`.
+ * The app's own scheme: `vzn` (release), `vzn-dev` (dev) or `vzn-test` (local test build).
+ * Clerk registers it with the OS, so a test build must never resolve to `vzn`.
  */
 export function getDesktopScheme(flavor: DesktopBuildFlavor): DesktopAppScheme {
   return resolveDesktopAppScheme(flavor);
@@ -43,7 +43,7 @@ export function getDesktopUrl(flavor: DesktopBuildFlavor): string {
 
 /**
  * Schemes this bundle registers as privileged (in-process only). A test build (baked at build time)
- * only knows `vzn-test`; release bundles keep `t3code` and `t3code-dev`.
+ * only knows `vzn-test`; release bundles keep `vzn` and `vzn-dev`.
  */
 export function desktopPrivilegedSchemes(isTestBuild: boolean): ReadonlyArray<DesktopAppScheme> {
   return isTestBuild ? [DESKTOP_TEST_SCHEME] : [DESKTOP_RELEASE_SCHEME, DESKTOP_DEVELOPMENT_SCHEME];

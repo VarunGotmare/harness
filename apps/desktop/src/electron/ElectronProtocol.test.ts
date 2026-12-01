@@ -21,9 +21,9 @@ import * as ElectronProtocol from "./ElectronProtocol.ts";
 const layerProtocol = ElectronProtocol.layer.pipe(Layer.provide(NodeServices.layer));
 
 describe("desktop schemes", () => {
-  it("uses its own scheme in a test build and never t3code", () => {
-    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: false }), "t3code");
-    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: true }), "t3code-dev");
+  it("uses its own scheme in a test build and never vzn", () => {
+    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: false }), "vzn");
+    assert.equal(ElectronProtocol.getDesktopScheme({ isDevelopment: true }), "vzn-dev");
     const testBuild = { isDevelopment: false, isTestBuild: true };
     assert.equal(ElectronProtocol.getDesktopScheme(testBuild), "vzn-test");
     assert.equal(ElectronProtocol.getDesktopOrigin(testBuild), "vzn-test://app");
@@ -32,8 +32,8 @@ describe("desktop schemes", () => {
 
   it("registers only vzn-test as privileged in a test build", () => {
     assert.deepEqual(ElectronProtocol.desktopPrivilegedSchemes(true), ["vzn-test"]);
-    assert.notInclude(ElectronProtocol.desktopPrivilegedSchemes(true), "t3code");
-    assert.deepEqual(ElectronProtocol.desktopPrivilegedSchemes(false), ["t3code", "t3code-dev"]);
+    assert.notInclude(ElectronProtocol.desktopPrivilegedSchemes(true), "vzn");
+    assert.deepEqual(ElectronProtocol.desktopPrivilegedSchemes(false), ["vzn", "vzn-dev"]);
   });
 });
 
@@ -44,27 +44,29 @@ describe("ElectronProtocol", () => {
     unhandleMock.mockReset();
   });
 
-  it.effect("serves a test build under vzn-test with a CSP that never names t3code", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const directory = yield* fileSystem.makeTempDirectoryScoped();
-      yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>test</html>");
-      let handler: ((request: Request) => Promise<Response>) | undefined;
-      handleMock.mockImplementation((_scheme, nextHandler) => {
-        handler = nextHandler;
-      });
-      const protocol = yield* ElectronProtocol.ElectronProtocol;
-      yield* protocol.registerDesktopProtocol({
-        scheme: ElectronProtocol.getDesktopScheme({ isDevelopment: false, isTestBuild: true }),
-        assetDirectory: directory,
-        clerkFrontendApiHostname: undefined,
-      });
-      assert.equal(handleMock.mock.calls[0]?.[0], "vzn-test");
-      const page = yield* Effect.promise(() => handler!(new Request("vzn-test://app/")));
-      const csp = page.headers.get("content-security-policy") ?? "";
-      assert.include(csp, "img-src 'self' vzn-test:");
-      assert.notInclude(csp, "t3code");
-    }).pipe(Effect.provide(Layer.merge(layerProtocol, NodeServices.layer))),
+  it.effect(
+    "serves a test build under vzn-test with a CSP that never names the release scheme",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const directory = yield* fileSystem.makeTempDirectoryScoped();
+        yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>test</html>");
+        let handler: ((request: Request) => Promise<Response>) | undefined;
+        handleMock.mockImplementation((_scheme, nextHandler) => {
+          handler = nextHandler;
+        });
+        const protocol = yield* ElectronProtocol.ElectronProtocol;
+        yield* protocol.registerDesktopProtocol({
+          scheme: ElectronProtocol.getDesktopScheme({ isDevelopment: false, isTestBuild: true }),
+          assetDirectory: directory,
+          clerkFrontendApiHostname: undefined,
+        });
+        assert.equal(handleMock.mock.calls[0]?.[0], "vzn-test");
+        const page = yield* Effect.promise(() => handler!(new Request("vzn-test://app/")));
+        const csp = page.headers.get("content-security-policy") ?? "";
+        assert.include(csp, "img-src 'self' vzn-test:");
+        assert.notMatch(csp, /\bvzn:/);
+      }).pipe(Effect.provide(Layer.merge(layerProtocol, NodeServices.layer))),
   );
 
   it.effect("serves the bundled client from disk without a backend", () =>
@@ -79,12 +81,12 @@ describe("ElectronProtocol", () => {
       });
       const protocol = yield* ElectronProtocol.ElectronProtocol;
       yield* protocol.registerDesktopProtocol({
-        scheme: "t3code",
+        scheme: "vzn",
         assetDirectory: directory,
         clerkFrontendApiHostname: undefined,
       });
       const request = (pathname: string, init?: RequestInit) =>
-        Effect.promise(() => handler!(new Request(`t3code://app${pathname}`, init)));
+        Effect.promise(() => handler!(new Request(`vzn://app${pathname}`, init)));
 
       const page = yield* request("/settings/connections");
       assert.equal(yield* Effect.promise(() => page.text()), "<html>app</html>");
@@ -118,7 +120,7 @@ describe("ElectronProtocol", () => {
         Effect.gen(function* () {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
-            scheme: "t3code-dev",
+            scheme: "vzn-dev",
             targetOrigin: new URL("http://127.0.0.1:3773/"),
             clerkFrontendApiHostname: "clerk.t3.codes",
           });
@@ -126,11 +128,11 @@ describe("ElectronProtocol", () => {
 
           const response = yield* Effect.promise(() =>
             handler!(
-              new Request("t3code-dev://app/api/health?verbose=1", {
+              new Request("vzn-dev://app/api/health?verbose=1", {
                 headers: {
                   accept: "application/json",
-                  origin: "t3code-dev://app",
-                  referer: "t3code-dev://app/",
+                  origin: "vzn-dev://app",
+                  referer: "vzn-dev://app/",
                   "sec-fetch-site": "same-origin",
                 },
               }),
@@ -147,18 +149,18 @@ describe("ElectronProtocol", () => {
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "img-src 'self' t3code-dev: blob: data: http: https:",
+            "img-src 'self' vzn-dev: blob: data: http: https:",
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "font-src 'self' t3code-dev: data:",
+            "font-src 'self' vzn-dev: data:",
           );
         }),
       );
 
       assert.deepEqual(
         handleMock.mock.calls.map((call) => call[0]),
-        ["t3code-dev"],
+        ["vzn-dev"],
       );
       assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/api/health?verbose=1");
       const forwardedHeaders = new Headers(netFetchMock.mock.calls[0]?.[1]?.headers);
@@ -166,7 +168,7 @@ describe("ElectronProtocol", () => {
       assert.isNull(forwardedHeaders.get("origin"));
       assert.isNull(forwardedHeaders.get("referer"));
       assert.isNull(forwardedHeaders.get("sec-fetch-site"));
-      assert.deepEqual(unhandleMock.mock.calls, [["t3code-dev"]]);
+      assert.deepEqual(unhandleMock.mock.calls, [["vzn-dev"]]);
     }).pipe(Effect.provide(layerProtocol)),
   );
 
@@ -182,14 +184,14 @@ describe("ElectronProtocol", () => {
         Effect.gen(function* () {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
-            scheme: "t3code-dev",
+            scheme: "vzn-dev",
             targetOrigin: new URL("http://127.0.0.1:5733/"),
             clerkFrontendApiHostname: undefined,
           });
           yield* Effect.promise(() =>
-            handler!(new Request("t3code-dev://app//example.com/src/main.tsx?t=1")),
+            handler!(new Request("vzn-dev://app//example.com/src/main.tsx?t=1")),
           );
-          yield* Effect.promise(() => handler!(new Request("t3code-dev://app/\\example.com/")));
+          yield* Effect.promise(() => handler!(new Request("vzn-dev://app/\\example.com/")));
         }),
       );
 
@@ -214,11 +216,11 @@ describe("ElectronProtocol", () => {
         Effect.gen(function* () {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
-            scheme: "t3code",
+            scheme: "vzn",
             targetOrigin: new URL("http://127.0.0.1:3773/"),
             clerkFrontendApiHostname: undefined,
           });
-          return yield* Effect.promise(() => handler!(new Request("t3code://other/")));
+          return yield* Effect.promise(() => handler!(new Request("vzn://other/")));
         }),
       );
 

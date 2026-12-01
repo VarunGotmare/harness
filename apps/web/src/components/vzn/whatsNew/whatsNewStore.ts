@@ -5,7 +5,7 @@ import { WHATS_NEW_RELEASES, type WhatsNewRelease } from "./releases";
 
 const SEEN_KEY = "vzn:whats-new:seen";
 // Keys only an app someone has used would hold, so a fresh install is not greeted with news.
-const USED_BEFORE_KEYS = ["vzn:prefs", "t3code:last-used-project:v1", "t3code:composer-drafts:v1"];
+const USED_BEFORE_KEYS = ["vzn:prefs", "vzn:last-used-project:v1", "vzn:composer-drafts:v1"];
 
 function parse(version: string): number[] {
   return version

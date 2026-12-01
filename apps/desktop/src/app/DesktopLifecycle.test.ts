@@ -322,8 +322,8 @@ describe("DesktopLifecycle", () => {
         Effect.provideService(HostProcess.Arguments, [
           "/opt/VZN/t3code",
           "--no-sandbox",
-          "T3CODE://pair?token=spent",
-          "t3code://new?prompt=hello",
+          "VZN://pair?token=spent",
+          "vzn://new?prompt=hello",
         ]),
       );
 

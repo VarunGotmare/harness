@@ -1,15 +1,12 @@
+import { currentStorageKey } from "@t3tools/shared/legacyStorageKeys";
+
 interface MergeStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
-const PROMPT_STASH_KEY = "t3code:prompt-stash:v2";
-const COMPOSER_DRAFTS_KEY = "t3code:composer-drafts:v1";
-const NOT_IMPORTED_KEYS = new Set([
-  // Identifies one running install to the server; two apps must not share it.
-  "t3.backgroundActivity.clientId",
-  "t3code:snap-shot-setup-resume:v1",
-]);
+const PROMPT_STASH_KEY = "vzn:prompt-stash:v2";
+const COMPOSER_DRAFTS_KEY = "vzn:composer-drafts:v1";
 /** Matches MAX_STASH_ENTRIES in apps/web/src/promptStashStore.ts. */
 const MAX_STASH_ENTRIES = 20;
 const DRAFT_RECORD_FIELDS = [
@@ -82,12 +79,11 @@ export function mergeLegacyLocalStorage(
 ): boolean {
   let complete = true;
   // Stash and drafts first, so a full quota costs layout state rather than prompts.
-  const keys = Object.keys(legacyItems).sort(
-    (left, right) => Number(isMergedKey(right)) - Number(isMergedKey(left)),
-  );
-  for (const key of keys) {
-    if (NOT_IMPORTED_KEYS.has(key)) continue;
-    const legacy = legacyItems[key]!;
+  // Old items may still use T3 Code's key names; they land under the VZN names.
+  const entries = Object.entries(legacyItems)
+    .map(([key, value]) => [currentStorageKey(key), value] as const)
+    .sort(([left], [right]) => Number(isMergedKey(right)) - Number(isMergedKey(left)));
+  for (const [key, legacy] of entries) {
     const current = storage.getItem(key);
     const next = current === null ? legacy : mergeValue(key, current, legacy);
     if (next === null || next === current) continue;

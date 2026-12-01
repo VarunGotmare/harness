@@ -11,7 +11,7 @@ export const browserApiCorsAllowedHeaders = [
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
 
-/** Renderer origins of the release (`t3code`), dev (`t3code-dev`) and local test (`vzn-test`) apps. */
+/** Renderer origins of the release (`vzn`), dev (`vzn-dev`) and local test (`vzn-test`) apps. */
 export const DESKTOP_RENDERER_ORIGINS: ReadonlyArray<string> = DESKTOP_APP_SCHEMES.map(
   (scheme) => `${scheme}://app`,
 );

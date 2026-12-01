@@ -531,6 +531,10 @@
       "types": "./src/liveHome.ts",
       "import": "./src/liveHome.ts"
     },
+    "./legacyStorageKeys": {
+      "types": "./src/legacyStorageKeys.ts",
+      "import": "./src/legacyStorageKeys.ts"
+    },
     "./desktopAppScheme": {
       "types": "./src/desktopAppScheme.ts",
       "import": "./src/desktopAppScheme.ts"

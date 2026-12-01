@@ -101,7 +101,7 @@ function readFileOrUndefined(filePath: string): string | undefined {
 }
 
 // Checked synchronously before anything resolves a path or registers a scheme: a test build must
-// never open the real app's data or claim t3code://, so a packaged app whose baked identity,
+// never open the real app's data or claim vzn://, so a packaged app whose baked identity,
 // package.json marker and bundle id disagree quits instead of assuming it is a release.
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Runs before the Effect runtime exists.
 const hostPlatform = NodeOS.platform();
