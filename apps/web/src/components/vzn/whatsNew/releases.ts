@@ -62,6 +62,27 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.12",
+    steps: [
+      {
+        id: "lead-cards-safe-links",
+        icon: ShieldCheckIcon,
+        title: msg("Sturdier lead cards"),
+        body: msg(
+          "A lead card still shows when one of its fields is bad, and links to GitHub releases, commits and runs are checked before they open.",
+        ),
+      },
+      {
+        id: "child-thread-replies",
+        icon: MessageSquareIcon,
+        title: msg("Replies show where you asked"),
+        body: msg(
+          "In a child thread, the reply to a message you typed shows right there, and your direct question no longer wakes an idle coordinator.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.11",
     steps: [
       {
