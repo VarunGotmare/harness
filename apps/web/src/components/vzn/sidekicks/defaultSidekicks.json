@@ -1,0 +1,601 @@
+{
+  "kratos": [
+    {
+      "name": "Atreus",
+      "role": "Scout — maps the codebase before the lead plans",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#8a4a2a",
+        "hairStyle": "messy",
+        "eyes": "#c8902a",
+        "mouth": "smile",
+        "accent": "#c4232f",
+        "extras": ["headband", "freckles"],
+        "fx": "glow",
+        "fxColor": "#f0b23a"
+      }
+    },
+    {
+      "name": "Mimir",
+      "role": "Advisor — recalls past decisions and project memory",
+      "face": {
+        "expression": "smug",
+        "skin": "#dcd8d2",
+        "hairStyle": "bald",
+        "eyes": "#4aa8c8",
+        "beard": "full",
+        "beardColor": "#c46a2a",
+        "mouth": "grin",
+        "extras": ["eyepatch"],
+        "fx": "laugh"
+      }
+    },
+    {
+      "name": "Brok",
+      "role": "Smith — forges the small pieces a plan needs",
+      "face": {
+        "expression": "angry",
+        "skin": "#b8c4d4",
+        "hairStyle": "bald",
+        "eyes": "#3a2a22",
+        "beard": "anchor",
+        "beardColor": "#e8e4dc",
+        "mouth": "grin",
+        "hat": "beanie",
+        "hatColor": "#7a4a2a",
+        "fx": "smoke"
+      }
+    },
+    {
+      "name": "Sindri",
+      "role": "Checker — inspects each handoff before it ships",
+      "face": {
+        "expression": "sad",
+        "skin": "#dcd8d2",
+        "hair": "#e0b04a",
+        "hairStyle": "combover",
+        "eyes": "#3a2a22",
+        "beard": "goatee",
+        "beardColor": "#e0b04a",
+        "glasses": "round",
+        "glassesColor": "#7a4a2a",
+        "mouth": "flat",
+        "fx": "glint"
+      }
+    }
+  ],
+  "arthur": [
+    {
+      "name": "Lenny",
+      "role": "Drafter — writes the quick first pass",
+      "face": {
+        "expression": "happy",
+        "skin": "#a8714e",
+        "hair": "#2a1a12",
+        "hairStyle": "short",
+        "eyes": "#3a2a1e",
+        "mouth": "grin",
+        "hat": "flatcap",
+        "hatColor": "#7a5434",
+        "fx": "laugh"
+      }
+    },
+    {
+      "name": "Sadie",
+      "role": "Editor — cuts every draft down to what matters",
+      "face": {
+        "expression": "angry",
+        "skin": "#efc4a0",
+        "hair": "#e0c070",
+        "hairStyle": "long",
+        "eyes": "#4a7aa8",
+        "mouth": "smirk",
+        "hat": "cowboy",
+        "hatColor": "#b08458",
+        "fx": "glint"
+      }
+    },
+    {
+      "name": "Hosea",
+      "role": "Fact-checker — confirms every claim against a source",
+      "face": {
+        "expression": "calm",
+        "skin": "#e2ae86",
+        "hair": "#b8b0a4",
+        "hairStyle": "balding",
+        "eyes": "#4a7aa8",
+        "beard": "mustache",
+        "beardColor": "#c8c0b4",
+        "glasses": "round",
+        "glassesColor": "#7a5434",
+        "mouth": "smile",
+        "fx": "wink"
+      }
+    },
+    {
+      "name": "Jack",
+      "role": "Proofreader — catches typos and broken links",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#6a4a2e",
+        "hairStyle": "bob",
+        "eyes": "#4a7aa8",
+        "mouth": "smile",
+        "extras": ["freckles", "blush"],
+        "fx": "wink"
+      }
+    }
+  ],
+  "batman": [
+    {
+      "name": "Robin",
+      "role": "Scout — fast first sweep of the web and docs",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#141418",
+        "hairStyle": "spiky",
+        "mouth": "grin",
+        "fx": "glow",
+        "fxColor": "#ffffff",
+        "pixels": [
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "....mmmmmmmmmmmmmmmm....",
+          "....mm...mmmmmm...mm....",
+          "....mm...mmmmmm...mm....",
+          ".....mmmmm....mmmmm.....",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................"
+        ],
+        "palette": {
+          "m": "#2e2e3a"
+        }
+      }
+    },
+    {
+      "name": "Alfred",
+      "role": "Archivist — files sources and keeps findings tidy",
+      "face": {
+        "expression": "calm",
+        "skin": "#efc4a0",
+        "hair": "#c8c8cc",
+        "hairStyle": "balding",
+        "beard": "mustache",
+        "beardColor": "#c8c8cc",
+        "mouth": "smile",
+        "extras": ["greytemples"],
+        "fx": "wink"
+      }
+    },
+    {
+      "name": "Oracle",
+      "role": "Data hunter — digs through logs, repos and databases",
+      "face": {
+        "expression": "smug",
+        "skin": "#f3d2b4",
+        "hair": "#c8402a",
+        "hairStyle": "long",
+        "eyes": "#3a7a4a",
+        "glasses": "round",
+        "glassesColor": "#2e2e3a",
+        "mouth": "smile",
+        "fx": "glint"
+      }
+    },
+    {
+      "name": "Lucius",
+      "role": "Gadgets — finds the right tool or library",
+      "face": {
+        "expression": "calm",
+        "skin": "#7e5238",
+        "hair": "#d8d8dc",
+        "hairStyle": "buzz",
+        "beard": "stubble",
+        "beardColor": "#c8c8cc",
+        "glasses": "rimless",
+        "glassesColor": "#2e2e3a",
+        "mouth": "smirk",
+        "fx": "glint"
+      }
+    }
+  ],
+  "bob": [
+    {
+      "name": "Wendy",
+      "role": "Tester — runs the tests and pokes at edge cases",
+      "face": {
+        "expression": "happy",
+        "skin": "#f1c27d",
+        "hair": "#c8782a",
+        "hairStyle": "ponytail",
+        "eyes": "#2b1d12",
+        "mouth": "smile",
+        "extras": ["blush"],
+        "fx": "wink",
+        "pixels": [
+          "........................",
+          "........................",
+          ".........oorroo.........",
+          ".......oloorroooo.......",
+          "......olooorrooooo......",
+          "....wwwwwwwrrwwwwwww....",
+          "...dddddddddddddddddd...",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................"
+        ],
+        "palette": {
+          "o": "#f5c84c",
+          "l": "#ffe7a0",
+          "r": "#d9a52a",
+          "d": "#b8860e",
+          "w": "#f4f4ee"
+        }
+      }
+    },
+    {
+      "name": "Scoop",
+      "role": "Digger — tunnels through code to find the cause",
+      "face": {
+        "expression": "calm",
+        "skin": "#e2ae86",
+        "hair": "#5a3a22",
+        "hairStyle": "short",
+        "eyes": "#2b1d12",
+        "mouth": "grin",
+        "glasses": "round",
+        "glassesColor": "#8b5a2b",
+        "fx": "glow",
+        "fxColor": "#fff066",
+        "pixels": [
+          "........................",
+          "........................",
+          ".........oossoo.........",
+          ".......oloossoooo.......",
+          "......olooorrooooo......",
+          "....wwwwwwwrrwwwwwww....",
+          "...dddddddddddddddddd...",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................",
+          "........................"
+        ],
+        "palette": {
+          "o": "#f5a524",
+          "l": "#ffd27a",
+          "r": "#d98612",
+          "d": "#b8650e",
+          "w": "#f4f4ee",
+          "s": "#fff066"
+        }
+      }
+    },
+    {
+      "name": "Dizzy",
+      "role": "Fixer — spins through small bugs one by one",
+      "face": {
+        "expression": "happy",
+        "skin": "#f1c27d",
+        "hair": "#8b5a2b",
+        "hairStyle": "messy",
+        "eyes": "#2b1d12",
+        "mouth": "grin",
+        "hat": "cap",
+        "hatColor": "#f5a524",
+        "extras": ["freckles"],
+        "fx": "laugh"
+      }
+    },
+    {
+      "name": "Muck",
+      "role": "Sweeper — tidies and refactors after the build",
+      "face": {
+        "expression": "sly",
+        "skin": "#cf9a72",
+        "eyes": "#2b1d12",
+        "beard": "stubble",
+        "beardColor": "#5a3a22",
+        "mouth": "smirk",
+        "hat": "beanie",
+        "hatColor": "#b8650e",
+        "fx": "smoke"
+      }
+    }
+  ],
+  "professor": [
+    {
+      "name": "Tokyo",
+      "role": "Scout — skims the data and flags what matters",
+      "face": {
+        "expression": "sly",
+        "skin": "#f3d2b4",
+        "hair": "#1a1416",
+        "hairStyle": "bob",
+        "mouth": "smirk",
+        "accent": "#c8202e",
+        "fx": "wink"
+      }
+    },
+    {
+      "name": "Rio",
+      "role": "Wrangler — cleans and reshapes raw data",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#2a2220",
+        "hairStyle": "messy",
+        "mouth": "smile",
+        "hat": "beanie",
+        "hatColor": "#c8202e",
+        "extras": ["freckles"],
+        "fx": "glint"
+      }
+    },
+    {
+      "name": "Nairobi",
+      "role": "Counter — checks that every number adds up",
+      "face": {
+        "expression": "happy",
+        "skin": "#a8714e",
+        "hair": "#1a1210",
+        "hairStyle": "braids",
+        "glasses": "huge",
+        "glassesColor": "#c8202e",
+        "mouth": "grin",
+        "fx": "laugh"
+      }
+    },
+    {
+      "name": "Lisbon",
+      "role": "Reviewer — challenges conclusions before they ship",
+      "face": {
+        "expression": "calm",
+        "skin": "#efc4a0",
+        "hair": "#8a3a22",
+        "hairStyle": "long",
+        "glasses": "thick",
+        "glassesColor": "#2a2a30",
+        "mouth": "flat",
+        "fx": "glint"
+      }
+    }
+  ],
+  "salman": [
+    {
+      "name": "Chulbul",
+      "role": "Navigator — plans the route before anything moves",
+      "face": {
+        "expression": "smug",
+        "skin": "#c68a5e",
+        "hair": "#1a1410",
+        "hairStyle": "sidepart",
+        "eyes": "#2b1a10",
+        "beard": "mustache",
+        "beardColor": "#141010",
+        "mouth": "smirk",
+        "hat": "cap",
+        "hatColor": "#ff2d55",
+        "fx": "glint",
+        "fxColor": "#ff2d55"
+      }
+    },
+    {
+      "name": "Tiger",
+      "role": "Loader — copies files fast and in bulk",
+      "face": {
+        "expression": "angry",
+        "skin": "#c68a5e",
+        "hair": "#1a1410",
+        "hairStyle": "spiky",
+        "eyes": "#2b1a10",
+        "beard": "stubble",
+        "beardColor": "#1a1410",
+        "mouth": "grin",
+        "accent": "#ff2d55",
+        "extras": ["headband"],
+        "fx": "powerup",
+        "fxColor": "#ff2d55"
+      }
+    },
+    {
+      "name": "Prem",
+      "role": "Checker — confirms every file arrived intact",
+      "face": {
+        "expression": "happy",
+        "skin": "#d49a6e",
+        "hair": "#2a1a12",
+        "hairStyle": "sidepart",
+        "eyes": "#2b1a10",
+        "glasses": "round",
+        "glassesColor": "#1c1c1c",
+        "mouth": "smile",
+        "extras": ["blush"],
+        "fx": "wink"
+      }
+    },
+    {
+      "name": "Radhe",
+      "role": "Sweeper — clears leftovers once the move is done",
+      "face": {
+        "expression": "calm",
+        "skin": "#b87a50",
+        "hair": "#1a1410",
+        "hairStyle": "long",
+        "eyes": "#2b1a10",
+        "beard": "stubble",
+        "beardColor": "#1a1410",
+        "mouth": "flat",
+        "fx": "smoke"
+      }
+    }
+  ],
+  "thanos": [
+    {
+      "name": "Nebula",
+      "role": "Pen-tester — tries to break in before attackers do",
+      "face": {
+        "expression": "angry",
+        "skin": "#6a6ab8",
+        "hairStyle": "bald",
+        "eyes": "#1a1a2a",
+        "mouth": "frown",
+        "extras": ["scar"],
+        "fx": "glow",
+        "fxColor": "#f5c84c"
+      }
+    },
+    {
+      "name": "Ebony",
+      "role": "Auditor — reads every permission and token scope",
+      "face": {
+        "expression": "sly",
+        "skin": "#c8bcd8",
+        "hairStyle": "bald",
+        "eyes": "#3a2a4a",
+        "mouth": "flat",
+        "extras": ["pointyears"],
+        "fx": "glint"
+      }
+    },
+    {
+      "name": "Proxima",
+      "role": "Hunter — scans for leaked secrets and keys",
+      "face": {
+        "expression": "smug",
+        "skin": "#9a7ab8",
+        "hair": "#1a1426",
+        "hairStyle": "undercut",
+        "eyes": "#3a2a4a",
+        "mouth": "smirk",
+        "accent": "#e6b23a",
+        "extras": ["headband"],
+        "fx": "glow",
+        "fxColor": "#f5c84c"
+      }
+    },
+    {
+      "name": "Corvus",
+      "role": "Watchman — checks dependencies for known flaws",
+      "face": {
+        "expression": "angry",
+        "skin": "#6a5a88",
+        "hair": "#e8e4f0",
+        "hairStyle": "spiky",
+        "eyes": "#e6b23a",
+        "beard": "goatee",
+        "beardColor": "#e8e4f0",
+        "mouth": "flat",
+        "fx": "glow",
+        "fxColor": "#f5c84c"
+      }
+    }
+  ],
+  "walter": [
+    {
+      "name": "Jesse",
+      "role": "Mockups — turns ideas into quick screens",
+      "face": {
+        "expression": "sly",
+        "skin": "#f3d2b4",
+        "eyes": "#4a6a8a",
+        "beard": "stubble",
+        "beardColor": "#8a7a5a",
+        "mouth": "smirk",
+        "hat": "beanie",
+        "hatColor": "#3a3a44",
+        "fx": "wink"
+      }
+    },
+    {
+      "name": "Gale",
+      "role": "Type & colour — picks fonts, sizes and palettes",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#5a4a3a",
+        "hairStyle": "messy",
+        "beard": "mustache",
+        "beardColor": "#5a4a3a",
+        "glasses": "round",
+        "glassesColor": "#3a3a44",
+        "mouth": "smile",
+        "fx": "glint"
+      }
+    },
+    {
+      "name": "Badger",
+      "role": "Icons — draws small icons and pixel art",
+      "face": {
+        "expression": "happy",
+        "skin": "#efc4a0",
+        "hair": "#8a6a4a",
+        "hairStyle": "long",
+        "beard": "goatee",
+        "beardColor": "#8a6a4a",
+        "mouth": "grin",
+        "fx": "laugh"
+      }
+    },
+    {
+      "name": "Pete",
+      "role": "Checker — tests layouts at every screen size",
+      "face": {
+        "expression": "calm",
+        "skin": "#e2ae86",
+        "hair": "#3a3a44",
+        "hairStyle": "buzz",
+        "mouth": "flat",
+        "hat": "cap",
+        "hatColor": "#2a2a30",
+        "extras": ["nosescar"],
+        "fx": "glint"
+      }
+    }
+  ]
+}

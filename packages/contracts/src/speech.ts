@@ -358,6 +358,25 @@ export type EnvironmentHeroLinesRequest = typeof EnvironmentHeroLinesRequest.Typ
 export const EnvironmentHeroLinesResult = Schema.Struct({ lines: Schema.Array(Schema.String) });
 export type EnvironmentHeroLinesResult = typeof EnvironmentHeroLinesResult.Type;
 
+/** A crew agent a small model designs three sidekicks for. The client validates the reply. */
+export const EnvironmentSidekicksRequest = Schema.Struct({
+  name: Schema.String.check(Schema.isMaxLength(80)),
+  description: Schema.String.check(Schema.isMaxLength(2_000)),
+  role: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
+  /** The agent's colour name and hex, the palette family the sidekicks share. */
+  color: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+  hex: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(9))),
+  /** The agent's own face as JSON (blob face ids or a portrait), for the model to riff on. */
+  face: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(16_000))),
+  /** The face fields and values the app accepts, as the client's schema describes them. */
+  faceSchema: Schema.String.check(Schema.isMaxLength(6_000)),
+  /** Names already taken by the crew, which sidekicks must not reuse. */
+  avoid: Schema.Array(Schema.String.check(Schema.isMaxLength(80))).check(Schema.isMaxLength(40)),
+});
+export type EnvironmentSidekicksRequest = typeof EnvironmentSidekicksRequest.Type;
+export const EnvironmentSidekicksResult = Schema.Struct({ reply: Schema.String });
+export type EnvironmentSidekicksResult = typeof EnvironmentSidekicksResult.Type;
+
 /** A spoken command from the voice popup, and every place and agent it could mean. */
 export const EnvironmentVoiceRouteRequest = Schema.Struct({
   text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)),

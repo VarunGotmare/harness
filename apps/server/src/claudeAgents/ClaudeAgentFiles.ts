@@ -41,6 +41,7 @@ const KNOWN_KEYS = [
   "accessory",
   "portrait",
   "lead",
+  "sidekicks",
 ] as const;
 
 const fail = (message: string) => new ClaudeAgentsError({ message });
@@ -79,6 +80,13 @@ function portraitValue(json: string): unknown {
   }
 }
 
+/** A sidekick roster is written as a YAML list; VZN passes it as JSON. */
+function sidekicksText(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const json = JSON.stringify(value.filter((entry) => entry !== null && typeof entry === "object"));
+  return json.length <= 64_000 ? json : undefined;
+}
+
 /** Reads one agent file; files without a valid `name` are not agents Claude Code can run. */
 export function parseClaudeAgentFile(
   contents: string,
@@ -102,6 +110,7 @@ export function parseClaudeAgentFile(
   const shape = optional("shape");
   const accessory = optional("accessory");
   const portrait = portraitText(frontmatter.portrait);
+  const sidekicks = sidekicksText(frontmatter.sidekicks);
   return {
     name,
     description: text(frontmatter.description)?.trim() ?? "",
@@ -117,6 +126,7 @@ export function parseClaudeAgentFile(
     ...(accessory ? { accessory } : {}),
     ...(portrait ? { portrait } : {}),
     ...(frontmatter.lead === true ? { lead: true } : {}),
+    ...(sidekicks ? { sidekicks } : {}),
     filePath,
   };
 }
@@ -128,9 +138,11 @@ export function renderClaudeAgentFile(agent: ClaudeAgentDefinition, existing: st
   for (const key of KNOWN_KEYS) {
     const value = agent[key];
     if (value === undefined || value === "" || value === false) continue;
-    if (key === "portrait") {
+    if (key === "portrait" || key === "sidekicks") {
       const parsed = portraitValue(value as string);
-      if (parsed !== undefined) frontmatter[key] = parsed;
+      if (key === "portrait" ? parsed !== undefined : Array.isArray(parsed)) {
+        frontmatter[key] = parsed;
+      }
       continue;
     }
     frontmatter[key] = value;

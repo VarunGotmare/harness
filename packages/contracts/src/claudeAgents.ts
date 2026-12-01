@@ -4,7 +4,8 @@ import * as Schema from "effect/Schema";
 /**
  * A Claude Code subagent: one Markdown file in `~/.claude/agents/<name>.md`. Claude Code
  * reads `name`, `description`, `model`, `color`, `tools` and `permissionMode`; it ignores
- * the keys VZN adds (`role`, `face`, `faceStyle`, `shape`, `accessory`, `portrait`, `lead`).
+ * the keys VZN adds (`role`, `face`, `faceStyle`, `shape`, `accessory`, `portrait`, `lead`,
+ * `sidekicks`).
  */
 export const ClaudeAgentName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/),
@@ -30,6 +31,11 @@ export const ClaudeAgentDefinition = Schema.Struct({
   /** A custom pixel portrait as JSON (a `PortraitSpec`); the file stores it as a YAML map. */
   portrait: Schema.optional(Schema.String.check(Schema.isMaxLength(16_000))),
   lead: Schema.optional(Schema.Boolean),
+  /**
+   * The agent's sidekick roster as JSON: an array of `{ name, role?, face?, source? }`, the names
+   * its unnamed subagents take in turn. The file stores it as a YAML list.
+   */
+  sidekicks: Schema.optional(Schema.String.check(Schema.isMaxLength(64_000))),
 });
 export type ClaudeAgentDefinition = typeof ClaudeAgentDefinition.Type;
 

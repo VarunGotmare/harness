@@ -44,6 +44,24 @@ describe("Claude agent files", () => {
     });
   });
 
+  it("writes a sidekick roster as a YAML list and reads it back as JSON", () => {
+    const sidekicks = JSON.stringify([
+      { name: "Pip", role: "Checks sources", face: { accessory: "cap" }, source: "user" },
+      { name: "Moss" },
+    ]);
+    const contents = renderClaudeAgentFile(
+      { name: "scout", description: "Researches.", prompt: "Look.", sidekicks },
+      null,
+    );
+    expect(contents).toContain("sidekicks:\n  - name: Pip");
+    expect(JSON.parse(parseClaudeAgentFile(contents, "/a/scout.md", "scout")!.sidekicks!)).toEqual(
+      JSON.parse(sidekicks),
+    );
+    expect(
+      parseClaudeAgentFile("---\nname: x\nsidekicks: oops\n---\n", "/a/x.md", "x"),
+    ).not.toHaveProperty("sidekicks");
+  });
+
   it("writes a custom portrait as a YAML map and reads it back as JSON", () => {
     const portrait = JSON.stringify({ skin: "#efc4a0", outfit: "suit", outfitColor: "#1c1c22" });
     const contents = renderClaudeAgentFile(

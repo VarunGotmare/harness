@@ -72,6 +72,8 @@ import {
   EnvironmentVoiceVisualizerResult,
   EnvironmentHeroLinesRequest,
   EnvironmentHeroLinesResult,
+  EnvironmentSidekicksRequest,
+  EnvironmentSidekicksResult,
   EnvironmentVoiceRouteRequest,
   EnvironmentVoiceRouteResult,
   EnvironmentSpeechStatus,
@@ -1011,6 +1013,14 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
       headers: OptionalBearerHeaders,
       payload: EnvironmentHeroLinesRequest,
       success: EnvironmentHeroLinesResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("generateSidekicks", "/api/vzn/sidekicks", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentSidekicksRequest,
+      success: EnvironmentSidekicksResult,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

@@ -33,6 +33,7 @@ import { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentSettingsDialog } from "./VznAgentSettings";
 import { ApproveButton } from "./VznApprovals";
 import { ActivityList } from "./VznActivityPage";
+import { buildCrewTree, flattenCrewTree } from "./crewTree";
 import {
   AgentEditorDialog,
   AgentStateLabel,
@@ -50,7 +51,8 @@ export function VznAgentsPage() {
   const gt = useGT();
   const navigate = useNavigate();
   const workspace = useAgentWorkspace();
-  const { agents, byAgent, threads, projects, startTask, directory, loading } = workspace;
+  const { agents, allThreads, byAgent, threads, projects, startTask, directory, loading } =
+    workspace;
   const [assigning, setAssigning] = useState<VznAgent | null | undefined>(undefined);
   const [editing, setEditing] = useState<VznAgent | null | undefined>(undefined);
   const [addingCrew, setAddingCrew] = useState(false);
@@ -247,7 +249,7 @@ export function VznAgentsPage() {
           >
             <T>Recent activity</T>
           </SectionTitle>
-          <ActivityList threads={threads} agents={agents} limit={6} />
+          <ActivityList nodes={flattenCrewTree(buildCrewTree(allThreads, agents))} limit={6} />
         </section>
       ) : null}
 
@@ -280,6 +282,7 @@ export function VznAgentsPage() {
           onApplyStyleToCrew={workspace.applyFaceStyle}
           onSave={workspace.saveAgent}
           onRemove={workspace.removeAgent}
+          crew={workspace.agents}
         />
       ) : null}
     </VznPage>
