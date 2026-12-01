@@ -62,6 +62,43 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.11",
+    steps: [
+      {
+        id: "pinned-checklist-checks",
+        icon: ListChecksIcon,
+        title: msg("One checklist, with Steps and Checks"),
+        body: msg(
+          "The checklist shows once above the message box. Test runs sit in their own Checks section, one row per area, and important check names link to GitHub.",
+        ),
+      },
+      {
+        id: "context-artifacts",
+        icon: LayersIcon,
+        title: msg("Artifacts in the Context tab"),
+        body: msg(
+          "Context and Threads now show the same list of artifacts, and you can reopen a closed Threads or Context tab from the add menu.",
+        ),
+      },
+      {
+        id: "main-chat-stays-open",
+        icon: MessageSquareIcon,
+        title: msg("A steadier main chat"),
+        body: msg(
+          "A Space's main chat no longer gets marked done, lead replies show in full, and the timeline no longer shows through the message box.",
+        ),
+      },
+      {
+        id: "fresh-instructions",
+        icon: RocketIcon,
+        title: msg("Open threads pick up updates"),
+        body: msg(
+          "After VZN updates, threads that are already open follow the new instructions without being restarted.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.10",
     steps: [
       {
