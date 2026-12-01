@@ -15,11 +15,13 @@ import { AgentFace } from "./AgentFace";
 import { agentState, type VznAgent } from "./agents";
 import { agentMood } from "./moods";
 import {
+  EMPTY_SHIP_LEDGER,
   SHIP_STAGING,
   parseShipLedger,
   planShipMoment,
   shipEvents,
   type ShipEvent,
+  type ShipLedger,
   type ShipScale,
 } from "./shipMoments";
 
@@ -54,19 +56,35 @@ function useShipMoment(agentName: string): ShipScale | null {
   return moment?.event.agentName === agentName ? moment.event.scale : null;
 }
 
-function readLedger() {
+/** Ships already handled this session, so a moment never replays even when storage fails. */
+const sessionSeen = new Set<string>();
+/** The last ledger this session wrote; it stands in for storage that can't be read. */
+let sessionLedger: ShipLedger = EMPTY_SHIP_LEDGER;
+
+function readLedger(): ShipLedger {
+  let stored: ShipLedger | null = null;
   try {
-    return parseShipLedger(localStorage.getItem(LEDGER_KEY));
+    stored = parseShipLedger(localStorage.getItem(LEDGER_KEY));
   } catch {
-    return parseShipLedger(null);
+    // Private windows can refuse storage; the session ledger below still holds.
   }
+  const base = stored ?? sessionLedger;
+  const missing = [...sessionSeen].filter((key) => !base.seen.includes(key));
+  // Another window may have reset the day; never let the count drop below this session's.
+  const count =
+    base.day === sessionLedger.day ? Math.max(base.count, sessionLedger.count) : base.count;
+  return missing.length === 0 && count === base.count
+    ? base
+    : { ...base, seen: [...base.seen, ...missing], count };
 }
 
-function writeLedger(ledger: ReturnType<typeof readLedger>) {
+function writeLedger(ledger: ShipLedger) {
+  sessionLedger = ledger;
+  for (const key of ledger.seen) sessionSeen.add(key);
   try {
     localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
   } catch {
-    // Without storage the cap still holds for this session through the in-memory seen set.
+    // Without storage the in-memory seen set and session ledger keep the cap for this session.
   }
 }
 
@@ -129,16 +147,19 @@ export function ShipMomentHost({
   readonly agents: ReadonlyArray<VznAgent>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
 }) {
+  // The React Compiler memoizes this on threads and agents (manual useMemo is linted out here).
   const events = shipEvents(threads, agents);
   const moment = useSyncExternalStore(subscribe, getActive, getActive);
   const stage = useRef<HTMLDivElement | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays sound and confetti, external systems, once per new ship
   useEffect(() => {
-    if (events.length === 0) return;
+    // Thread updates rerun this; only a ship this session hasn't handled touches storage.
+    if (events.every((event) => sessionSeen.has(event.key))) return;
     const ledger = readLedger();
     const plan = planShipMoment(events, ledger, Date.now());
     if (plan.ledger !== ledger) writeLedger(plan.ledger);
+    for (const event of events) sessionSeen.add(event.key);
     if (plan.play === null || active !== null) return;
     const agent = agents.find((candidate) => candidate.name === plan.play?.agentName);
     if (agent) startShipMoment(plan.play, agent);
