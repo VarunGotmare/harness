@@ -202,7 +202,7 @@ export default function SideThreadPane(props: {
           parentRef={parentRef}
           thread={shell}
           onBack={() => {
-            useRightPanelStore.getState().open(parentRef, "project-threads");
+            useRightPanelStore.getState().openSpaceThread(parentRef, null);
             props.onClose();
           }}
         />

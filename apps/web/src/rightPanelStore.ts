@@ -93,7 +93,8 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   /** The thread's project, as in a Claude project: its threads, and its instructions, memory and folders. */
-  | { id: "project-threads"; kind: "project-threads" }
+  /** `threadId` is the Space thread open inside the Threads tab, in place of the list. */
+  | { id: "project-threads"; kind: "project-threads"; threadId?: ThreadId }
   | { id: "project-context"; kind: "project-context" }
   /** An artifact an agent made, in the viewer beside the chat. */
   | ArtifactSurface
@@ -229,6 +230,8 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  /** Shows a Space thread inside the Threads tab instead of a tab of its own; null goes back to the list. */
+  openSpaceThread: (ref: ScopedThreadRef, threadId: ThreadId | null) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -672,6 +675,18 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                    if (surface.kind === "project-threads") {
+                      const { threadId } = surface as { threadId?: unknown };
+                      return [
+                        typeof threadId === "string" && threadId !== ""
+                          ? {
+                              id: "project-threads",
+                              kind: "project-threads",
+                              threadId: ThreadId.make(threadId),
+                            }
+                          : { id: "project-threads", kind: "project-threads" },
+                      ];
+                    }
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -953,6 +968,26 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             : userAction(state, scopedThreadKey(ref), (current) =>
                 upsertSurface(current, threadSurface(threadId)),
               ),
+        ),
+      openSpaceThread: (ref, threadId) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface: RightPanelSurface =
+              threadId === null
+                ? { id: "project-threads", kind: "project-threads" }
+                : { id: "project-threads", kind: "project-threads", threadId };
+            const surfaces = current.surfaces.filter(
+              (entry) => threadId === null || entry.id !== `thread:${threadId}`,
+            );
+            return {
+              ...current,
+              isOpen: true,
+              surfaces: surfaces.some((entry) => entry.id === surface.id)
+                ? surfaces.map((entry) => (entry.id === surface.id ? surface : entry))
+                : [...surfaces, surface],
+              activeSurfaceId: surface.id,
+            };
+          }),
         ),
       openLinkedThread: (ref, target) =>
         set((state) =>

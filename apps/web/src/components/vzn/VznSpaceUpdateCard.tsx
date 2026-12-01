@@ -34,7 +34,7 @@ export function VznSpaceUpdateCard(props: {
     working: gt("Still working"),
   };
   const open = (threadId: ThreadId) => {
-    if (ctx.threadRef) useRightPanelStore.getState().openThread(ctx.threadRef, threadId);
+    if (ctx.threadRef) useRightPanelStore.getState().openSpaceThread(ctx.threadRef, threadId);
   };
   return (
     <div

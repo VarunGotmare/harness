@@ -25,6 +25,7 @@ import type {
   ProjectId,
   PullRequestState,
   ResolvedKeybindingsConfig,
+  ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
@@ -82,7 +83,8 @@ import {
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
-import type { RightPanelSurface } from "~/rightPanelStore";
+import { type RightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
+import { SpaceThreadsWaitingCount } from "~/components/vzn/ProjectPanels";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
@@ -148,6 +150,8 @@ export interface RightPanelTabsProps {
   selectionScope?: string | null;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
+  /** The thread whose panel this is; a Space's Threads tab counts what waits on you there. */
+  threadRef?: ScopedThreadRef | null;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
@@ -760,9 +764,9 @@ function SurfaceIcon({
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "project-threads":
-      return <ListTodo className="size-3 shrink-0" />;
+      return <ListTodo className="size-4 shrink-0" />;
     case "project-context":
-      return <BookOpen className="size-3 shrink-0" />;
+      return <BookOpen className="size-4 shrink-0" />;
     case "artifact":
     case "artifacts":
       return <Shapes className="size-3 shrink-0" />;
@@ -1043,6 +1047,7 @@ function RightPanelTab(
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
+    threadRef: ScopedThreadRef | null;
   },
 ) {
   const gt = useGT();
@@ -1089,9 +1094,28 @@ function RightPanelTab(
         ? sideChatShell.title
         : formatSubagentDisplayTitle(sideChatShell.title);
   const sideChatState = sideChatTabState(sideChatShell);
+  // A Space's Threads and Context tabs are its whole panel, so they read like Claude's project tabs.
+  const spaceTab = surface.kind === "project-threads" || surface.kind === "project-context";
+  const activate = (extendSelection: boolean) => {
+    if (
+      props.active &&
+      !extendSelection &&
+      surface.kind === "project-threads" &&
+      surface.threadId !== undefined &&
+      props.threadRef !== null
+    ) {
+      useRightPanelStore.getState().openSpaceThread(props.threadRef, null);
+      return;
+    }
+    onActivate(surface, extendSelection);
+  };
   const content = (
     <>
-      <PanelTabCloseButton label={gt("Close {title}", { title })} onClick={() => onClose(surface)}>
+      <PanelTabCloseButton
+        label={gt("Close {title}", { title })}
+        large={spaceTab}
+        onClick={() => onClose(surface)}
+      >
         <SurfaceIcon
           surface={surface}
           previewUrl={props.previewUrl}
@@ -1173,9 +1197,12 @@ function RightPanelTab(
                       state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]),
                     })
               }
-              onClick={(event) => onActivate(surface, event.shiftKey)}
+              onClick={(event) => activate(event.shiftKey)}
             >
               <span className="truncate">{title}</span>
+              {surface.kind === "project-threads" && props.threadRef !== null ? (
+                <SpaceThreadsWaitingCount threadRef={props.threadRef} />
+              ) : null}
             </button>
           }
           label={
@@ -1198,7 +1225,7 @@ function RightPanelTab(
       data-active-tab={props.active}
       data-selected-tab={props.selected || undefined}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onActivate(surface, event.shiftKey);
+        if (event.target === event.currentTarget) activate(event.shiftKey);
       }}
       onMouseDown={preventTabMiddleButtonDefault}
       onMouseUp={preventTabMiddleButtonDefault}
@@ -1208,7 +1235,10 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab flex shrink-0 items-center rounded-md",
+        spaceTab
+          ? "h-8 max-w-44 gap-1.5 pr-2.5 pl-2 text-sm"
+          : "h-6 max-w-36 gap-0.5 pr-2 pl-1.5 text-xs",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1719,6 +1749,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     renaming={renamingDevice === surface.id}
                     canRename={props.onRenameDevice !== undefined}
                     ownsDesktopTitleBar={ownsDesktopTitleBar}
+                    threadRef={props.threadRef ?? null}
                     onActivate={onActivateTab}
                     onClose={onCloseTab}
                     onAuxClick={onTabAuxClick}

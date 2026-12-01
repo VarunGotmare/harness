@@ -616,6 +616,47 @@ describe("rightPanelStore", () => {
     expect(panel.activeSurfaceId).toBe("thread:child");
   });
 
+  it("opens a Space thread inside the Threads tab instead of a tab of its own", () => {
+    const store = useRightPanelStore.getState();
+    const spaceThread = ThreadId.make("space-thread");
+    store.openThread(refA, spaceThread);
+    store.open(refA, "project-context");
+    store.openSpaceThread(refA, spaceThread);
+    let panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces).toEqual([
+      { id: "project-context", kind: "project-context" },
+      { id: "project-threads", kind: "project-threads", threadId: spaceThread },
+    ]);
+    expect(panel.activeSurfaceId).toBe("project-threads");
+
+    store.openSpaceThread(refA, null);
+    panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.at(-1)).toEqual({ id: "project-threads", kind: "project-threads" });
+  });
+
+  it("keeps the Space thread open in a saved Threads tab", () => {
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "project-threads",
+          surfaces: [{ id: "project-threads", kind: "project-threads", threadId: "child" }],
+        },
+        "env-1:thread-B": {
+          isOpen: true,
+          activeSurfaceId: "project-threads",
+          surfaces: [{ id: "project-threads", kind: "project-threads", threadId: 4 }],
+        },
+      },
+    });
+    expect(migrated.byThreadKey["env-1:thread-A"]?.surfaces).toEqual([
+      { id: "project-threads", kind: "project-threads", threadId: "child" },
+    ]);
+    expect(migrated.byThreadKey["env-1:thread-B"]?.surfaces).toEqual([
+      { id: "project-threads", kind: "project-threads" },
+    ]);
+  });
+
   it("keeps side chat tabs saved before they became thread surfaces", () => {
     const migrated = migratePersistedRightPanelState({
       byThreadKey: {

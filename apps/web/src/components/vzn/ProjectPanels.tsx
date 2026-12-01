@@ -1,5 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   CheckIcon,
@@ -8,13 +16,23 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  EllipsisIcon,
   LoaderCircleIcon,
   RotateCcwIcon,
   SearchIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
+import { contextMenuSourceOf } from "../../contextMenuSource";
+import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
+import { readLocalApi } from "../../localApi";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
+import type { ThreadActionMenuId } from "../threadActionMenu.logic";
+import { toastManager } from "../ui/toast";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
@@ -279,8 +297,30 @@ export function SpaceThreadBoard({
   );
 }
 
+/** The board's order without a search: what needs you first, newest first within a group. */
+function orderSpaceThreads(threads: Space["threads"]) {
+  return threads.toSorted(
+    (a, b) =>
+      SPACE_STATE_ORDER.indexOf(spaceThreadState(a)) -
+        SPACE_STATE_ORDER.indexOf(spaceThreadState(b)) || b.updatedAt.localeCompare(a.updatedAt),
+  );
+}
+
+type SpaceThreadMenuId = "previous" | "next" | "open-main" | "resolve" | ThreadActionMenuId;
+
+// The thread menu's actions a Space thread keeps, in Claude's order; the rest stay on the main view.
+const SPACE_THREAD_MENU_ACTIONS: ReadonlyArray<ThreadActionMenuId> = [
+  "share-guest",
+  "rename",
+  "pin",
+  "unpin",
+  "snooze",
+  "unsnooze",
+  "delete",
+];
+
 /**
- * A Space thread opened beside its orchestrator: back to the Threads list, its title, and done.
+ * A Space thread opened in the Threads tab: back to the list, its title, resolve, and its menu.
  * Renders nothing for a thread outside a Space, so other side threads keep their own chrome.
  */
 export function SpaceThreadPaneHeader({
@@ -293,34 +333,167 @@ export function SpaceThreadPaneHeader({
   readonly onBack: () => void;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const { allThreads } = useAgentWorkspace();
   const spaceProjects = useSpaceProjectKeys();
   const resolve = useResolveThread();
-  if (thread === null) return null;
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
+  const [renaming, setRenaming] = useState(false);
+  const threadRef = thread === null ? null : scopeThreadRef(thread.environmentId, thread.id);
+  const { readMenu } = useThreadActionMenu({
+    threadRef,
+    projectCwd: null,
+    onStartRename: () => setRenaming(true),
+    canShareWithGuest: useAtomValue(canShareWithGuestAtom(parentRef.environmentId)),
+  });
+  if (thread === null || threadRef === null) return null;
   const space = spaceOfThread(listSpaces(allThreads, spaceProjects), parentRef);
   if (!space || !space.threads.some((candidate) => candidate.id === thread.id)) return null;
   const done = spaceThreadState(thread) === "done";
+  const ordered = orderSpaceThreads(space.threads);
+  const index = ordered.findIndex((candidate) => candidate.id === thread.id);
+  const previous = ordered[index - 1];
+  const next = ordered[index + 1];
+
+  const commitRename = (title: string) => {
+    setRenaming(false);
+    const trimmed = title.trim();
+    if (trimmed === "" || trimmed === thread.title) return;
+    void updateThreadMetadata({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, title: trimmed },
+    }).then((result) => {
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt("Failed to rename thread"),
+          ...(error instanceof Error ? { description: error.message } : {}),
+        });
+      }
+    });
+  };
+
+  const openMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const api = readLocalApi();
+    const menu = readMenu();
+    if (!api || !menu) return;
+    const kept = SPACE_THREAD_MENU_ACTIONS.flatMap((id) =>
+      menu.items.filter((item) => item.id === id),
+    ).map((item) =>
+      item.id === "rename" || item.id === "delete" ? { ...item, separatorBefore: true } : item,
+    );
+    const items: ContextMenuItem<SpaceThreadMenuId>[] = [
+      { id: "previous", label: gt("Previous thread"), disabled: previous === undefined },
+      { id: "next", label: gt("Next thread"), disabled: next === undefined },
+      { id: "open-main", label: gt("Open in main view"), separatorBefore: true },
+      ...kept.filter((item) => item.id !== "delete"),
+      { id: "resolve", label: done ? gt("Reopen") : gt("Mark finished"), icon: "circle-check" },
+      ...kept.filter((item) => item.id === "delete"),
+    ];
+    const rect = event.currentTarget.getBoundingClientRect();
+    void settlePromise(() =>
+      api.contextMenu.show(
+        items,
+        { x: rect.right - 200, y: rect.bottom + 4 },
+        contextMenuSourceOf(event),
+      ),
+    ).then(async (clicked) => {
+      if (clicked._tag === "Failure" || clicked.value === null) return;
+      switch (clicked.value) {
+        case "previous":
+          if (previous) useRightPanelStore.getState().openSpaceThread(parentRef, previous.id);
+          return;
+        case "next":
+          if (next) useRightPanelStore.getState().openSpaceThread(parentRef, next.id);
+          return;
+        case "open-main":
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(threadRef),
+          });
+          return;
+        case "resolve":
+          await resolve(thread, !done);
+          return;
+        default:
+          await menu.run(clicked.value);
+      }
+    });
+  };
+
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 border-b px-1.5">
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
       <Button
-        size="icon-xs"
+        size="icon-sm"
         variant="ghost-muted"
         aria-label={gt("Back to threads")}
         onClick={onBack}
       >
         <ChevronLeftIcon />
       </Button>
-      <h2 className="min-w-0 flex-1 truncate text-sm">{taskTitle(thread)}</h2>
+      {renaming ? (
+        <input
+          aria-label={gt("Thread title")}
+          defaultValue={thread.title}
+          className="min-w-0 flex-1 rounded-md bg-background px-1.5 py-0.5 text-sm outline-none ring-1 ring-ring"
+          ref={(element) => {
+            element?.focus();
+            element?.select();
+          }}
+          onBlur={(event) => commitRename(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") {
+              event.currentTarget.value = thread.title;
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      ) : (
+        <h2
+          className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+          onDoubleClick={() => setRenaming(true)}
+        >
+          {taskTitle(thread)}
+        </h2>
+      )}
       <Button
-        size="icon-xs"
+        size="icon-sm"
         variant={done ? "ghost" : "ghost-muted"}
         aria-label={done ? gt("Reopen") : gt("Mark finished")}
         aria-pressed={done}
         onClick={() => void resolve(thread, !done)}
       >
-        {done ? <CircleCheckIcon className="text-success" /> : <CircleCheckIcon />}
+        <CircleCheckIcon className={done ? "text-success" : undefined} />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost-muted"
+        aria-label={gt("Thread actions")}
+        onClick={openMenu}
+      >
+        <EllipsisIcon />
       </Button>
     </div>
+  );
+}
+
+/** How many of the Space's threads are waiting for you, as Claude counts them on the Threads tab. */
+export function SpaceThreadsWaitingCount({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const { allThreads } = useAgentWorkspace();
+  const spaceProjects = useSpaceProjectKeys();
+  const space = spaceOfThread(listSpaces(allThreads, spaceProjects), threadRef);
+  const waiting =
+    space?.threads.filter((thread) => spaceThreadState(thread) === "needs-you").length ?? 0;
+  if (waiting === 0) return null;
+  return (
+    <span className="ms-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-info px-1 font-medium text-3xs text-white tabular-nums">
+      {waiting}
+    </span>
   );
 }
 
@@ -352,7 +525,7 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
         onOpen={(thread) =>
           thread.id === threadRef.threadId
             ? undefined
-            : useRightPanelStore.getState().openThread(threadRef, thread.id)
+            : useRightPanelStore.getState().openSpaceThread(threadRef, thread.id)
         }
       />
     </div>
