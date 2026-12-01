@@ -17313,7 +17313,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 type: "tool_use",
                 id: bashToolUseId,
                 name: "Bash",
-                input: { command: "git status" },
+                input: { command: "git status", description: "Check the working tree" },
               },
             ],
           },
@@ -17359,6 +17359,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ? bash.turnItem.output
           : undefined,
         "On branch main\nwarning: dirty",
+      );
+      // Claude's own summary of the command is kept, so status lines can show it instead of shell.
+      assert.equal(
+        bash?.type === "turn_item.updated" && bash.turnItem.type === "command_execution"
+          ? bash.turnItem.description
+          : undefined,
+        "Check the working tree",
       );
     }).pipe(
       Effect.provide(

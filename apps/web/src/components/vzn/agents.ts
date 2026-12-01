@@ -247,12 +247,36 @@ export function crewCardTask(threads: ReadonlyArray<EnvironmentThreadShell>): Cr
 }
 
 /** Threads grouped by the agent that owns them, newest first; unowned threads are left out. */
+/**
+ * A top-level chat with no agent of its own runs as the lead when it is the lead's orchestrator: a
+ * project's coordinator, or a chat that handed work to the crew. Without this the lead reads
+ * "Ready" while its own thread works.
+ */
+function isLeadThread(thread: EnvironmentThreadShell, crewParentIds: ReadonlySet<string>): boolean {
+  if (thread.lineage.parentThreadId !== null) return false;
+  return (thread.source.tags ?? []).includes(COORDINATOR_TAG) || crewParentIds.has(thread.id);
+}
+
 export function threadsByAgent(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   agents: ReadonlyArray<VznAgent>,
 ): ReadonlyMap<string, ReadonlyArray<EnvironmentThreadShell>> {
   const grouped = new Map<string, EnvironmentThreadShell[]>();
   const owners = new Map(threads.map((thread) => [thread.id, agentForThread(thread, agents)]));
+  const lead = leadAgent(agents);
+  if (lead !== undefined) {
+    // Parents of crew-owned threads, gathered once so each check is a lookup.
+    const crewParentIds = new Set<string>();
+    for (const thread of threads) {
+      const parentId = thread.lineage.parentThreadId;
+      if (parentId !== null && owners.get(thread.id) !== undefined) crewParentIds.add(parentId);
+    }
+    for (const thread of threads) {
+      if (owners.get(thread.id) === undefined && isLeadThread(thread, crewParentIds)) {
+        owners.set(thread.id, lead);
+      }
+    }
+  }
   for (const thread of threads.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (thread.deletedAt !== null) continue;
     const agent = owners.get(thread.id);

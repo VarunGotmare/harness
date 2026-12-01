@@ -1,7 +1,14 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import { crewCardTask, formatElapsed } from "./agents";
+import {
+  agentState,
+  COORDINATOR_TAG,
+  crewCardTask,
+  formatElapsed,
+  threadsByAgent,
+  type VznAgent,
+} from "./agents";
 
 describe("formatElapsed", () => {
   const start = "2026-11-30T10:00:00.000Z";
@@ -84,5 +91,73 @@ describe("crewCardTask", () => {
 
   it("has no pill for a task with an empty title", () => {
     expect(crewCardTask([task("[Bob]  ")])).toBeNull();
+  });
+});
+
+describe("threadsByAgent lead ownership", () => {
+  const agents = [
+    { name: "kratos", label: "Kratos", lead: true },
+    { name: "bob", label: "Bob", lead: false },
+  ] as unknown as ReadonlyArray<VznAgent>;
+  const thread = (
+    id: string,
+    title: string,
+    options: {
+      readonly status?: string;
+      readonly parent?: string;
+      readonly tags?: ReadonlyArray<string>;
+    } = {},
+  ) =>
+    ({
+      id,
+      title,
+      createdAt: `2026-12-01T10:00:0${id.length}.000Z`,
+      deletedAt: null,
+      archivedAt: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      lineage: { parentThreadId: options.parent ?? null },
+      source: { tags: options.tags ?? [] },
+      runtime: options.status ? { status: options.status, lastError: null } : null,
+    }) as unknown as EnvironmentThreadShell;
+
+  it("reads the lead as working while its orchestrator chat runs", () => {
+    const byAgent = threadsByAgent(
+      [
+        thread("a", "Fix the status line", { status: "running" }),
+        thread("bb", "[Bob] Build it", { parent: "a" }),
+      ],
+      agents,
+    );
+    const lead = byAgent.get("kratos") ?? [];
+    expect(lead.map((item) => item.id)).toEqual(["a"]);
+    expect(agentState(lead)).toBe("working");
+  });
+
+  it("leaves a running chat that never coordinated alone", () => {
+    const byAgent = threadsByAgent([thread("a", "Quick question", { status: "running" })], agents);
+    expect(byAgent.get("kratos")).toBeUndefined();
+  });
+
+  it("gives the lead a chat that handed work to the crew, and the crew its task", () => {
+    const byAgent = threadsByAgent(
+      [thread("a", "Plan the release"), thread("bb", "[Bob] Build it", { parent: "a" })],
+      agents,
+    );
+    expect((byAgent.get("kratos") ?? []).map((item) => item.id)).toEqual(["a"]);
+    expect((byAgent.get("bob") ?? []).map((item) => item.id)).toEqual(["bb"]);
+  });
+
+  it("gives the lead a project coordinator thread", () => {
+    const byAgent = threadsByAgent([thread("a", "Project", { tags: [COORDINATOR_TAG] })], agents);
+    expect(byAgent.get("kratos")?.length).toBe(1);
+  });
+
+  it("leaves an idle plain chat and untagged child threads alone", () => {
+    const byAgent = threadsByAgent(
+      [thread("a", "Old chat"), thread("bb", "Side run", { parent: "a", status: "running" })],
+      agents,
+    );
+    expect(byAgent.get("kratos")).toBeUndefined();
   });
 });
