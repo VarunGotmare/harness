@@ -8024,6 +8024,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           const webSearchResults = webSearchResultsFromClaudeOutput(input.output);
           const webFetchUrl = firstStringInputField(input.toolInput, ["url"])?.trim();
+          const commandDescription =
+            itemType === "command_execution"
+              ? firstStringInputField(input.toolInput, ["description"])?.slice(0, 200)
+              : undefined;
           const outputValue = claudeNativeToolOutputValue(input.output);
           const outputText =
             itemType === "command_execution"
@@ -8037,6 +8041,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ...itemBase,
                   type: "command_execution",
                   input: commandInputFromClaudeTool(input.toolName, input.toolInput),
+                  ...(commandDescription === undefined ? {} : { description: commandDescription }),
                   ...(outputText.length === 0 ? {} : { output: outputText }),
                 }
               : itemType === "file_change"

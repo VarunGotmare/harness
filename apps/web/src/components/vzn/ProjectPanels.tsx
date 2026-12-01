@@ -26,7 +26,7 @@ import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons
 import { hasUnseenCompletion } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
-import { agentForThread, taskTitle } from "./agents";
+import { agentForThread, taskState, taskTitle } from "./agents";
 import {
   spaceOfThread,
   useSpaceEntries,
@@ -42,6 +42,7 @@ import {
   type SpaceThreadState,
 } from "./spaces";
 import { useAgentWorkspace } from "./useAgentWorkspace";
+import { useTaskLive } from "./useTaskLive";
 import { ProjectContext } from "./ProjectContext";
 
 export { ProjectContext };
@@ -99,6 +100,8 @@ function ThreadRow({
   const state = spaceThreadState(thread);
   const { icon: StateIcon, tone } = STATE_ICON[state];
   const unread = state !== "working" && hasUnseenCompletion(thread);
+  // The same plain-words line as the Agents rail; only a running row subscribes to its thread.
+  const live = useTaskLive(thread, taskState(thread) === "running");
   return (
     <li className="group/row relative">
       <button
@@ -123,7 +126,7 @@ function ThreadRow({
               state === "needs-you" ? "text-warning-foreground" : "text-muted-foreground",
             )}
           >
-            {status}
+            {live?.detail ?? status}
           </span>
           <PullRequestChip thread={thread} />
         </span>
