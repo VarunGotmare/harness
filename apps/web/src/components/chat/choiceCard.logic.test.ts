@@ -126,18 +126,21 @@ describe("delegateChoiceState", () => {
   const options = [{ label: "Retry later" }, { label: "Build locally" }];
   const reply = (option: { label: string }) => `What next? ${option.label}`;
 
-  it("is open until something is sent after the offer", () => {
-    expect(delegateChoiceState(options, reply, [])).toEqual({ kind: "open" });
+  it("stays open while other messages are sent, until it is answered or superseded", () => {
+    expect(delegateChoiceState(options, reply, [], false)).toEqual({ kind: "open" });
+    expect(delegateChoiceState(options, reply, ["do something else"], false)).toEqual({
+      kind: "open",
+    });
   });
 
   it("reads as answered once that option's reply is in the chat", () => {
     expect(
-      delegateChoiceState(options, reply, ["thanks", "What next? Build locally"]),
+      delegateChoiceState(options, reply, ["thanks", "What next? Build locally"], true),
     ).toMatchObject({ kind: "answered", index: 1, label: "Build locally" });
   });
 
-  it("closes once another message moved the chat on", () => {
-    expect(delegateChoiceState(options, reply, ["do something else"])).toEqual({
+  it("closes once a newer offer supersedes it", () => {
+    expect(delegateChoiceState(options, reply, ["do something else"], true)).toEqual({
       kind: "closed",
     });
   });

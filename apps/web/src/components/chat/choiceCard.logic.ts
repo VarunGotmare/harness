@@ -119,13 +119,14 @@ function answerTextFor(answer: UserInputAttachmentAnswerPayload, questionId: str
 }
 
 /**
- * The state of a lead-chat choice offer from what the user sent after it: the option whose
- * reply was sent, closed once any other message moved the chat on, or still open.
+ * The state of a lead-chat choice offer: answered once that option's reply is in the chat, closed
+ * once a newer offer supersedes it, and otherwise still open, however much else was said since.
  */
 export function delegateChoiceState(
   options: ReadonlyArray<ChoiceCardOption>,
   replyFor: (option: ChoiceCardOption) => string,
   laterUserMessages: ReadonlyArray<string>,
+  superseded: boolean,
 ): ChoiceCardState {
   for (const message of laterUserMessages) {
     const index = options.findIndex((option) => norm(replyFor(option)) === norm(message));
@@ -134,5 +135,5 @@ export function delegateChoiceState(
       return { kind: "answered", index, label: option.label, description: option.description };
     }
   }
-  return laterUserMessages.length > 0 ? { kind: "closed" } : { kind: "open" };
+  return superseded ? { kind: "closed" } : { kind: "open" };
 }

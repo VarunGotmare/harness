@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
-import type { ResolvedPullRequestPill } from "./resolvedThreadFooter.logic";
+import { safePullRequestHref, type ResolvedPullRequestPill } from "./resolvedThreadFooter.logic";
 
 function PullRequestPillLink({
   pill,
@@ -19,21 +19,35 @@ function PullRequestPillLink({
   readonly threadRef: ScopedThreadRef | undefined;
 }) {
   const openPullRequest = useOpenPrLink(threadRef);
-  return (
-    <a
-      href={pill.url}
-      target="_blank"
-      rel="noreferrer"
-      data-resolved-pr-pill={pill.number}
-      className="inline-flex min-w-0 items-baseline gap-2 font-medium hover:underline"
-      onClick={(event) => openPullRequest(event, pill.url)}
-    >
+  const href = safePullRequestHref(pill.url);
+  const content = (
+    <>
       <span className="shrink-0 tabular-nums">#{pill.number}</span>
       {pill.branch ? (
         <span className="min-w-0 truncate font-mono font-normal text-muted-foreground text-xs">
           {pill.branch}
         </span>
       ) : null}
+    </>
+  );
+  const className = "inline-flex min-w-0 items-baseline gap-2 font-medium";
+  if (href === null) {
+    return (
+      <span data-resolved-pr-pill={pill.number} className={className}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      data-resolved-pr-pill={pill.number}
+      className={cn(className, "hover:underline")}
+      onClick={(event) => openPullRequest(event, href)}
+    >
+      {content}
     </a>
   );
 }

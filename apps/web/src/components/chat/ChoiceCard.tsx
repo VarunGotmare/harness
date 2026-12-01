@@ -131,7 +131,8 @@ export function ChoiceCard({
           const chosen = pendingIndex === index;
           return (
             <button
-              key={option.label}
+              // oxlint-disable-next-line react/no-array-index-key -- options never reorder, and labels can repeat, so the index keeps keys unique
+              key={`${index}:${option.label}`}
               type="button"
               aria-pressed={chosen}
               disabled={disabled || onPick === undefined}

@@ -19,6 +19,7 @@ import { crewHandoffFor } from "./agents";
 import {
   delegateCardView,
   delegateChoiceMessage,
+  extractDelegateChoices,
   parseDelegatedCompletion,
   type DelegateResult,
   type DelegateResultStatus,
@@ -78,19 +79,40 @@ export function VznDelegateResultGate(props: {
         .join(LATER_MESSAGE_SEPARATOR);
     },
   );
+  // A newer choice offer from a delegated result replaces this one.
+  const superseded = useAtomValue(
+    environmentThreadDetails.threadAtom(props.threadRef),
+    (thread) => {
+      const messages = thread?.projection.messages ?? [];
+      const index = messages.findIndex((message) => message.id === props.messageId);
+      return (
+        index !== -1 &&
+        messages
+          .slice(index + 1)
+          .some(
+            (message) =>
+              message.delegatedCompletion !== undefined &&
+              extractDelegateChoices(message.text).choices !== null,
+          )
+      );
+    },
+  );
   const laterUserMessages =
     laterUserText === "" ? [] : laterUserText.split(LATER_MESSAGE_SEPARATOR);
   return results === null ? (
     props.fallback
   ) : (
-    <LaterUserMessagesCtx value={laterUserMessages}>
+    <LaterMessagesCtx value={{ userMessages: laterUserMessages, superseded }}>
       <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
-    </LaterUserMessagesCtx>
+    </LaterMessagesCtx>
   );
 }
 
 const LATER_MESSAGE_SEPARATOR = "\u0000";
-const LaterUserMessagesCtx = createContext<ReadonlyArray<string>>([]);
+const LaterMessagesCtx = createContext<{
+  readonly userMessages: ReadonlyArray<string>;
+  readonly superseded: boolean;
+}>({ userMessages: [], superseded: false });
 
 /** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
 function VznDelegateResultCards(props: {
@@ -252,7 +274,7 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
 function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
-  const laterUserMessages = use(LaterUserMessagesCtx);
+  const later = use(LaterMessagesCtx);
   const [pendingIndex, setPendingIndex] = useState<number | null>(null);
   const send = ctx.onSendAppMessage;
   const choices = result.choices;
@@ -260,7 +282,8 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
   const state = delegateChoiceState(
     choices.options,
     (option) => delegateChoiceMessage(choices, option),
-    laterUserMessages,
+    later.userMessages,
+    later.superseded,
   );
   const pick = async (index: number) => {
     const option = choices.options[index];

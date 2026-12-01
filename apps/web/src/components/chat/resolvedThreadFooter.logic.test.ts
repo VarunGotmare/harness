@@ -1,7 +1,7 @@
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolvedPullRequestPill } from "./resolvedThreadFooter.logic";
+import { resolvedPullRequestPill, safePullRequestHref } from "./resolvedThreadFooter.logic";
 
 const link = (
   number: number,
@@ -58,5 +58,16 @@ describe("resolvedPullRequestPill", () => {
     const unsynced = resolvedPullRequestPill([link(4, "2026-12-01T10:00:00.000Z", null)]);
     expect(unsynced?.state).toBe("open");
     expect(unsynced?.branch).toBeNull();
+  });
+});
+
+describe("safePullRequestHref", () => {
+  it("keeps https links and drops everything else", () => {
+    expect(safePullRequestHref("https://github.com/o/r/pull/1")).toBe(
+      "https://github.com/o/r/pull/1",
+    );
+    expect(safePullRequestHref("http://github.com/o/r/pull/1")).toBeNull();
+    expect(safePullRequestHref("javascript:alert(1)")).toBeNull();
+    expect(safePullRequestHref("not a url")).toBeNull();
   });
 });

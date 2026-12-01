@@ -36,3 +36,12 @@ export function resolvedPullRequestPill(
     state,
   };
 }
+
+/** The pill's link, only for an https URL; anything else renders as plain text. */
+export function safePullRequestHref(url: string): string | null {
+  try {
+    return new URL(url).protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}

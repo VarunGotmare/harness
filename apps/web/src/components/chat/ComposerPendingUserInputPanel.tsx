@@ -18,6 +18,8 @@ import ChatMarkdown from "../ChatMarkdown";
 import { ChoiceOptionRowContent } from "./ChoiceCard";
 import { choiceIndexForKey } from "./choiceCard.logic";
 
+const PENDING_QUESTION_CARD_SELECTOR = "[data-pending-user-input-card]";
+
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
   cwd: string | undefined;
@@ -168,10 +170,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         return;
       }
       const digit = Number.parseInt(event.key, 10);
+      // Letters are ordinary typing, so they answer only while focus is inside this card.
+      const focusInCard =
+        target instanceof Element && target.closest(PENDING_QUESTION_CARD_SELECTOR) !== null;
       const optionIndex =
         !Number.isNaN(digit) && digit >= 1 && digit <= 9
           ? digit - 1
-          : activeQuestion.multiSelect
+          : activeQuestion.multiSelect || !focusInCard
             ? null
             : choiceIndexForKey(event.key, activeQuestion.options.length);
       if (optionIndex === null) return;
@@ -202,6 +207,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
   return (
     <Collapsible
+      data-pending-user-input-card=""
       dir={promptDirection}
       open={!isCollapsed}
       onOpenChange={(open) => {
