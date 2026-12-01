@@ -57,6 +57,35 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.7",
+    steps: [
+      {
+        id: "space-chat-name",
+        icon: LayersIcon,
+        title: msg("Space chats keep their name and their place"),
+        body: msg(
+          "A Space's main chat is now named after its Space and uses far fewer tokens. After it compacts a long conversation, it gets a fresh list of every open thread, so quiet threads no longer drop out of view.",
+        ),
+      },
+      {
+        id: "leaner-prompts",
+        icon: ReceiptIcon,
+        title: msg("Leaner prompts"),
+        body: msg(
+          "Top-level threads skip instructions that only delegated helpers need, so every request to the agent carries less.",
+        ),
+      },
+      {
+        id: "saved-state-carried-over",
+        icon: ShieldCheckIcon,
+        title: msg("Your setup carries over"),
+        body: msg(
+          "VZN moved its saved layout, drafts, themes and preferences to new internal names. Everything is carried over automatically the first time you open this version, and a backup is kept.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.3",
     steps: [
       {
