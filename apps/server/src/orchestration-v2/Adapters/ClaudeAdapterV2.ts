@@ -240,7 +240,9 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+  DELEGATED_CHILD_RESULT_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
@@ -2634,6 +2636,14 @@ Text you write before a tool call may reach the user only as a one-line summary.
 export const CLAUDE_TASK_LIST_INSTRUCTIONS =
   "For work with 3 or more steps, keep a task list with TaskCreate and mark each task with TaskUpdate as it starts and finishes. VZN shows it to the user as a progress card.";
 
+// Only a delegated child reports back to a parent, so top-level threads skip that section.
+const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = `
+
+${t3CodeOrchestrationSections()
+  .filter((section) => section !== DELEGATED_CHILD_RESULT_INSTRUCTIONS)
+  .join("\n\n")}
+`;
+
 // Native subagents start from their task, not this session's system prompt.
 const subagentDeviceInstructions: HookCallback = () =>
   Promise.resolve({
@@ -2675,6 +2685,8 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  /** False for a top-level thread, which never reports back to a parent. */
+  readonly delegated?: boolean;
   /** The user's crew agents: a native `Agent` run of one is denied in favour of delegate_task. */
   readonly crewAgents?: ReadonlyArray<CrewMember>;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
@@ -2840,7 +2852,9 @@ export function makeClaudeQueryOptions(input: {
           `\n\n${CLAUDE_TASK_LIST_INSTRUCTIONS}` +
           (input.mcpServers === undefined
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+            : (input.delegated === false
+                ? TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS
+                : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -14443,6 +14457,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
             settings: adapterOptions.settings,
+            delegated: isDelegatedAppThread(turnInput.appThread),
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
