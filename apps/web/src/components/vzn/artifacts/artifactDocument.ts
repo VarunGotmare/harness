@@ -45,6 +45,29 @@ export function artifactExternalUrl(raw: unknown): string | null {
   }
 }
 
+/** After the user cancels a link, the page may not ask again for this long. */
+const ARTIFACT_LINK_COOLDOWN_MS = 5_000;
+
+/** Remembers when the user last cancelled each artifact's link request. */
+export function makeArtifactLinkCooldown(
+  cooldownMs: number = ARTIFACT_LINK_COOLDOWN_MS,
+  now: () => number = Date.now,
+) {
+  const cancelledAt = new Map<string, number>();
+  return {
+    coolingDown: (artifactKey: string): boolean => {
+      const at = cancelledAt.get(artifactKey);
+      if (at === undefined) return false;
+      if (now() - at < cooldownMs) return true;
+      cancelledAt.delete(artifactKey);
+      return false;
+    },
+    cancelled: (artifactKey: string): void => {
+      cancelledAt.set(artifactKey, now());
+    },
+  };
+}
+
 /** How much of the user's Claude plan one artifact page may spend through `window.claude`. */
 export const ARTIFACT_COMPLETE_LIMITS = {
   maxConcurrent: 2,

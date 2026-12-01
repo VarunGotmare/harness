@@ -6,6 +6,7 @@ import {
   artifactFileName,
   buildArtifactDocument,
   makeArtifactCompleteLimiter,
+  makeArtifactLinkCooldown,
   parseArtifactMessage,
   reactImports,
 } from "./artifactDocument";
@@ -116,5 +117,19 @@ describe("artifactExternalUrl", () => {
     ]) {
       expect(artifactExternalUrl(raw), String(raw)).toBeNull();
     }
+  });
+});
+
+describe("makeArtifactLinkCooldown", () => {
+  it("refuses link requests for a few seconds after a cancel, per artifact", () => {
+    let now = 0;
+    const cooldown = makeArtifactLinkCooldown(5_000, () => now);
+    expect(cooldown.coolingDown("a")).toBe(false);
+    cooldown.cancelled("a");
+    now = 4_999;
+    expect(cooldown.coolingDown("a")).toBe(true);
+    expect(cooldown.coolingDown("b")).toBe(false);
+    now = 5_000;
+    expect(cooldown.coolingDown("a")).toBe(false);
   });
 });

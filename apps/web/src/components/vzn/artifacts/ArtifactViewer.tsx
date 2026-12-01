@@ -42,6 +42,7 @@ import {
   artifactMayCallClaude,
   buildArtifactDocument,
   makeArtifactCompleteLimiter,
+  makeArtifactLinkCooldown,
   parseArtifactMessage,
   type ArtifactRequest,
 } from "./artifactDocument";
@@ -52,6 +53,8 @@ const ChatMarkdown = lazy(() => import("../../ChatMarkdown"));
 
 // One for the whole app, so closing and reopening an artifact does not reset its count.
 const artifactCompleteLimiter = makeArtifactCompleteLimiter();
+// Also app-wide, so a page cannot bring the bar straight back after Cancel by reopening.
+const artifactLinkCooldown = makeArtifactLinkCooldown();
 
 const FENCE_LANGUAGE: Record<VznArtifactType, string> = {
   html: "html",
@@ -113,13 +116,21 @@ function ArtifactFrame({
     const url = artifactExternalUrl(raw);
     if (url === null) throw new Error(gt("Artifacts can only open http and https links."));
     if (openingRef.current) throw new Error(gt("This page is already waiting to open a link."));
+    if (artifactLinkCooldown.coolingDown(artifactKey)) {
+      throw new Error(
+        gt("You cancelled a link from this page. Wait a few seconds before it can ask again."),
+      );
+    }
     openingRef.current = true;
     const allowed = await new Promise<boolean>((answer) => setOpening({ url, answer })).finally(
       () => {
         openingRef.current = false;
       },
     );
-    if (!allowed) return false;
+    if (!allowed) {
+      artifactLinkCooldown.cancelled(artifactKey);
+      return false;
+    }
     const api = readLocalApi();
     if (!api) throw new Error(gt("Link opening is unavailable."));
     await api.shell.openExternal(url);
