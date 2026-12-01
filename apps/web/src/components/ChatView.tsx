@@ -1137,6 +1137,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
+  /** A Space's own chat, whose panel holds the Space's Threads and Context tabs. */
+  const spaceHome = Boolean(activeThreadShell && isCoordinatorThread(activeThreadShell));
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (activeThreadShell?.latestRun ?? null)
@@ -3689,7 +3691,7 @@ export default function ChatView(props: ChatViewProps) {
               }
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
               activeProject={activeProject ?? null}
-              spaceHome={Boolean(activeThreadShell && isCoordinatorThread(activeThreadShell))}
+              spaceHome={spaceHome}
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
@@ -4424,6 +4426,17 @@ export default function ChatView(props: ChatViewProps) {
           onAddArtifacts={
             activeThreadRef && activeProject !== null
               ? () => useRightPanelStore.getState().open(activeThreadRef, "artifacts")
+              : undefined
+          }
+          // A Space's own tabs can be closed like any other, so the add menu brings them back.
+          onAddProjectThreads={
+            activeThreadRef && spaceHome
+              ? () => useRightPanelStore.getState().open(activeThreadRef, "project-threads")
+              : undefined
+          }
+          onAddProjectContext={
+            activeThreadRef && spaceHome
+              ? () => useRightPanelStore.getState().open(activeThreadRef, "project-context")
               : undefined
           }
           browserAvailable={canOperatePreview && browserAvailable}

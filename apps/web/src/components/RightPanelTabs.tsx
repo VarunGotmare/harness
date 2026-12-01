@@ -186,6 +186,10 @@ export interface RightPanelTabsProps {
   onAddSideChat?: (() => void) | undefined;
   /** Absent where the thread has no project to keep artifacts in. */
   onAddArtifacts?: (() => void) | undefined;
+  /** Reopen a Space's Threads tab; absent outside a Space. */
+  onAddProjectThreads?: (() => void) | undefined;
+  /** Reopen a Space's Context tab; absent outside a Space. */
+  onAddProjectContext?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -224,6 +228,50 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
+
+/** Reopens a Space's own tabs; absent outside a Space. */
+interface SpaceTabHandlers {
+  onAddProjectThreads?: (() => void) | undefined;
+  onAddProjectContext?: (() => void) | undefined;
+}
+
+/**
+ * A Space's Threads and Context tabs as add-surface entries, offered only while the tab is closed,
+ * so closing one is never permanent. T and A are taken by Terminal and Artifacts, hence H and C.
+ */
+export function spaceTabActions(
+  handlers: SpaceTabHandlers,
+  surfaces: readonly Pick<RightPanelSurface, "kind">[],
+) {
+  const isOpen = (kind: RightPanelSurface["kind"]) =>
+    surfaces.some((surface) => surface.kind === kind);
+  return [
+    ...(handlers.onAddProjectThreads && !isOpen("project-threads")
+      ? [
+          {
+            label: msg("Threads"),
+            icon: ListTodo,
+            shortcut: "H",
+            available: true,
+            disabledReason: "",
+            onClick: handlers.onAddProjectThreads,
+          },
+        ]
+      : []),
+    ...(handlers.onAddProjectContext && !isOpen("project-context")
+      ? [
+          {
+            label: msg("Context"),
+            icon: BookOpen,
+            shortcut: "C",
+            available: true,
+            disabledReason: "",
+            onClick: handlers.onAddProjectContext,
+          },
+        ]
+      : []),
+  ];
+}
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -369,6 +417,9 @@ function RightPanelEmptyState(props: {
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   onAddArtifacts?: (() => void) | undefined;
+  onAddProjectThreads?: (() => void) | undefined;
+  onAddProjectContext?: (() => void) | undefined;
+  surfaces: readonly RightPanelSurface[];
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -384,6 +435,7 @@ function RightPanelEmptyState(props: {
   const [highlight, setHighlight] = useState(-1);
 
   const actions = [
+    ...spaceTabActions(props, props.surfaces),
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1333,6 +1385,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   };
 
   const addSurfaceActions = [
+    ...spaceTabActions(props, props.surfaces),
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1909,6 +1962,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
             onAddArtifacts={props.onAddArtifacts}
+            onAddProjectThreads={props.onAddProjectThreads}
+            onAddProjectContext={props.onAddProjectContext}
+            surfaces={props.surfaces}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

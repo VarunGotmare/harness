@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolvePullRequestTabLink,
+  spaceTabActions,
   surfaceShortcutActionForKey,
   surfaceShortcutTargetsTypingContext,
 } from "./RightPanelTabs";
@@ -165,5 +166,34 @@ describe("pull request tab snapshots", () => {
         link,
       ),
     ).toBe(newer);
+  });
+});
+
+describe("spaceTabActions", () => {
+  const handlers = { onAddProjectThreads: () => {}, onAddProjectContext: () => {} };
+  const labels = (actions: ReturnType<typeof spaceTabActions>) =>
+    actions.map((action) => action.label);
+
+  it("offers a Space's Threads and Context tabs only while they are closed", () => {
+    expect(labels(spaceTabActions(handlers, []))).toEqual(["Threads", "Context"]);
+    expect(labels(spaceTabActions(handlers, [{ kind: "project-threads" }]))).toEqual(["Context"]);
+    expect(
+      labels(spaceTabActions(handlers, [{ kind: "project-context" }, { kind: "diff" }])),
+    ).toEqual(["Threads"]);
+    expect(
+      spaceTabActions(handlers, [{ kind: "project-threads" }, { kind: "project-context" }]),
+    ).toEqual([]);
+  });
+
+  it("offers nothing outside a Space", () => {
+    expect(spaceTabActions({}, [])).toEqual([]);
+  });
+
+  it("uses shortcuts no other add-surface entry uses", () => {
+    const shortcuts = spaceTabActions(handlers, []).map((action) => action.shortcut);
+    expect(shortcuts).toEqual(["H", "C"]);
+    for (const taken of ["B", "T", "F", "D", "P", "L", "M", "S", "A"]) {
+      expect(shortcuts).not.toContain(taken);
+    }
   });
 });
