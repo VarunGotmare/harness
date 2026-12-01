@@ -171,6 +171,10 @@
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
     },
+    "./leadBlocks": {
+      "types": "./src/leadBlocks.ts",
+      "import": "./src/leadBlocks.ts"
+    },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"
