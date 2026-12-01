@@ -1,21 +1,30 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, ThreadId, type VznArtifact } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ScopedThreadRef,
+  ThreadId,
+  type VznArtifact,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
   type ArtifactViewerItem,
+  artifactViewerBadge,
   artifactViewerItemKey,
   artifactViewerItemName,
   useArtifactViewerStore,
 } from "../../artifactViewerStore";
 import { cn } from "../../lib/utils";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { formatShortTimestamp } from "../../timestampFormat";
+import { formatRelativeTimeLabel, formatShortTimestamp } from "../../timestampFormat";
 import { ArtifactThumbnail } from "../chat/ArtifactTile";
 import { useProjectArtifacts } from "./artifacts/useArtifacts";
+import { spaceOfThread, useSpaceEntries, useSpaceProjectKeys } from "./SpaceParts";
+import { listSpaces } from "./spaces";
+import { useAgentWorkspace } from "./useAgentWorkspace";
 import { mergeSpaceOutputs, type SpaceOutput } from "./spaceOutputs";
 
 export type { SpaceOutput };
@@ -47,7 +56,7 @@ function artifactOutput(
   };
 }
 
-export function useSpaceOutputs(
+function useSpaceOutputs(
   environmentId: EnvironmentId,
   projectId: string | null,
   threads: ReadonlyArray<EnvironmentThreadShell>,
@@ -68,21 +77,103 @@ export function useSpaceOutputs(
   });
 }
 
+/**
+ * The one artifact source for a Space's right panel: the Threads strip and the Context list both
+ * read this, so they always show the same outputs. `threads` is null when the chat is not in a Space.
+ */
+export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
+  readonly threads: EnvironmentThreadShell[] | null;
+  readonly outputs: ReadonlyArray<SpaceOutput>;
+} {
+  const { allThreads } = useAgentWorkspace();
+  const spaceProjects = useSpaceProjectKeys();
+  const entries = useSpaceEntries();
+  // A Space with no orchestrator yet still has the threads started in its project.
+  const threads =
+    spaceOfThread(listSpaces(allThreads, spaceProjects), threadRef)?.threads ??
+    entries.find(
+      (entry) =>
+        entry.project.environmentId === threadRef.environmentId &&
+        entry.threads.some((thread) => thread.id === threadRef.threadId),
+    )?.threads ??
+    null;
+  const host = allThreads.find(
+    (thread) =>
+      thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
+  );
+  const outputs = useSpaceOutputs(
+    threadRef.environmentId,
+    host?.projectId ?? null,
+    threads ?? [],
+    String(threadRef.threadId),
+  );
+  return { threads, outputs };
+}
+
+/** The Context tab's list: the same outputs as the strip, as rows. */
+export function SpaceArtifactRows(props: {
+  readonly outputs: ReadonlyArray<SpaceOutput>;
+  readonly limit?: number;
+}) {
+  const gt = useGT();
+  const [showAll, setShowAll] = useState(false);
+  const { outputs, limit } = props;
+  if (outputs.length === 0) {
+    return (
+      <p className="px-2 py-1 text-muted-foreground text-xs">
+        <T>Pages, documents and diagrams agents make here show up in this list.</T>
+      </p>
+    );
+  }
+  const visible = limit !== undefined && !showAll ? outputs.slice(0, limit) : outputs;
+  return (
+    <ul className="grid gap-0.5" data-artifacts-list>
+      {visible.map((output) => (
+        <li key={output.key}>
+          <button
+            type="button"
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start hover:bg-muted/50"
+            aria-label={gt("Open {name}", { name: artifactViewerItemName(output.item) })}
+            onClick={() => useArtifactViewerStore.getState().open(output.item)}
+          >
+            <span className="shrink-0 rounded-xs bg-muted px-1 font-medium text-3xs text-muted-foreground">
+              {artifactViewerBadge(output.item)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {artifactViewerItemName(output.item)}
+            </span>
+            <span className="shrink-0 text-muted-foreground text-xs">
+              {formatRelativeTimeLabel(new Date(output.at).toISOString())}
+            </span>
+          </button>
+        </li>
+      ))}
+      {limit !== undefined && outputs.length > limit ? (
+        <li>
+          <button
+            type="button"
+            className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? gt("Show fewer") : gt("Show all {count}", { count: outputs.length })}
+          </button>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
 /** The Threads home strip: recent outputs as thumbnails, newest first, with View all. */
 export function SpaceArtifactsStrip(props: { readonly outputs: ReadonlyArray<SpaceOutput> }) {
   const gt = useGT();
   const { timestampFormat } = usePrimarySettings();
   const viewed = useArtifactViewerStore((state) => state.viewed);
-  const pinned = useArtifactViewerStore((state) => state.pinned);
   const [open, setOpen] = useState(true);
   const [all, setAll] = useState(false);
   // Fixed when the strip mounts, so a badge does not flicker away under the reader.
   const [now] = useState(() => Date.now());
   if (props.outputs.length === 0) return null;
-  const pinnedKeys = new Set(pinned.map((entry) => entry.key));
-  const ordered = props.outputs.toSorted(
-    (left, right) => Number(pinnedKeys.has(right.key)) - Number(pinnedKeys.has(left.key)),
-  );
+  const ordered = props.outputs;
   const shown = all ? ordered : ordered.slice(0, STRIP_PREVIEW);
   return (
     <section className="grid gap-1.5" data-space-artifacts>

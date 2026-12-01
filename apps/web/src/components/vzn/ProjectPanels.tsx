@@ -43,12 +43,7 @@ import { hasUnseenCompletion } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
 import { agentForThread, taskState, taskTitle } from "./agents";
-import {
-  spaceOfThread,
-  useSpaceEntries,
-  useSpaceProjectKeys,
-  useSpaceThreadStatus,
-} from "./SpaceParts";
+import { spaceOfThread, useSpaceProjectKeys, useSpaceThreadStatus } from "./SpaceParts";
 import {
   listSpaces,
   SPACE_STATE_ORDER,
@@ -63,7 +58,11 @@ import { BackgroundHintLabel } from "./VznParts";
 import { ProjectContext } from "./ProjectContext";
 import { ArtifactThumbnail } from "../chat/ArtifactTile";
 import { useArtifactViewerStore } from "../../artifactViewerStore";
-import { SpaceArtifactsStrip, type SpaceOutput, useSpaceOutputs } from "./SpaceArtifactsStrip";
+import {
+  SpaceArtifactsStrip,
+  type SpaceOutput,
+  useSpaceOutputsForThread,
+} from "./SpaceArtifactsStrip";
 
 export { ProjectContext };
 
@@ -528,27 +527,7 @@ export function SpaceThreadsWaitingCount({ threadRef }: { readonly threadRef: Sc
 
 /** The Space's threads beside its orchestrator; one opens in the panel with its own composer. */
 export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const { allThreads } = useAgentWorkspace();
-  const spaceProjects = useSpaceProjectKeys();
-  const entries = useSpaceEntries();
-  // A Space with no orchestrator yet still has the threads started in its project.
-  const threads =
-    spaceOfThread(listSpaces(allThreads, spaceProjects), threadRef)?.threads ??
-    entries.find(
-      (entry) =>
-        entry.project.environmentId === threadRef.environmentId &&
-        entry.threads.some((thread) => thread.id === threadRef.threadId),
-    )?.threads;
-  const host = allThreads.find(
-    (thread) =>
-      thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
-  );
-  const outputs = useSpaceOutputs(
-    threadRef.environmentId,
-    host?.projectId ?? null,
-    threads ?? [],
-    String(threadRef.threadId),
-  );
+  const { threads, outputs } = useSpaceOutputsForThread(threadRef);
   if (!threads) {
     return (
       <p className="px-3 py-6 text-center text-muted-foreground text-sm">
