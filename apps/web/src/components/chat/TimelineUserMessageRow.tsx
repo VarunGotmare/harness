@@ -38,7 +38,6 @@ import {
   EyeIcon,
   type LucideIcon,
   MessagesSquareIcon,
-  Redo2Icon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
@@ -1154,8 +1153,8 @@ function UserMessageIntentMarker({
   return (
     <SharedTooltipTrigger
       render={
-        <div
-          className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
+        <span
+          className="me-1 inline-flex cursor-default select-none items-center gap-1.5 self-end text-2xs leading-none text-muted-foreground/70"
           data-user-message-intent={intent}
         />
       }
@@ -1169,7 +1168,13 @@ function UserMessageIntentMarker({
             : gt("Steered the active turn")
       }
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          unread ? "bg-warning" : "bg-muted-foreground/50",
+        )}
+      />
       {unread
         ? gt("Steer · waiting to be read")
         : gt("Steer", { $context: "noun, a message that steers the running turn" })}

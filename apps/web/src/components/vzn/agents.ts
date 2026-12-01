@@ -224,6 +224,28 @@ export function agentState(threads: ReadonlyArray<EnvironmentThreadShell>): Agen
   return "idle";
 }
 
+export interface CrewCardTask {
+  /** "working" while one of the agent's tasks runs or waits on you; "last" once it is idle. */
+  readonly kind: "working" | "last";
+  readonly title: string;
+}
+
+/** The task a crew card shows under the agent's description, or null when it has none. */
+export function crewCardTask(threads: ReadonlyArray<EnvironmentThreadShell>): CrewCardTask | null {
+  const live = threads.filter((thread) => thread.archivedAt === null);
+  const active =
+    live.find((thread) => taskState(thread) === "needs-you") ??
+    live.find((thread) => {
+      const state = taskState(thread);
+      return state === "running" || state === "queued";
+    });
+  const thread = active ?? live[0] ?? threads[0];
+  if (!thread) return null;
+  const title = taskTitle(thread).trim();
+  if (!title) return null;
+  return { kind: active ? "working" : "last", title };
+}
+
 /** Threads grouped by the agent that owns them, newest first; unowned threads are left out. */
 export function threadsByAgent(
   threads: ReadonlyArray<EnvironmentThreadShell>,
