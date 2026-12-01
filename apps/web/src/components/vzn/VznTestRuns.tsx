@@ -21,7 +21,9 @@ import { Spinner } from "../ui/spinner";
 import type { ActionStatus } from "./actionCards";
 import { commandPhraseText } from "./liveStatus";
 import {
+  checksStatus,
   deriveLiveActivity,
+  groupTestRunsBySuite,
   summarizeTestRuns,
   testRunCard,
   testRunCounts,
@@ -293,10 +295,182 @@ export function VznLiveActivityCard({
           {activity.steps.length > 0 ? (
             <ChecklistSteps steps={activity.steps} active={!finished} />
           ) : null}
-          {testItems.length > 0 ? <TestRunList items={testItems} scope={scope} /> : null}
+          {testItems.length > 0 ? <ChecksSection items={testItems} scope={scope} /> : null}
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The turn's test runs, apart from the steps: one row per suite with its newest result and how
+ * many times it ran. It folds on its own and scrolls past a few suites, so runs never push the
+ * steps out of view.
+ */
+function ChecksSection({
+  items,
+  scope,
+}: {
+  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const [collapsed, setCollapsed] = useCardCollapsed("live-checks", false);
+  const suites = groupTestRunsBySuite(items, (projected) => testRunCard(projected.item));
+  const latest = suites.flatMap((suite) => {
+    const card = testRunCard(suite.runs.at(-1)?.item);
+    return card === null ? [] : [card];
+  });
+  const status = checksStatus(latest);
+  if (status === null) return null;
+  const failing = latest.filter(
+    (card) => card.status === "failed" || (card.failed ?? 0) > 0,
+  ).length;
+  return (
+    <section
+      aria-label={gt("Checks")}
+      className="mx-1 border-border/60 border-t pt-1"
+      data-checks={status}
+      data-collapsed={collapsed ? "" : undefined}
+    >
+      <button
+        type="button"
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 text-left hover:bg-accent/50"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed(!collapsed)}
+        data-checks-toggle
+      >
+        <span className="font-medium text-2xs text-muted-foreground uppercase tracking-wide">
+          {gt("Checks")}
+        </span>
+        <span className="min-w-0 flex-1" />
+        {collapsed ? (
+          <span
+            className={cn(
+              "shrink-0 text-xs tabular-nums",
+              status === "failed" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {status === "running"
+              ? gt("Running")
+              : failing > 0
+                ? gt("{count} failing", { count: failing })
+                : gt("All passing")}
+          </span>
+        ) : null}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground transition-transform",
+            collapsed && "-rotate-90",
+          )}
+        />
+      </button>
+      {collapsed ? null : (
+        <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
+          {suites.map((suite) => (
+            <CheckSuiteRow key={suite.key} runs={suite.runs} scope={scope} />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** One suite: its newest run's result, ×N when it ran more than once; opens to every run. */
+function CheckSuiteRow({
+  runs,
+  scope,
+}: {
+  readonly runs: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const card = useTestRunCard(runs.at(-1)!, scope);
+  if (card === null) return null;
+  const repeated = runs.length > 1;
+  const row = (
+    <>
+      <StatusIcon status={card.status} />
+      <span className="min-w-0 flex-1 truncate text-foreground/90">{testRunName(card, gt)}</span>
+      <Counts card={card} />
+      {repeated ? (
+        <span className="shrink-0 rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums">
+          <span aria-hidden>×{runs.length}</span>
+          <span className="sr-only">
+            {gt("{count, plural, one {{count} run} other {{count} runs}}", {
+              count: runs.length,
+            })}
+          </span>
+        </span>
+      ) : null}
+    </>
+  );
+  return (
+    <li data-check-suite={card.status} data-check-runs={runs.length}>
+      {repeated ? (
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm hover:bg-accent/50"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {row}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              !open && "-rotate-90",
+            )}
+          />
+        </button>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2.5 px-2 py-1 text-sm">{row}</div>
+      )}
+      {open ? (
+        <ol className="ml-4 grid gap-0.5 border-border/60 border-l pl-1" data-check-history>
+          {runs
+            .map((projected, index) => ({ projected, index }))
+            .toReversed()
+            .map(({ projected, index }) => (
+              <CheckRunLine
+                key={projected.sourceItemId}
+                projected={projected}
+                number={index + 1}
+                scope={scope}
+              />
+            ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
+/** One earlier run of a suite, newest first: "Run 3" and its counts. */
+function CheckRunLine({
+  projected,
+  number,
+  scope,
+}: {
+  readonly projected: OrchestrationV2ProjectedTurnItem;
+  readonly number: number;
+  readonly scope: DetailScope;
+}) {
+  const gt = useGT();
+  const card = useTestRunCard(projected, scope);
+  if (card === null) return null;
+  return (
+    <li
+      className="flex min-w-0 items-center gap-2 px-2 py-0.5 text-xs"
+      data-check-run={card.status}
+    >
+      <StatusIcon status={card.status} />
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        {gt("Run {number}", { number })}
+      </span>
+      <Counts card={card} />
+    </li>
   );
 }
 

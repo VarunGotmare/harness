@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { testRunArea } from "./actionCards";
 import {
+  checksStatus,
   deriveLiveActivity,
+  groupTestRunsBySuite,
   summarizeTestRuns,
   testRunCard,
   testRunCounts,
@@ -133,6 +135,37 @@ describe("summarizeTestRuns", () => {
     expect(
       summarizeTestRuns([card("pnpm test", "", "running"), card("pnpm test", "4 passed")])?.status,
     ).toBe("running");
+  });
+});
+
+describe("groupTestRunsBySuite", () => {
+  it("folds repeated runs of a suite into one entry, in the order suites first ran", () => {
+    const runs = [
+      { id: "s1", input: "cd apps/server && pnpm test", output: "21 passed" },
+      { id: "w1", input: "cd apps/web && pnpm test", output: "8 passed" },
+      { id: "s2", input: "cd apps/server && pnpm test", output: "0 passed | 1 failed" },
+      { id: "ls", input: "ls apps/server", output: "" },
+      { id: "s3", input: "cd apps/server && pnpm test", output: "", status: "running" },
+    ];
+    const suites = groupTestRunsBySuite(runs, (run) =>
+      testRunCard(command(run.input, run.output, run.status)),
+    );
+    expect(suites.map((suite) => [suite.key, suite.runs.map((run) => run.id)])).toEqual([
+      ["Server", ["s1", "s2", "s3"]],
+      ["Web", ["w1"]],
+    ]);
+  });
+});
+
+describe("checksStatus", () => {
+  it("runs while any suite runs, else fails on any failing suite", () => {
+    const passed = card("pnpm test", "4 passed");
+    const failed = card("pnpm test", "3 passed | 1 failed");
+    const running = card("pnpm test", "", "running");
+    expect(checksStatus([passed, failed, running])).toBe("running");
+    expect(checksStatus([passed, failed])).toBe("failed");
+    expect(checksStatus([passed])).toBe("done");
+    expect(checksStatus([])).toBeNull();
   });
 });
 

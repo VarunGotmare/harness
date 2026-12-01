@@ -53,6 +53,45 @@ export function summarizeTestRuns(cards: ReadonlyArray<TestRunCard>): TestRunsSu
   return { runs: cards.length, latest, status: running ? "running" : latest.status };
 }
 
+/** Runs of the same suite share a key: where they ran ("Server"), or "" for unnamed runs. */
+function testRunSuiteKey(card: TestRunCard): string {
+  return card.area ?? "";
+}
+
+export interface TestRunSuite<T> {
+  readonly key: string;
+  /** Every run of this suite, oldest first; the last one is the suite's result. */
+  readonly runs: ReadonlyArray<T>;
+}
+
+/**
+ * A turn's test runs, one entry per suite in the order each suite first ran, so re-running the
+ * same tests updates one row instead of adding another.
+ */
+export function groupTestRunsBySuite<T>(
+  entries: ReadonlyArray<T>,
+  cardOf: (entry: T) => TestRunCard | null,
+): ReadonlyArray<TestRunSuite<T>> {
+  const suites = new Map<string, T[]>();
+  for (const entry of entries) {
+    const card = cardOf(entry);
+    if (card === null) continue;
+    const key = testRunSuiteKey(card);
+    const runs = suites.get(key);
+    if (runs === undefined) suites.set(key, [entry]);
+    else runs.push(entry);
+  }
+  return [...suites].map(([key, runs]) => ({ key, runs }));
+}
+
+/** How a set of suites stands, from each one's newest run: any running, else any failed. */
+export function checksStatus(latest: ReadonlyArray<TestRunCard>): ActionStatus | null {
+  if (latest.length === 0) return null;
+  if (latest.some((card) => card.status === "running")) return "running";
+  if (latest.some((card) => card.status === "failed" || (card.failed ?? 0) > 0)) return "failed";
+  return "done";
+}
+
 export interface LiveActivityItem {
   readonly id: string;
   readonly item: OrchestrationV2TurnItem;

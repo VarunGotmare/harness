@@ -30,6 +30,18 @@ const taskList = {
   },
 } as unknown as OrchestrationV2ProjectedTurnItem;
 
+let runId = 0;
+const testRun = (input: string, output: string, status = "completed") =>
+  ({
+    position: 0,
+    visibility: "local",
+    sourceThreadId: "thread-1",
+    sourceItemId: `run-${++runId}`,
+    item: { type: "command_execution", status, input, output, exitCode: 0 },
+  }) as unknown as OrchestrationV2ProjectedTurnItem;
+
+const serverTests = "cd apps/server && pnpm test";
+
 const progressLines = [
   "Tracing where the banner reads its state.",
   "Writing the server guards.",
@@ -145,5 +157,67 @@ describe("VznLiveActivityCard checklist", () => {
       true,
     );
     expect(rows(again.container)).toHaveLength(3);
+  });
+});
+
+describe("VznLiveActivityCard checks", () => {
+  const serverRuns = [
+    testRun(serverTests, "21 passed"),
+    testRun(serverTests, "0 passed | 1 failed"),
+    testRun("cd apps/web && pnpm test", "8 passed"),
+    testRun(serverTests, "3659 passed | 5 failed"),
+    testRun(serverTests, "", "running"),
+  ];
+  const stepRows = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLLIElement>("[data-step-state]"),
+  ];
+  const suites = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLLIElement>("[data-check-suite]"),
+  ];
+
+  it("keeps test runs out of the steps, one row per suite with its newest run", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns] });
+    await open(screen.container);
+    expect(stepRows(screen.container)).toHaveLength(3);
+    const checks = screen.container.querySelector<HTMLElement>("[data-checks]")!;
+    expect(checks.dataset.checks).toBe("running");
+    expect(checks.compareDocumentPosition(stepRows(screen.container).at(-1)!)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    expect(
+      suites(screen.container).map((row) => [row.dataset.checkSuite, row.dataset.checkRuns]),
+    ).toEqual([
+      ["running", "4"],
+      ["done", "1"],
+    ]);
+    expect(suites(screen.container)[0]!.textContent).toContain("×4");
+    await page.screenshot({
+      path: "__screenshots__/checklist-with-checks.png",
+      element: card(screen.container)!,
+    });
+  });
+
+  it("opens a repeated suite to its runs, newest first", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns.slice(0, 4)] });
+    await open(screen.container);
+    const server = suites(screen.container)[0]!;
+    expect(server.dataset.checkSuite).toBe("failed");
+    expect(server.textContent).toContain("3659 passed · 5 failed");
+    server.querySelector<HTMLButtonElement>("button")!.click();
+    await expect.poll(() => server.querySelectorAll("[data-check-run]").length).toBe(3);
+    expect(
+      [...server.querySelectorAll<HTMLElement>("[data-check-run]")].map((run) =>
+        run.textContent?.slice(0, 5),
+      ),
+    ).toEqual(["Run 3", "Run 2", "Run 1"]);
+  });
+
+  it("folds the checks on their own and says how they stand", async () => {
+    await using screen = await renderCard({ items: [taskList, ...serverRuns.slice(0, 4)] });
+    await open(screen.container);
+    screen.container.querySelector<HTMLButtonElement>("[data-checks-toggle]")!.click();
+    await expect.poll(() => suites(screen.container)).toHaveLength(0);
+    expect(stepRows(screen.container)).toHaveLength(3);
+    expect(screen.container.querySelector("[data-checks]")?.textContent).toContain("1 failing");
   });
 });

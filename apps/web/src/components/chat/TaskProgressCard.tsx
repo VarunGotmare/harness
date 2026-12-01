@@ -45,7 +45,10 @@ function StepIcon({ state, active }: { readonly state: StepState; readonly activ
  * Whether a kind of card shows only its one-line summary. The choice holds for every card of that
  * kind and survives reloads.
  */
-export function useCardCollapsed(kind: "live-activity", collapsedByDefault: boolean) {
+export function useCardCollapsed(
+  kind: "live-activity" | "live-checks",
+  collapsedByDefault: boolean,
+) {
   return useLocalStorage(`vzn:card-collapsed:${kind}`, collapsedByDefault, Schema.Boolean);
 }
 
