@@ -258,6 +258,30 @@ it("drags a Shift-clicked range and closes it from a selected tab's menu", async
   expect(onCloseSelectedSurfaces).toHaveBeenCalledExactlyOnceWith([DIFF_SURFACE, files]);
 });
 
+it("offers a Space's closed Threads and Context tabs in the add menu", async () => {
+  const threads: RightPanelSurface = { id: "project-threads", kind: "project-threads" };
+  const onAddProjectThreads = vi.fn();
+  const onAddProjectContext = vi.fn();
+  await using screen = await render(
+    <RightPanelTabs
+      {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+      surfaces={[threads, DIFF_SURFACE]}
+      onAddProjectThreads={onAddProjectThreads}
+      onAddProjectContext={onAddProjectContext}
+    >
+      {null}
+    </RightPanelTabs>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
+  await expect.element(page.getByRole("menuitem", { name: /Context/ })).toBeVisible();
+  // Threads is still open, so only its tab offers it.
+  expect(page.getByRole("menuitem", { name: /^Threads/ }).query()).toBeNull();
+
+  await userEvent.keyboard("c");
+  expect(onAddProjectContext).toHaveBeenCalledOnce();
+  expect(onAddProjectThreads).not.toHaveBeenCalled();
+});
+
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
 // uncancelled button 3/4 mouseup.
 function releaseThumbButton(

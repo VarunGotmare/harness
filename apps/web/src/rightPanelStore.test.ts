@@ -634,6 +634,63 @@ describe("rightPanelStore", () => {
     expect(panel.surfaces.at(-1)).toEqual({ id: "project-threads", kind: "project-threads" });
   });
 
+  it("reopens a closed Space tab in its place at the front of the strip", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "project-threads");
+    store.open(refA, "project-context");
+    store.open(refA, "diff");
+    const ids = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      );
+    expect(ids()).toEqual(["project-threads", "project-context", "diff"]);
+
+    store.closeSurface(refA, "project-context");
+    store.closeSurface(refA, "project-threads");
+    expect(ids()).toEqual(["diff"]);
+
+    store.open(refA, "project-context");
+    expect(ids()).toEqual(["project-context", "diff"]);
+    store.open(refA, "project-threads");
+    expect(ids()).toEqual(["project-threads", "project-context", "diff"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).activeSurfaceId,
+    ).toBe("project-threads");
+
+    // Opening a Space tab that is already open only focuses it.
+    store.open(refA, "project-context");
+    expect(ids()).toEqual(["project-threads", "project-context", "diff"]);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).activeSurfaceId,
+    ).toBe("project-context");
+  });
+
+  it("recovers the Context tab of a panel saved with it closed", async () => {
+    useRightPanelStore.setState(
+      migratePersistedRightPanelState({
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "diff",
+            surfaces: [
+              { id: "project-threads", kind: "project-threads" },
+              { id: "diff", kind: "diff" },
+            ],
+          },
+        },
+      }),
+    );
+    useRightPanelStore.getState().open(refA, "project-context");
+    await reloadRightPanelStore();
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual([
+      "project-threads",
+      "project-context",
+      "diff",
+    ]);
+    expect(panel.activeSurfaceId).toBe("project-context");
+  });
+
   it("keeps the Space thread open in a saved Threads tab", () => {
     const migrated = migratePersistedRightPanelState({
       byThreadKey: {

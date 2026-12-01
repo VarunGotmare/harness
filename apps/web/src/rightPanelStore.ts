@@ -485,6 +485,29 @@ const upsertSurface = (
   activeSurfaceId: activate ? surface.id : current.activeSurfaceId,
 });
 
+/**
+ * A Space's Threads and Context tabs lead its strip in that order, so one reopened from the
+ * add menu returns to its place instead of landing after the tabs opened since.
+ */
+const upsertSpaceTab = (
+  current: ThreadRightPanelState,
+  surface: RightPanelSurface,
+): ThreadRightPanelState => {
+  if (current.surfaces.some((entry) => entry.id === surface.id)) {
+    return upsertSurface(current, surface);
+  }
+  const index =
+    surface.kind === "project-context"
+      ? current.surfaces.findIndex((entry) => entry.kind === "project-threads") + 1
+      : 0;
+  return {
+    ...current,
+    isOpen: true,
+    surfaces: current.surfaces.toSpliced(index, 0, surface),
+    activeSurfaceId: surface.id,
+  };
+};
+
 const updateThreadStateMap = (
   byThreadKey: Record<string, ThreadRightPanelState>,
   threadKey: string,
@@ -934,6 +957,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             if (kind === "preview") {
               const existing = current.surfaces.find((surface) => surface.kind === "preview");
               return upsertSurface(current, existing ?? browserSurface(null));
+            }
+            if (kind === "project-threads" || kind === "project-context") {
+              return upsertSpaceTab(current, singletonSurface(kind));
             }
             return upsertSurface(current, singletonSurface(kind));
           }),
