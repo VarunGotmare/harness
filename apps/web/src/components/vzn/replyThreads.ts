@@ -94,30 +94,6 @@ export function linkHosts(text: string): ReadonlyArray<string> {
   return hosts;
 }
 
-const LONG_REPLY_LINES = 4;
-const LONG_REPLY_WORDS = 60;
-
-/**
- * A lead reply long enough to fold to its first two lines: more than four lines or about sixty
- * words, outside code fences, so a short answer with a card stays whole.
- */
-export function isLongReply(text: string): boolean {
-  let inFence = false;
-  let lines = 0;
-  let words = 0;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("```")) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence || line === "") continue;
-    lines += 1;
-    words += line.split(/\s+/).length;
-  }
-  return lines > LONG_REPLY_LINES || words > LONG_REPLY_WORDS;
-}
-
 /**
  * A thread a lead's reply or card may link to: one this client knows in the same project as the
  * chat. Ids from anywhere else stay plain text, so a reply can't point at another project.

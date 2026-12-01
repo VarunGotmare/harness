@@ -4570,6 +4570,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is deleted.`,
       });
     }
+    // A Space's main chat is the conversation its threads report to, never a thread that ends.
+    if (command.type === "thread.settle" && isSpaceOrchestrator(thread)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is a Space's main chat and cannot be resolved.`,
+      });
+    }
     if (
       command.type === "thread.pull-request.watch" &&
       command.watching &&

@@ -5,6 +5,7 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
+import { SPACE_ORCHESTRATOR_TAG } from "./spaceUpdates.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -245,6 +246,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
+  | "tags"
 > &
   Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt" | "creationSource" | "delegatedFrom"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
@@ -651,6 +653,11 @@ export interface ProjectionStoreV2Shape {
   readonly listActiveThreads: (
     projectId?: ProjectId,
   ) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ProjectionStoreV2Error>;
+  /** Space main chats that were settled; they never should be, so the server reopens them. */
+  readonly getSettledSpaceMainChatIds: () => Effect.Effect<
+    ReadonlyArray<ThreadId>,
+    ProjectionStoreV2Error
+  >;
   /** Older settled thread ids below a cursor, newest settle first, and per-project counts. */
   readonly listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
@@ -9871,6 +9878,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getSettledSpaceMainChatIds: ProjectionStoreV2Shape["getSettledSpaceMainChatIds"] =
+      Effect.fn("ProjectionStore.getSettledSpaceMainChatIds")(function* () {
+        const rows = yield* sql<{ readonly thread_id: string }>`
+          SELECT t.thread_id
+          FROM orchestration_v2_projection_threads t
+          WHERE json_extract(t.payload_json, '$.deletedAt') IS NULL
+            AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NULL
+            AND (
+              json_extract(t.payload_json, '$.settledOverride') = 'settled'
+              OR json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+            )
+            AND EXISTS (
+              SELECT 1 FROM json_each(t.payload_json, '$.tags') tag
+              WHERE tag.value = ${SPACE_ORCHESTRATOR_TAG}
+            )
+          ORDER BY t.thread_id
+        `;
+        return rows.map((row) => ThreadId.make(row.thread_id));
+      }, Effect.mapError(shellSnapshotReadError));
+
     const listOlderSettledThreads: ProjectionStoreV2Shape["listOlderSettledThreads"] = Effect.fn(
       "ProjectionStore.listOlderSettledThreads",
     )(function* ({ before, projectIds, limit }) {
@@ -10023,6 +10050,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       listActiveThreads: readOnReader(listActiveThreads),
       readShellSnapshot: readOnReader(readShellSnapshot),
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),
+      getSettledSpaceMainChatIds: readOnReader(getSettledSpaceMainChatIds),
       getThreadShell: readOnReader(getThreadShell),
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
       getThread: readOnReader(getThread),

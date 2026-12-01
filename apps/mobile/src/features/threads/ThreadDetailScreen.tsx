@@ -664,7 +664,12 @@ function ThreadDetailBody(
       recovery: props.selectedThread.limitRecovery,
       snoozedUntil,
     });
-  const settled = configLoaded && props.selectedThread.settledOverride === "settled";
+  // A VZN Space's main chat (top-level, tagged vzn:coordinator) never reads as settled.
+  const spaceMainChat =
+    props.selectedThread.lineage.parentThreadId === null &&
+    (props.selectedThread.source.tags ?? []).includes("vzn:coordinator");
+  const settled =
+    configLoaded && !spaceMainChat && props.selectedThread.settledOverride === "settled";
   const wokeAt = configLoaded ? threadWokeAt(props.selectedThread, { now: lifecycleNow }) : null;
   const woke = isThreadWokeUnseen({
     wokeAt,

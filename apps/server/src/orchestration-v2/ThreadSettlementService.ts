@@ -45,6 +45,7 @@ import {
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { isSpaceOrchestrator } from "./spaceUpdates.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
 
 export interface SettlementPullRequest {
@@ -183,6 +184,8 @@ export function isAutoSettlementCandidate(
   nowMs: number,
 ): boolean {
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
+  // A Space's main chat is where its threads report; it never resolves like one of them.
+  if (isSpaceOrchestrator(thread)) return false;
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
   // A guest is waiting on the owner; settling would hide the Request.
@@ -922,6 +925,44 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  const reopenSettledSpaceMainChats = Effect.fn(
+    "ThreadSettlementServiceV2.reopenSettledSpaceMainChats",
+  )(
+    function* () {
+      const threadIds = yield* projections.getSettledSpaceMainChatIds();
+      yield* Effect.forEach(
+        threadIds,
+        (threadId) =>
+          random.uuidV4().pipe(
+            Effect.flatMap((uuid) =>
+              orchestrator.dispatch({
+                type: "thread.unsettle",
+                commandId: CommandId.make(`server:reopen-space-main-chat:${threadId}:${uuid}`),
+                threadId,
+                reason: "user",
+              }),
+            ),
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("reopening a settled Space main chat failed", {
+                  threadId,
+                  cause: Cause.pretty(cause),
+                }),
+            ),
+          ),
+        { discard: true },
+      );
+    },
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) =>
+        Effect.logWarning("reading settled Space main chats failed", {
+          cause: Cause.pretty(cause),
+        }),
+    ),
+  );
+
   const start: ThreadSettlementServiceV2["Service"]["start"] = Effect.fn(
     "ThreadSettlementServiceV2.start",
   )(function* () {
@@ -930,6 +971,8 @@ export const make = Effect.gen(function* () {
     const events = orchestrator.streamDomainEvents;
     const initialSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
+    // Earlier builds could settle a Space's main chat; reopen any so the Space reads as live again.
+    yield* forkParked(reopenSettledSpaceMainChats());
     yield* forkParked(
       Effect.gen(function* () {
         yield* enqueueFullSweep();

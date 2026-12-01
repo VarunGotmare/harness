@@ -1,7 +1,11 @@
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolvedPullRequestPill, safePullRequestHref } from "./resolvedThreadFooter.logic";
+import {
+  resolvedPullRequestPill,
+  safePullRequestHref,
+  showsResolvedThread,
+} from "./resolvedThreadFooter.logic";
 
 const link = (
   number: number,
@@ -69,5 +73,29 @@ describe("safePullRequestHref", () => {
     expect(safePullRequestHref("http://github.com/o/r/pull/1")).toBeNull();
     expect(safePullRequestHref("javascript:alert(1)")).toBeNull();
     expect(safePullRequestHref("not a url")).toBeNull();
+  });
+});
+
+describe("showsResolvedThread", () => {
+  const thread = (
+    settledOverride: "settled" | "active" | null,
+    parentThreadId: string | null,
+    tags: ReadonlyArray<string>,
+  ) =>
+    ({
+      settledOverride,
+      lineage: { rootThreadId: "root", parentThreadId, relationshipToParent: null },
+      source: { tags },
+    }) as unknown as Parameters<typeof showsResolvedThread>[0];
+
+  it("shows the resolved line and banner on a settled thread", () => {
+    expect(showsResolvedThread(thread("settled", null, []))).toBe(true);
+    expect(showsResolvedThread(thread("settled", "lead", ["vzn:coordinator"]))).toBe(true);
+    expect(showsResolvedThread(thread("active", null, []))).toBe(false);
+    expect(showsResolvedThread(null)).toBe(false);
+  });
+
+  it("never shows them on a Space's main chat, even one an older build settled", () => {
+    expect(showsResolvedThread(thread("settled", null, ["vzn:coordinator"]))).toBe(false);
   });
 });

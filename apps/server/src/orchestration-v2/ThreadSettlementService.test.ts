@@ -164,6 +164,28 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it("never settles a Space's main chat, only the threads it delegates", () => {
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({ tags: ["vzn:coordinator"] }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          tags: ["vzn:coordinator"],
+          lineage: {
+            rootThreadId: ThreadId.make("thread-lead"),
+            parentThreadId: ThreadId.make("thread-lead"),
+            relationshipToParent: "subagent",
+          },
+        }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+  });
+
   it("never settles, or keeps snoozed, a thread whose guest is waiting on the owner", () => {
     expect(
       ThreadSettlementService.isAutoSettlementCandidate(
@@ -772,6 +794,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         ),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      getSettledSpaceMainChatIds: () => Effect.succeed([]),
       getThreadsWithPullRequests: (_threadId, readOptions) =>
         Ref.get(snapshots).pipe(
           Effect.map((snapshot) =>

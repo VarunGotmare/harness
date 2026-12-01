@@ -6,7 +6,7 @@ import type {
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 /** The tag VZN puts on a Space's orchestrator chat (apps/web/src/components/vzn/agents.ts). */
-const SPACE_ORCHESTRATOR_TAG = "vzn:coordinator";
+export const SPACE_ORCHESTRATOR_TAG = "vzn:coordinator";
 const SPACES_DIR = "spaces";
 const DETAIL_MAX_LENGTH = 140;
 
