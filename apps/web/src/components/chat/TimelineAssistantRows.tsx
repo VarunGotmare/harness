@@ -29,12 +29,7 @@ import { extractLeadCards } from "../vzn/leadCards";
 import { extractStatusBlock } from "../vzn/statusList";
 import { VznLeadCards } from "../vzn/VznLeadCards";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
-import {
-  useReportsToLead,
-  VznLeadReplyGuard,
-  VznReplyHoverPill,
-  VznReplyThreadChip,
-} from "../vzn/VznReplyThread";
+import { useReportsToLead, VznReplyHoverPill, VznReplyThreadChip } from "../vzn/VznReplyThread";
 import { VznSentToThreadRow } from "../vzn/VznSentToThreadRow";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -86,37 +81,35 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         {row.replyThreadId === undefined ? null : (
           <VznReplyThreadChip threadId={row.replyThreadId} />
         )}
-        <VznLeadReplyGuard text={text} threadId={row.replyThreadId}>
-          <div data-thread-find-text="true">
-            <AssistantCitationSource
-              messageId={row.message.id}
-              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-              itemKey={row.id}
-              request={ctx.citationRequest}
-              listRef={ctx.listRef}
-            >
-              <ChatMarkdown
-                text={messageText}
-                renderInsights
-                cwd={ctx.markdownCwd}
-                agentDirectories={() =>
-                  ctx.threadRef && row.projectedItem
-                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                    : []
-                }
-                threadRef={ctx.threadRef ?? undefined}
-                isStreaming={Boolean(row.message.streaming)}
-                streamingId={row.message.id}
-                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-                skills={ctx.skills}
-                headingLevelOffset={MESSAGE_HEADING_LEVEL}
-                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-                onRunShellCommand={ctx.onRunShellCommand}
-                onImageExpand={ctx.onImageExpand}
-              />
-            </AssistantCitationSource>
-          </div>
-        </VznLeadReplyGuard>
+        <div data-thread-find-text="true">
+          <AssistantCitationSource
+            messageId={row.message.id}
+            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+            itemKey={row.id}
+            request={ctx.citationRequest}
+            listRef={ctx.listRef}
+          >
+            <ChatMarkdown
+              text={messageText}
+              renderInsights
+              cwd={ctx.markdownCwd}
+              agentDirectories={() =>
+                ctx.threadRef && row.projectedItem
+                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                  : []
+              }
+              threadRef={ctx.threadRef ?? undefined}
+              isStreaming={Boolean(row.message.streaming)}
+              streamingId={row.message.id}
+              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+              skills={ctx.skills}
+              headingLevelOffset={MESSAGE_HEADING_LEVEL}
+              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+              onRunShellCommand={ctx.onRunShellCommand}
+              onImageExpand={ctx.onImageExpand}
+            />
+          </AssistantCitationSource>
+        </div>
         {status === null ? null : (
           <VznLiveStatusCard entries={status.entries} summary={status.summary} />
         )}

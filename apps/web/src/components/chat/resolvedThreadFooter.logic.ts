@@ -1,5 +1,19 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+
+import { isCoordinatorThread } from "../vzn/agents";
+
+/**
+ * Whether the chat reads as a resolved thread ("Resolved this thread", the Reopen banner).
+ * A Space's main chat is never a thread that ends, so it never does, even if an older build
+ * settled it.
+ */
+export function showsResolvedThread(
+  shell: Pick<EnvironmentThreadShell, "settledOverride" | "lineage" | "source"> | null | undefined,
+): boolean {
+  return shell != null && shell.settledOverride === "settled" && !isCoordinatorThread(shell);
+}
 
 export type ResolvedPullRequestState = "open" | "draft" | "merged" | "closed";
 

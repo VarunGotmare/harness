@@ -85,6 +85,8 @@ import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
+import { showsResolvedThread } from "./resolvedThreadFooter.logic";
+import { isCoordinatorThread } from "../vzn/agents";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
 function actionErrorMessage(error: unknown): string {
@@ -245,8 +247,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     lastVisitedAt: activeThreadLastVisitedAt,
     latestRunCompletedAt: activeLatestRun?.completedAt ?? null,
   });
-  const activeThreadSettled =
-    serverConfigLoaded && activeThreadShell?.settledOverride === "settled";
+  const activeThreadSettled = serverConfigLoaded && showsResolvedThread(activeThreadShell);
   const unsettleThreadMutation = useOrchestrationCommand(
     threadEnvironment.unsettle,
     { reportFailure: false },
@@ -709,6 +710,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     "thread.settle": () => {
       if (!threadTriagePermitted(environmentId)) return false;
       if (!activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+      // A Space's main chat never resolves; the server refuses it too.
+      if (isCoordinatorThread(activeThreadShell)) return;
       if (activeThreadSettled) {
         void handleUnsettleActiveThread();
         return;

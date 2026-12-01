@@ -2477,6 +2477,71 @@ it.effect("explicit settle clears snooze atomically and stays idempotent after r
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("never resolves a Space's main chat and lists ones an older build resolved", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const create = (threadId: ThreadId) =>
+      orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`create:${threadId}`),
+        threadId,
+        projectId: ProjectId.make("project:space"),
+        title: "Space",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const tagAsMainChat = (threadId: ThreadId) =>
+      orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make(`tag:${threadId}`),
+        threadId,
+        tag: "vzn:coordinator",
+        tagged: true,
+      });
+
+    const mainChat = ThreadId.make("thread:space-main-chat");
+    yield* create(mainChat);
+    yield* tagAsMainChat(mainChat);
+    const refused = yield* Effect.exit(
+      orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-space-main-chat"),
+        threadId: mainChat,
+      }),
+    );
+    assert.isTrue(Exit.isFailure(refused));
+    assert.deepInclude(yield* projections.getThreadShell(mainChat), {
+      settledOverride: null,
+      settledAt: null,
+    });
+    assert.deepEqual(yield* projections.getSettledSpaceMainChatIds(), []);
+
+    // A main chat settled before this guard existed is found so the server can reopen it.
+    const settledEarlier = ThreadId.make("thread:space-main-chat-settled");
+    yield* create(settledEarlier);
+    yield* orchestrator.dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make("settle-before-tag"),
+      threadId: settledEarlier,
+    });
+    yield* tagAsMainChat(settledEarlier);
+    assert.deepEqual(yield* projections.getSettledSpaceMainChatIds(), [settledEarlier]);
+    yield* orchestrator.dispatch({
+      type: "thread.unsettle",
+      commandId: CommandId.make("reopen-space-main-chat"),
+      threadId: settledEarlier,
+      reason: "user",
+    });
+    assert.deepEqual(yield* projections.getSettledSpaceMainChatIds(), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps a snooze when a live question is cancelled or an approval is answered", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

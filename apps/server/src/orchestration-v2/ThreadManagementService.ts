@@ -77,6 +77,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
+import { isSpaceOrchestrator } from "./spaceUpdates.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
@@ -1374,7 +1375,8 @@ const make = Effect.gen(function* () {
     "orchestrationV2.threadManagement.settleThread",
   )(function* (input) {
     const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
-    if (shell != null && shell.activeRunId !== null) {
+    // A Space's main chat never settles; the dispatch below refuses it with the reason.
+    if (shell != null && shell.activeRunId !== null && !isSpaceOrchestrator(shell)) {
       yield* settleAfterRun({
         projectId: shell.projectId,
         threadId: shell.id,
