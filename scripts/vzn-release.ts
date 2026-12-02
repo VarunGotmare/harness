@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
-// Usage: node scripts/vzn-release.ts <version> [--upload | --publish]. No flag is a dry run.
+// Usage: node scripts/vzn-release.ts <version> [--upload | --publish | --ci-check]. No flag is a dry run.
 // --upload sends this machine's build to a draft release; run it on the Mac and on Windows.
 // --publish makes the draft public once both are on it. Drafts are invisible to installed apps.
+// --ci-check only checks that CI passed on this checkout's commit, which every build needs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -13,6 +14,9 @@ const args = process.argv.slice(2);
 const version = args.find((arg) => !arg.startsWith("--"))?.replace(/^v/, "");
 const upload = args.includes("--upload");
 const publish = args.includes("--publish");
+const ciCheckOnly = args.includes("--ci-check");
+// CI runs where the source lives, which is not where releases are hosted.
+const sourceRepo = process.env.VZN_SOURCE_REPO ?? "YuvrajxGarg/harness";
 
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
   console.error("Usage: node scripts/vzn-release.ts <version like 0.4.0> [--upload | --publish]");
@@ -63,6 +67,57 @@ function localFiles() {
 function feedVersion(file: string) {
   const match = /^version:\s*(\S+)/m.exec(NodeFS.readFileSync(file, "utf8"));
   return match?.[1];
+}
+
+function git(gitArgs: string[]) {
+  return NodeChildProcess.spawnSync("git", gitArgs, { encoding: "utf8" }).stdout.trim();
+}
+
+// A release is only as good as the commit it was built from, so that commit must be the one CI
+// tested: committed, pushed, and with every CI job finished and passing.
+function requireGreenCi() {
+  if (git(["status", "--porcelain", "--untracked-files=no"]) !== "") {
+    console.error(
+      "This checkout has uncommitted changes, so CI never tested this build. Commit and push first.",
+    );
+    process.exit(1);
+  }
+  const sha = git(["rev-parse", "HEAD"]);
+  // Only CI's own runs count: this release's workflow also runs on the commit.
+  const result = gh(
+    [
+      "api",
+      `repos/${sourceRepo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1`,
+      "--jq",
+      ".workflow_runs[0] // null | {status, conclusion, url: .html_url}",
+    ],
+    { allowFailure: true },
+  );
+  if (result.status !== 0) {
+    console.error(`Could not read CI for ${sha} on ${sourceRepo}.\n${result.stderr}`);
+    process.exit(1);
+  }
+  const run = JSON.parse(result.stdout || "null") as {
+    status: string;
+    conclusion: string | null;
+    url: string;
+  } | null;
+  if (run === null) {
+    console.error(`CI has not run on ${sha} on ${sourceRepo}. Push it and wait for CI.`);
+    process.exit(1);
+  }
+  if (run.status !== "completed" || run.conclusion !== "success") {
+    console.error(
+      `CI is ${run.conclusion ?? run.status} on ${sha}: ${run.url}\nRelease from a commit whose CI passed.`,
+    );
+    process.exit(1);
+  }
+  console.log(`CI passed on ${sha.slice(0, 7)}: ${run.url}`);
+}
+
+if (ciCheckOnly) {
+  requireGreenCi();
+  process.exit(0);
 }
 
 if (publish) {
@@ -153,6 +208,7 @@ function verifyMacSignature(zipName: string) {
   }
 }
 if (platforms.includes("mac")) verifyMacSignature(`VZN-${version}-arm64.zip`);
+requireGreenCi();
 
 const toUpload = platforms.flatMap((platform) => required[platform]);
 
@@ -167,9 +223,7 @@ if (!upload) {
 const existing = readRelease();
 const paths = toUpload.map((name) => NodePath.join(releaseDir, name));
 if (!existing) {
-  const commit = NodeChildProcess.spawnSync("git", ["rev-parse", "--short", "HEAD"], {
-    encoding: "utf8",
-  }).stdout.trim();
+  const commit = git(["rev-parse", "--short", "HEAD"]);
   gh([
     "release",
     "create",

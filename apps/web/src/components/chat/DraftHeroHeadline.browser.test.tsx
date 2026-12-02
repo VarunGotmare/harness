@@ -74,6 +74,17 @@ it("the new-thread project picker follows the manual sidebar project order", asy
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
   const trigger = document.querySelector<HTMLElement>("[data-draft-project-trigger]");
   if (!trigger) throw new Error("The draft project picker did not render.");
+  // On CI a modal layer has sometimes covered the page here (#58, #73, #74) and was never
+  // reproduced locally. It is not what this test checks, so name it in the log and close it.
+  const blocker = await vi
+    .waitFor(() => {
+      if (document.querySelector("[data-base-ui-inert]")) throw new Error("covered");
+    }, 5000)
+    .then(() => null, describeOpenLayers);
+  if (blocker !== null) {
+    console.warn(`A modal layer covered the page before the picker opened: ${blocker}`);
+    await userEvent.keyboard("{Escape}");
+  }
   await userEvent.click(page.elementLocator(trigger));
   await expect.element(page.getByRole("option", { name: "beta" })).toBeVisible();
 
@@ -92,3 +103,14 @@ it("the new-thread project picker follows the manual sidebar project order", asy
     ]);
   });
 });
+
+function describeOpenLayers() {
+  const layers = document.querySelectorAll(
+    "[role=dialog],[role=alertdialog],[role=menu],[role=listbox]",
+  );
+  return (
+    [...layers]
+      .map((layer) => `${layer.getAttribute("role")}: ${(layer.textContent ?? "").slice(0, 80)}`)
+      .join(" | ") || "unnamed"
+  );
+}

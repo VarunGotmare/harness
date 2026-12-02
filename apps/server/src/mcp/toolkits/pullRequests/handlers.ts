@@ -496,6 +496,27 @@ const make = Effect.gen(function* () {
   const forgeFailure = (error: { readonly message: string }) =>
     new PullRequestForgeError({ detail: error.message, cause: error });
 
+  // A merge before CI finishes, or past a red check, lands code nothing tested. Auto-merge
+  // waits for the host's required checks instead.
+  const refuseUnfinishedChecks = Effect.fnUntraced(function* (
+    ref: PullRequestRef,
+    accepted: ReadonlyArray<string>,
+  ) {
+    const detail = yield* pullRequests
+      .detail({ ...ref, allowStale: false })
+      .pipe(Effect.mapError(forgeFailure));
+    const checks = checksSummary(detail.checks);
+    if (checks.pending > 0 || checks.incomplete === true)
+      return yield* new PullRequestForgeError({
+        detail: `PR #${ref.number}'s checks have not finished. Wait for them with pull_request_watch, or merge with auto.`,
+      });
+    const failed = checks.failed.filter((name) => !accepted.includes(name));
+    if (failed.length > 0)
+      return yield* new PullRequestForgeError({
+        detail: `PR #${ref.number} has failed checks: ${failed.join(", ")}. Fix them, or name them in acceptFailedChecks if the user said to merge anyway.`,
+      });
+  });
+
   // Layers below the target are pinned to the heads read here; the host refuses if any moved.
   const stackMergeScope = Effect.fnUntraced(function* (
     ref: PullRequestRef,
@@ -1366,6 +1387,7 @@ const make = Effect.gen(function* () {
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const { target, ref } = yield* locate(input);
+        if (input.auto !== true) yield* refuseUnfinishedChecks(ref, input.acceptFailedChecks ?? []);
         const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
         yield* pullRequests
           .runAction({

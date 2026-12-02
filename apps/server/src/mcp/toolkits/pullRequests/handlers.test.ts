@@ -1132,6 +1132,34 @@ describe("source control tools", () => {
     }),
   );
 
+  it.effect("refuses to merge while checks run or after one failed", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      let checks: PullRequestDetail["checks"] = detail.checks;
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        pullRequests: {
+          detail: () => Effect.succeed({ ...detail, checks }),
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+          summary: () => Effect.succeed({ state: "merged" } as never),
+        },
+      });
+      const merge = (input: { readonly acceptFailedChecks?: ReadonlyArray<string> } = {}) =>
+        harness.call("pull_request_merge", { expectedHeadSha: "abc123", ...input });
+
+      const running = yield* merge().pipe(Effect.flip);
+      expect(running.message).toContain("checks have not finished");
+
+      checks = detail.checks.filter((check) => check.status !== "pending" && !check.placeholder);
+      const failed = yield* merge({ acceptFailedChecks: ["Lint"] }).pipe(Effect.flip);
+      expect(failed.message).toContain("failed checks: E2E");
+      expect(actions).toEqual([]);
+
+      yield* merge({ acceptFailedChecks: ["Lint", "E2E"] });
+      expect(actions).toMatchObject([{ number: 42, action: "merge", expectedHeadSha: "abc123" }]);
+    }),
+  );
+
   it.effect("a stack merge pins every open layer up to the PR", () =>
     Effect.gen(function* () {
       const actions: Array<PullRequestActionInput> = [];
@@ -1161,6 +1189,7 @@ describe("source control tools", () => {
                     layer(43, "open", "ddd"),
                   ],
                 }),
+          detail: () => Effect.succeed({ ...detail, checks: [] }),
           runAction: (input) => Effect.sync(() => void actions.push(input)),
           summary: () => Effect.succeed({ state: "merged" } as never),
         },
