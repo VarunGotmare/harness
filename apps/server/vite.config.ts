@@ -8,7 +8,8 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
-import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
+import { weightedShardSequencer } from "../../scripts/lib/weighted-shard-sequencer.ts";
+import shardWeights from "./src/testUtils/shardWeights.json" with { type: "json" };
 
 // NSIS install time tracks file count, not bytes.
 import {
@@ -173,7 +174,7 @@ export default mergeConfig(
     test: {
       // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes.
       fileParallelism: false,
-      sequence: { sequencer: WeightedShardSequencer },
+      sequence: { sequencer: weightedShardSequencer(shardWeights) },
       setupFiles: [
         "./src/testUtils/gitConfig.setup.ts",
         "./src/testUtils/managedServiceEnv.setup.ts",
