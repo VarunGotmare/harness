@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import {
+  mergeApprovalRows,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
@@ -36,10 +37,11 @@ import {
   MinusIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { Fragment, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
 import { serverEnvironment } from "../../state/server";
+import { cn } from "../../lib/utils";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -75,7 +77,106 @@ export function SecretRequestCard(props: {
       />
     );
   }
+  if (item.approval !== undefined) {
+    return (
+      <PendingApproval environmentId={props.environmentId} item={item} approval={item.approval} />
+    );
+  }
   return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
+}
+
+function PendingApproval(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+  readonly approval: NonNullable<SecretRequestItem["approval"]>;
+}) {
+  const { item, approval } = props;
+  const messages = useMessages();
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "answer merge approval",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const send = async (reply: SecretRequestReply) => {
+    const input = secretRequestAnswerInput(item, reply);
+    if (input === null || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
+      inFlight.current = false;
+      setSubmitting(false);
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result), messages));
+    }
+  };
+  const link = secretRequestLink(item);
+  return (
+    <section
+      data-v2-item-type={item.type}
+      aria-label={item.label}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-sm font-medium text-foreground">{item.label}</p>
+        <p className="text-sm wrap-anywhere text-muted-foreground">{approval.title}</p>
+      </div>
+      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        {mergeApprovalRows(approval, messages).map((row) => (
+          <Fragment key={row.key}>
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className={cn("wrap-anywhere text-foreground", row.mono && "font-mono text-xs/5")}>
+              {row.value}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-muted-foreground">
+          <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
+          <T>For this pull request and commit only, once</T>
+        </p>
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          {link !== null ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              render={<a href={link.href} target="_blank" rel="noopener noreferrer" />}
+            >
+              <T>View</T>
+              <ExternalLinkIcon aria-hidden />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            disabled={submitting}
+            onClick={() => void send({ type: "decline" })}
+          >
+            <T>Decline</T>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={submitting}
+            onClick={() => void send({ type: "approve" })}
+          >
+            <T>Merge</T>
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];

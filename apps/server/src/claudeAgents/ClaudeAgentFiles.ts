@@ -606,7 +606,7 @@ export const LEAD_REPLY_INSTRUCTIONS = [
   `Cards are fenced \`${LEAD_CARD_FENCE}\` blocks of one-line JSON, plain text only. t = thread id, "a|b" = pick one:
 - after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix loader","threadId":"t"}]}
 - thread finished: {"type":"done","threadId":"t","result":"one line","pr":"https://github.com/o/r/pull/57"}. pr takes only a pull request URL; another github.com page goes in "link":"https://github.com/o/r/releases/tag/v1"
-- decision: {"type":"needs_you","threadId":"t","question":"…","options":["Merge","Wait"]}, optional link
+- decision: {"type":"needs_you","threadId":"t","question":"…","options":["Ship","Wait"]}, optional link
 - numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]}
 - long details, in a .md or .html project file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"}
 - review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…"}
@@ -620,6 +620,7 @@ For status, a \`${SPACE_STATUS_FENCE}\` block, which stays live: {"summary":"…
 export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
   "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
   "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a live card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  "pull_request_merge shows the user a Merge card itself and waits for their click, so post no needs_you card for a merge. Pass method and no auto.",
 ].join("\n\n");
 
 function projectNotesInstructions(notes: {

@@ -31,6 +31,8 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import * as AddedFolderIdentities from "../project/AddedFolderIdentities.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -114,6 +116,8 @@ const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
     Layer.mergeAll(
       Layer.mock(ProjectService.ProjectService)({}),
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+      Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({ isSpace: () => false }),
+      Layer.mock(SecretRequests.SecretRequests)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       Layer.mock(GitManager.GitManager)({}),
       Layer.mock(Orchestrator.OrchestratorV2)({}),
@@ -2031,6 +2035,8 @@ it.effect(
               McpToolAccessTestkit.liveThreadsLayer,
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({ isSpace: () => false }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: (projectId) => Effect.succeed(!/noForge|[sS]pace/u.test(projectId)),
                 folderRepositories: (projectId) =>

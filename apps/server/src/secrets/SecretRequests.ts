@@ -6,18 +6,23 @@ import {
   CommandId,
   SecretRef,
   SecretRequestError,
+  type OrchestrationV2MergeApproval,
   type OrchestrationV2TurnItem,
   type ProjectId,
+  type ProviderInstanceId,
   type SecretReference,
   type SecretRequestAnswerInput,
   type ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Mac from "effect/crypto/Mac";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -53,7 +58,10 @@ const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
 /** The answer's value per field, or undefined when it does not answer exactly those fields. */
 function answerValues(
   item: SecretRequestItem,
-  answer: Exclude<SecretRequestAnswerInput["answer"], { readonly type: "decline" }>,
+  answer: Exclude<
+    SecretRequestAnswerInput["answer"],
+    { readonly type: "decline" } | { readonly type: "approve" }
+  >,
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
   if (item.fields === undefined)
     return "secret" in answer ? [[undefined, answer.secret]] : undefined;
@@ -69,10 +77,30 @@ function answerValues(
   return entries;
 }
 
+const APPROVAL_TIMEOUT = Duration.minutes(10);
+const APPROVAL_POLL_INTERVAL = Duration.millis(500);
+
+export type ApprovalOutcome = "approved" | "declined" | "cancelled" | "timed_out";
+
 export class SecretRequests extends Context.Service<
   SecretRequests,
   {
     readonly answer: (input: SecretRequestAnswerInput) => Effect.Effect<void, SecretRequestError>;
+    /**
+     * Asks the user, on a card only their own app can answer, to allow exactly `approval`. Waits
+     * for the answer. An approval is for this call alone: nothing else can find or reuse it, and
+     * a stopped run, a restart, a timeout or a dropped call closes the card unanswered.
+     */
+    readonly requestApproval: (input: {
+      readonly threadId: ThreadId;
+      readonly providerInstanceId: ProviderInstanceId;
+      /** Never used before, so no earlier card's answer can count. */
+      readonly requestId: string;
+      readonly label: string;
+      readonly reason: string;
+      readonly url: string;
+      readonly approval: OrchestrationV2MergeApproval;
+    }) => Effect.Effect<ApprovalOutcome, SecretRequestError>;
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
       readonly turnItemId: string;
@@ -178,10 +206,18 @@ const make = Effect.gen(function* () {
     if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
+    const { approval } = item;
+    if (
+      input.answer.type === "approve"
+        ? approval === undefined
+        : input.answer.type !== "decline" && approval !== undefined
+    ) {
+      return yield* new SecretRequestError({ reason: "approval_mismatch" });
+    }
     // Create before recording so racing answers cannot overwrite values or show saved before storage.
     // Existing values on pending cards finish earlier saves whose recording failed.
     const values =
-      input.answer.type === "decline"
+      input.answer.type === "decline" || input.answer.type === "approve"
         ? undefined
         : input.answer.type === "reference" && item.fields === undefined
           ? [[undefined, yield* readReference(input.answer.reference)] as const]
@@ -211,7 +247,7 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = values === undefined ? "declined" : "saved";
+    const secretStatus = input.answer.type === "decline" ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
@@ -226,6 +262,7 @@ const make = Effect.gen(function* () {
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
+        ...(approval === undefined ? {} : { approval }),
         secretStatus,
       })
       .pipe(
@@ -235,7 +272,7 @@ const make = Effect.gen(function* () {
           values !== undefined ? removeAnswered(input.threadId, item) : Effect.void,
         ),
       );
-    if (values === undefined) return;
+    if (secretStatus === "declined") return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
     const recorded = yield* threadManagement
       .getThreadRecords(input.threadId, ["turnItems"], {
@@ -249,6 +286,81 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
   }, answerLock.withPermits(1));
+
+  const requestApproval: SecretRequests["Service"]["requestApproval"] = Effect.fn(
+    "SecretRequests.requestApproval",
+  )(function* (input) {
+    const { threadId } = input;
+    const failed = (cause: unknown) => new SecretRequestError({ reason: "load_failed", cause });
+    const read = Effect.suspend(() =>
+      threadManagement.getThreadRecords(threadId, ["runs", "turnItems"], {
+        turnItemTypes: ["secret_request"],
+        messageRoles: [],
+      }),
+    ).pipe(Effect.mapError(failed));
+    const run = ThreadManagementService.latestActiveRun(yield* read);
+    if (
+      run === undefined ||
+      run.rootNodeId === null ||
+      run.providerInstanceId !== input.providerInstanceId
+    ) {
+      return yield* new SecretRequestError({ reason: "agent_stopped" });
+    }
+    const runId = run.id;
+    const nodeId = run.rootNodeId;
+    const turnItemId = TurnItemId.make(`turn-item:approval:${input.requestId}`);
+    const record = (secretStatus: "pending" | "cancelled") =>
+      threadManagement
+        .dispatch({
+          type: "secret_request.record",
+          commandId: CommandId.make(`approval:${input.requestId}:${secretStatus}`),
+          threadId,
+          runId,
+          nodeId,
+          turnItemId,
+          label: input.label,
+          reason: input.reason,
+          url: input.url,
+          approval: input.approval,
+          secretStatus,
+        })
+        .pipe(Effect.mapError(failed));
+    const closeCard = record("cancelled").pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not close an approval card", { error: error.message }),
+      ),
+    );
+    const wait = Effect.gen(function* () {
+      while (true) {
+        const records = yield* read;
+        const current = records.runs.find((candidate) => candidate.id === runId);
+        // A stopped or restarted run no longer speaks for what was asked, also when approved.
+        if (
+          current === undefined ||
+          ThreadManagementService.isTerminalRunStatus(current.status) ||
+          current.rootNodeId !== nodeId
+        ) {
+          return "cancelled" as const;
+        }
+        const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
+        if (item?.type === "secret_request" && item.secretStatus !== "pending") {
+          return item.secretStatus === "saved" ? ("approved" as const) : item.secretStatus;
+        }
+        yield* Effect.sleep(APPROVAL_POLL_INTERVAL);
+      }
+    });
+    const outcome = yield* Effect.acquireUseRelease(
+      record("pending"),
+      () => wait.pipe(Effect.timeoutOption(APPROVAL_TIMEOUT)),
+      (_, exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) && exit.value.value !== "cancelled"
+          ? Effect.void
+          : closeCard,
+    );
+    const status = Option.getOrElse(outcome, () => "timed_out" as const);
+    yield* Effect.annotateCurrentSpan({ "approval.status": status });
+    return status;
+  });
 
   const savedRef: SecretRequests["Service"]["savedRef"] = Effect.fn("SecretRequests.savedRef")(
     function* (input) {
@@ -444,7 +556,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({ answer, requestApproval, savedRef, consume, saveToFile, savePasted });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

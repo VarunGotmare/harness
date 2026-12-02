@@ -12,6 +12,7 @@ import {
   type PullRequestActivity,
   type PullRequestListInput,
   type PullRequestDetail,
+  SecretRequestError,
   type PullRequestRef,
   type PullRequestReviewGuideResult,
   type ThreadPullRequestLink,
@@ -35,6 +36,8 @@ import {
   type PullRequestTestThread,
   v2PullRequestThread,
 } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as AddedFolderIdentities from "../../../project/AddedFolderIdentities.ts";
+import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
@@ -146,6 +149,8 @@ function makeLink(
   };
 }
 
+const SPACE_ROOT = "/vzn/projects/spaces/demo";
+
 interface HarnessOptions {
   readonly thread?: PullRequestTestThread | null;
   readonly project?: OrchestrationProjectShell | null;
@@ -158,6 +163,8 @@ interface HarnessOptions {
     PullRequestOperationError
   >;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly folders?: ReadonlyArray<AddedFolderIdentities.AddedFolder>;
+  readonly approve?: SecretRequests.SecretRequests["Service"]["requestApproval"];
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
@@ -215,6 +222,13 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     Layer.mock(PullRequestService.PullRequestService)({
       addressedProject: () => Effect.succeed(project ?? undefined),
       ...options.pullRequests,
+    }),
+    Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({
+      check: () => Effect.sync(() => options.folders ?? []),
+      isSpace: (workspaceRoot) => workspaceRoot === SPACE_ROOT,
+    }),
+    Layer.mock(SecretRequests.SecretRequests)({
+      requestApproval: options.approve ?? (() => Effect.die("asked the user")),
     }),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
@@ -1147,38 +1161,71 @@ describe("source control tools", () => {
     name: repository.split("/")[1]!,
   });
   const spaceMainChat = { ...makeThread([]), tags: ["vzn:coordinator"] };
+  const HEAD = "c0ffee1234567890abcdef1234567890abcdef12";
+  const OTHER_HEAD = "0000000000000000000000000000000000000000";
+  const readyDetail = {
+    ...detail,
+    headSha: HEAD,
+    checks: detail.checks.filter((check) => check.name === "CI"),
+  };
+  const addedFolder = (
+    repository: string,
+    state: AddedFolderIdentities.AddedFolder["state"] = "ok",
+    current = repository,
+  ): AddedFolderIdentities.AddedFolder => ({
+    path: `/repos/${repository}`,
+    saved: state === "unknown" ? null : identityNamed(repository),
+    current: identityNamed(current),
+    state,
+  });
+  type ApprovalInput = Parameters<SecretRequests.SecretRequests["Service"]["requestApproval"]>[0];
   const spaceHarness = (input: {
-    readonly thread: PullRequestTestThread;
+    readonly thread?: PullRequestTestThread;
     readonly repositories?: ReadonlyArray<string>;
+    readonly folders?: ReadonlyArray<AddedFolderIdentities.AddedFolder>;
     readonly actions?: Array<PullRequestActionInput>;
-    readonly detail?: PullRequestDetail;
-    readonly project?: OrchestrationProjectShell;
-  }) =>
-    makeHarness({
-      thread: input.thread,
-      project: input.project ?? makeProject(null),
+    readonly asked?: Array<ApprovalInput>;
+    readonly approve?: SecretRequests.SecretRequests["Service"]["requestApproval"];
+    readonly detail?: () => PullRequestDetail & { readonly headSha: string };
+    readonly rootIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+    readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  }) => {
+    const repositories = input.repositories ?? ["Acme/Web", "Acme/Api"];
+    return makeHarness({
+      thread: input.thread ?? spaceMainChat,
+      project: { ...makeProject(input.rootIdentity ?? null), workspaceRoot: SPACE_ROOT },
+      folders: input.folders ?? repositories.map((name) => addedFolder(name)),
+      approve: (request) => {
+        input.asked?.push(request);
+        return input.approve?.(request) ?? Effect.succeed("approved");
+      },
       pullRequests: {
         folderRepositories: () =>
           Effect.succeed(
-            (input.repositories ?? ["Acme/Web", "Acme/Api"]).map((name) => ({
+            repositories.map((name) => ({
               ...makeProject(identityNamed(name)),
               workspaceRoot: `/repos/${name}`,
             })),
           ),
-        detail: () =>
-          Effect.succeed(
-            input.detail ?? { ...detail, checks: detail.checks.filter((c) => c.name === "CI") },
-          ),
+        detail: () => Effect.sync(() => input.detail?.() ?? readyDetail),
         activity: () => Effect.succeed(activity),
         runAction: (action) => Effect.sync(() => void input.actions?.push(action)),
         summary: () => Effect.succeed({ state: "merged" } as never),
+        ...input.pullRequests,
       },
     });
+  };
+  const apiMerge = {
+    url: "https://github.com/acme/api/pull/7",
+    expectedHeadSha: HEAD,
+    method: "squash",
+  } as const;
 
-  it.effect("merges and reads a PR in any repository of the Space from its main chat", () =>
+  it.effect("merges a PR of any of the Space's repositories once the user allows exactly it", () =>
     Effect.gen(function* () {
       const actions: Array<PullRequestActionInput> = [];
-      const harness = yield* spaceHarness({ thread: spaceMainChat, actions });
+      const asked: Array<ApprovalInput> = [];
+      const harness = yield* spaceHarness({ actions, asked });
       for (const named of [
         { url: "https://github.com/Acme/Api/pull/7" },
         { repository: "acme/api", number: 7 },
@@ -1186,7 +1233,8 @@ describe("source control tools", () => {
       ]) {
         const merged = yield* harness.call("pull_request_merge", {
           ...named,
-          expectedHeadSha: "abc123",
+          expectedHeadSha: HEAD,
+          method: "squash",
         });
         expect(merged).toMatchObject({ repository: "acme/api", number: 7, state: "merged" });
         expect(yield* harness.call("pull_request_read", named)).toMatchObject({
@@ -1195,6 +1243,26 @@ describe("source control tools", () => {
         });
       }
       expect(actions).toHaveLength(3);
+      // Full access changes nothing, and one answer never covers the next merge.
+      expect(spaceMainChat.runtimeMode).toBe("full-access");
+      expect(asked).toHaveLength(3);
+      expect(new Set(asked.map(({ threadId }) => threadId))).toEqual(new Set([THREAD_ID]));
+      expect(asked[0]).toMatchObject({
+        providerInstanceId: "codex",
+        label: "Merge acme/api #7?",
+        reason: "Add tools",
+        url: "https://github.com/Acme/Api/pull/7",
+        approval: {
+          type: "merge",
+          host: "github.com",
+          repository: "acme/api",
+          number: 7,
+          title: "Add tools",
+          baseBranch: "main",
+          headSha: HEAD,
+          method: "squash",
+        },
+      });
       for (const action of actions) {
         expect(action).toMatchObject({
           projectId: PROJECT_ID,
@@ -1202,46 +1270,313 @@ describe("source control tools", () => {
           repository: "acme/api",
           number: 7,
           action: "merge",
-          expectedHeadSha: "abc123",
+          expectedHeadSha: HEAD,
+          mergeMethod: "squash",
         });
       }
     }),
   );
 
-  it.effect("keeps a Space main chat's merges inside the Space and behind finished checks", () =>
+  it.effect("merges nothing when the user declines, the card closes, or nobody answers", () =>
     Effect.gen(function* () {
       const actions: Array<PullRequestActionInput> = [];
-      const harness = yield* spaceHarness({ thread: spaceMainChat, actions });
+      for (const answer of [
+        Effect.succeed("declined" as const),
+        Effect.succeed("cancelled" as const),
+        Effect.succeed("timed_out" as const),
+        Effect.fail(new SecretRequestError({ reason: "agent_stopped" })),
+      ]) {
+        const harness = yield* spaceHarness({ actions, approve: () => answer });
+        const error = yield* harness.call("pull_request_merge", apiMerge).pipe(Effect.flip);
+        expect(error.message).toContain("nothing was merged");
+      }
+      expect(actions).toEqual([]);
+    }),
+  );
+
+  it.effect("checks the head, base, checks, state and Space again after the user allows", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      for (const changed of [
+        { headSha: OTHER_HEAD },
+        { baseBranch: "release" },
+        { isDraft: true },
+        { state: "closed" },
+        { checks: [{ name: "CI", status: "pending", description: null, url: null }] },
+        { checks: [{ name: "New", status: "failure", description: null, url: null }] },
+      ]) {
+        let current = readyDetail;
+        const harness = yield* spaceHarness({
+          actions,
+          detail: () => current,
+          approve: () =>
+            Effect.sync(() => {
+              current = { ...readyDetail, ...changed } as typeof readyDetail;
+              return "approved";
+            }),
+        });
+        yield* harness.call("pull_request_merge", apiMerge).pipe(Effect.flip);
+      }
+      const folders = [addedFolder("Acme/Api")];
+      const removed = yield* spaceHarness({
+        actions,
+        folders,
+        approve: () =>
+          Effect.sync(() => {
+            folders.length = 0;
+            return "approved";
+          }),
+      });
+      const error = yield* removed.call("pull_request_merge", apiMerge).pipe(Effect.flip);
+      expect(error.message).toContain("not in one of this Space's repositories");
+      expect(actions).toEqual([]);
+    }),
+  );
+
+  it.effect("shows each stack layer, and refuses a stack that moved while the user was asked", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const asked: Array<ApprovalInput> = [];
+      let lower = OTHER_HEAD;
+      const stack = () =>
+        Effect.succeed({
+          id: "stack-1",
+          number: 3,
+          url: "https://github.com/acme/api/stacks/3",
+          base: "main",
+          layers: [
+            { number: 6, title: "Lower", state: "open", headSha: lower, headBranch: "lower" },
+            { number: 7, title: "Upper", state: "open", headSha: HEAD, headBranch: "upper" },
+          ],
+        } as const);
+      const harness = yield* spaceHarness({ actions, asked, pullRequests: { stack } });
+      yield* harness.call("pull_request_merge", { ...apiMerge, stack: true });
+      const expectedStackHeads = [
+        { number: 6, headSha: OTHER_HEAD },
+        { number: 7, headSha: HEAD },
+      ];
+      expect(asked[0]?.approval.layers).toEqual([
+        { title: "Lower", ...expectedStackHeads[0] },
+        { title: "Upper", ...expectedStackHeads[1] },
+      ]);
+      expect(actions).toMatchObject([{ stackNumber: 3, expectedStackHeads }]);
+
+      const moving = yield* spaceHarness({
+        actions,
+        pullRequests: { stack },
+        approve: () =>
+          Effect.sync(() => {
+            lower = "1".repeat(40);
+            return "approved";
+          }),
+      });
+      const error = yield* moving
+        .call("pull_request_merge", { ...apiMerge, stack: true })
+        .pipe(Effect.flip);
+      expect(error.message).toContain("stack changed");
+      expect(actions).toHaveLength(1);
+    }),
+  );
+
+  it.effect("names the failed checks the user would merge past", () =>
+    Effect.gen(function* () {
+      const asked: Array<ApprovalInput> = [];
+      const harness = yield* spaceHarness({
+        asked,
+        detail: () => ({
+          ...readyDetail,
+          checks: detail.checks.filter(({ name }) => name === "Lint" || name === "CI"),
+        }),
+      });
+      const failed = yield* harness.call("pull_request_merge", apiMerge).pipe(Effect.flip);
+      expect(failed.message).toContain("failed checks: Lint");
+      expect(asked).toEqual([]);
+      yield* harness.call("pull_request_merge", {
+        ...apiMerge,
+        acceptFailedChecks: ["Lint", "Never ran"],
+      });
+      expect(asked[0]?.approval.acceptedFailedChecks).toEqual(["Lint"]);
+    }),
+  );
+
+  it.effect("asks the user nothing for a merge a Space main chat may not make", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const asked: Array<ApprovalInput> = [];
+      const harness = yield* spaceHarness({ actions, asked });
+      const refused = (input: object, from = harness) =>
+        from.call("pull_request_merge", input as never).pipe(
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const { url, method, expectedHeadSha } = apiMerge;
       for (const named of [
         { url: "https://github.com/other/repo/pull/7" },
         { url: "https://github.example.test/acme/api/pull/7" },
         { repository: "other/api", number: 7 },
         { repository: "repo", number: 7 },
       ]) {
-        const error = yield* harness
-          .call("pull_request_merge", { ...named, expectedHeadSha: "abc123" })
-          .pipe(Effect.flip);
-        expect(error.message).toContain("not in one of this Space's repositories");
+        expect(yield* refused({ ...named, method, expectedHeadSha })).toContain(
+          "not in one of this Space's repositories",
+        );
       }
-      const unnamed = yield* harness
-        .call("pull_request_merge", { number: 7, expectedHeadSha: "abc123" })
-        .pipe(Effect.flip);
-      expect(unnamed.message).toContain("Several of this Space's repositories match");
-
-      const unchecked = yield* spaceHarness({ thread: spaceMainChat, actions, detail });
-      const pending = yield* unchecked
-        .call("pull_request_merge", {
-          url: "https://github.com/acme/api/pull/7",
-          expectedHeadSha: "abc123",
-        })
-        .pipe(Effect.flip);
-      expect(pending.message).toContain("checks have not finished");
-
+      expect(yield* refused({ number: 7, method, expectedHeadSha })).toContain(
+        "Several of this Space's repositories match",
+      );
+      expect(yield* refused({ ...apiMerge, auto: true })).toContain("auto is not available");
+      expect(yield* refused({ url, expectedHeadSha })).toContain("Pass method");
+      for (const short of ["c0ffee1", HEAD.slice(0, 39), "main"]) {
+        expect(yield* refused({ ...apiMerge, expectedHeadSha: short })).toContain("40-character");
+      }
+      expect(yield* refused({ ...apiMerge, expectedHeadSha: OTHER_HEAD })).toContain(
+        "The head is now",
+      );
+      for (const other of [{ number: 8 }, { repository: "acme/web" }]) {
+        expect(yield* refused({ ...apiMerge, ...other })).toContain("different PR");
+      }
+      const unchecked = yield* spaceHarness({
+        actions,
+        asked,
+        detail: () => ({ ...readyDetail, checks: detail.checks }),
+      });
+      const pending = yield* refused(apiMerge, unchecked);
+      expect(pending).toContain("checks have not finished");
+      expect(pending).not.toContain("auto");
       const create = yield* harness
         .call("pull_request_create", { title: "A", body: "B" })
         .pipe(Effect.flip);
       expect(create.message).toContain("not a repository");
+      expect(asked).toEqual([]);
       expect(actions).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps to the Space's folders when its own folder was made a repository", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const child = {
+        ...spaceMainChat,
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      // A main chat that drops its tag, or a child, gains nothing either.
+      for (const thread of [spaceMainChat, makeThread([]), child]) {
+        const harness = yield* spaceHarness({
+          thread,
+          actions,
+          rootIdentity: identityNamed("other/planted"),
+        });
+        for (const named of [
+          { url: "https://github.com/other/repo/pull/7" },
+          { repository: "other/repo", number: 7 },
+          { url: "https://github.com/other/planted/pull/7" },
+          { repository: "other/planted", number: 7 },
+          { number: 7 },
+        ]) {
+          yield* harness
+            .call("pull_request_merge", {
+              ...named,
+              expectedHeadSha: HEAD,
+              method: "squash",
+            })
+            .pipe(Effect.flip);
+          yield* harness
+            .call("pull_request_update", { ...named, title: "x" } as never)
+            .pipe(Effect.flip);
+        }
+      }
+      const main = yield* spaceHarness({ rootIdentity: identityNamed("other/planted") });
+      const create = yield* main
+        .call("pull_request_create", { title: "A", body: "B" })
+        .pipe(Effect.flip);
+      expect(create.message).toContain("not a repository");
+      expect(actions).toEqual([]);
+    }),
+  );
+
+  it.effect("changes PRs only in folders the user added, as the repositories they were then", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const asked: Array<ApprovalInput> = [];
+      // Read from the checkouts: a planted folder, and one whose remote an agent replaced.
+      const harness = yield* spaceHarness({
+        actions,
+        asked,
+        repositories: ["Acme/Web", "victim/any", "victim/upstream", "Acme/Old"],
+        folders: [
+          addedFolder("Acme/Web"),
+          addedFolder("Acme/Api", "changed", "victim/upstream"),
+          addedFolder("Acme/Old", "unknown"),
+        ],
+      });
+      const refused = (repository: string) => {
+        const named = { url: `https://github.com/${repository}/pull/7` };
+        return Effect.forEach(
+          [
+            harness.call("pull_request_merge", {
+              ...named,
+              expectedHeadSha: HEAD,
+              method: "squash",
+            }),
+            harness.call("pull_request_update", { ...named, title: "x" }),
+            harness.call("pull_request_respond", { ...named, body: "x" }),
+            harness.call("pull_request_review", { ...named, verdict: "comment", body: "x" }),
+            harness.call("ci_rerun", named),
+          ],
+          (call) =>
+            call.pipe(
+              Effect.flip,
+              Effect.map(({ message }) => message),
+            ),
+        );
+      };
+      for (const message of yield* refused("victim/any")) {
+        expect(message).toContain("not in one of this Space's repositories (Acme/Web)");
+      }
+      for (const repository of ["victim/upstream", "Acme/Api"]) {
+        for (const message of yield* refused(repository)) {
+          expect(message).toContain("changed since the user added it");
+        }
+      }
+      for (const message of yield* refused("Acme/Old")) {
+        expect(message).toContain("remove it and add it again");
+      }
+      expect(asked).toEqual([]);
+      expect(actions).toEqual([]);
+      // Reading stays open to every folder.
+      expect(
+        yield* harness.call("pull_request_read", { url: "https://github.com/victim/any/pull/7" }),
+      ).toMatchObject({ repository: "victim/any" });
+      yield* harness.call("pull_request_merge", {
+        number: 7,
+        expectedHeadSha: HEAD,
+        method: "squash",
+      });
+      expect(actions).toMatchObject([{ repository: "acme/web", number: 7 }]);
+    }),
+  );
+
+  it.effect("keeps the host of a Space main chat's own PR", () =>
+    Effect.gen(function* () {
+      const onHost = (host: string) => ({
+        ...spaceMainChat,
+        branchPullRequest: {
+          projectId: PROJECT_ID,
+          repository: "acme/web",
+          number: 9,
+          url: `https://${host}/acme/web/pull/9`,
+        },
+      });
+      const own = yield* spaceHarness({ thread: onHost("github.com") });
+      expect(yield* own.call("pull_request_read", {})).toMatchObject({
+        url: "https://github.com/acme/web/pull/9",
+      });
+      const elsewhere = yield* spaceHarness({ thread: onHost("github.example.test") });
+      const error = yield* elsewhere.call("pull_request_read", {}).pipe(Effect.flip);
+      expect(error.message).toContain("not in one of this Space's repositories");
     }),
   );
 
@@ -1270,7 +1605,7 @@ describe("source control tools", () => {
       // A URL is no way past the project's host either.
       const elsewhere = yield* spaceHarness({
         thread: makeThread([]),
-        project: makeProject(),
+        rootIdentity: identityNamed("acme/web"),
         actions,
       });
       const error = yield* elsewhere

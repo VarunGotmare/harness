@@ -23,6 +23,7 @@ import type { ServerSettings } from "@t3tools/contracts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { PullRequestOperationError } from "@t3tools/contracts";
 
+import * as AddedFolderIdentities from "../project/AddedFolderIdentities.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
@@ -362,6 +363,9 @@ function makeService(input: {
               return Option.fromNullishOr(input.projects.find((p) => p.id === projectId));
             }),
         }),
+        Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({
+          isSpace: (workspaceRoot) => workspaceRoot.startsWith("/spaces/"),
+        }),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
           resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
         }),
@@ -502,6 +506,49 @@ it.effect("reads and acts on a Space's folder repositories from their own checko
       [["team/web", 42]],
     );
     assert.deepStrictEqual((yield* service.list({ projectId, state: "open" })).entries, []);
+  }),
+);
+
+it.effect("works from a Space's added folder before any other checkout of the repository", () =>
+  Effect.gen(function* () {
+    const provider = SourceControlProviderKind.make("github");
+    const elsewhere = project({
+      id: "elsewhere",
+      title: "web",
+      workspaceRoot: "/elsewhere/web",
+      repository: "team/web",
+    });
+    const space = {
+      ...project({ id: "space", title: "Space", workspaceRoot: "/spaces/demo" }),
+      trackedFolders: [
+        { path: "/spaces/demo/planted", name: "planted", discovered: true as const },
+        { path: "/repos/web", name: "web" },
+      ],
+    };
+    const cwds: Array<string> = [];
+    const service = yield* makeService({
+      projects: [elsewhere, space],
+      providers: [
+        fakePullRequestProvider(provider, {
+          getChangeRequest: ({ cwd }) =>
+            Effect.suspend(() => {
+              cwds.push(cwd);
+              return Effect.die("read");
+            }),
+        }),
+      ],
+      // The Space's own folder and a folder planted in it claim the same repository.
+      resolveRepositoryIdentity: () => Effect.succeed(elsewhere.repositoryIdentity!),
+    });
+    yield* service
+      .detail({
+        projectId: "space" as ProjectId,
+        host: "github.com",
+        repository: "team/web",
+        number: 42,
+      })
+      .pipe(Effect.exit);
+    assert.deepStrictEqual(cwds, ["/repos/web"]);
   }),
 );
 

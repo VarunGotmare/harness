@@ -1,9 +1,11 @@
 import {
   CommandId,
   NonNegativeInt,
+  type OrchestrationV2MergeApproval,
   type ProviderApprovalPushHooks,
   type PullRequestActivity,
   PullRequestListCursors,
+  type PullRequestMergeMethod,
   type PullRequestRef,
   type PullRequestReviewCommentDraft,
   type PullRequestCheck,
@@ -26,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import { isSpaceOrchestrator } from "../../../orchestration-v2/spaceUpdates.ts";
+import * as AddedFolderIdentities from "../../../project/AddedFolderIdentities.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
@@ -40,6 +43,7 @@ import {
   ownPullRequestRepositories,
   pullRequestSyncKey,
 } from "../../../pullRequest/pullRequestSyncKey.ts";
+import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import { sourceControlDefinitions } from "../../../sourceControl/sourceControlDefinitions.ts";
 import {
   normalizeThreadPullRequestKey,
@@ -342,6 +346,9 @@ const pushHooksQuestion = (
   return `Push ${branch} and run this repository's ${named} (contents ${key})?`;
 };
 
+const repositoryName = ({ repositoryIdentity: identity }: OrchestrationProjectShell) =>
+  sourceControlDefinitions.repositorySelector(identity) ?? identity?.canonicalKey ?? "";
+
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -350,6 +357,8 @@ const make = Effect.gen(function* () {
   const git = yield* GitManager.GitManager;
 
   const projects = yield* ProjectService.ProjectService;
+  const addedFolders = yield* AddedFolderIdentities.AddedFolderIdentities;
+  const secretRequests = yield* SecretRequests.SecretRequests;
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
@@ -506,6 +515,7 @@ const make = Effect.gen(function* () {
   const refuseUnfinishedChecks = Effect.fnUntraced(function* (
     ref: PullRequestRef,
     accepted: ReadonlyArray<string>,
+    mayAuto: boolean,
   ) {
     const detail = yield* pullRequests
       .detail({ ...ref, allowStale: false })
@@ -513,13 +523,14 @@ const make = Effect.gen(function* () {
     const checks = checksSummary(detail.checks);
     if (checks.pending > 0 || checks.incomplete === true)
       return yield* new PullRequestForgeError({
-        detail: `PR #${ref.number}'s checks have not finished. Wait for them with pull_request_watch, or merge with auto.`,
+        detail: `PR #${ref.number}'s checks have not finished. Wait for them with pull_request_watch${mayAuto ? ", or merge with auto" : ""}.`,
       });
     const failed = checks.failed.filter((name) => !accepted.includes(name));
     if (failed.length > 0)
       return yield* new PullRequestForgeError({
         detail: `PR #${ref.number} has failed checks: ${failed.join(", ")}. Fix them, or name them in acceptFailedChecks if the user said to merge anyway.`,
       });
+    return { detail, acceptedFailedChecks: checks.failed };
   });
 
   // Layers below the target are pinned to the heads read here; the host refuses if any moved.
@@ -536,6 +547,7 @@ const make = Effect.gen(function* () {
         detail: `PR #${ref.number} is not in a stack this host can merge. Merge it without stack.`,
       });
     const expectedStackHeads: Array<{ readonly number: number; readonly headSha: string }> = [];
+    const layers: Array<NonNullable<OrchestrationV2MergeApproval["layers"]>[number]> = [];
     for (const layer of stack.layers.slice(0, end + 1)) {
       if (layer.state === "merged") continue;
       const headSha =
@@ -550,8 +562,13 @@ const make = Effect.gen(function* () {
           detail: `The host did not report PR #${layer.number}'s head, so the stack cannot be pinned. Try again.`,
         });
       expectedStackHeads.push({ number: layer.number, headSha });
+      layers.push({
+        number: layer.number,
+        ...(layer.title === undefined ? {} : { title: layer.title }),
+        headSha,
+      });
     }
-    return { stackNumber: stack.number, expectedStackHeads };
+    return { scope: { stackNumber: stack.number, expectedStackHeads }, layers };
   });
 
   /** A login or org/team, matched to the host's own reviewer id. */
@@ -620,42 +637,26 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
-  /**
-   * The PR a Space's main chat names, in one of the repositories of the Space's folders. Those
-   * are all it reaches: another repository, however it is named, is refused.
-   */
-  const resolveInSpace = Effect.fn("PullRequestsToolkit.resolveInSpace")(function* (
+  /** The PR `named` points to in these repositories, once for each URL it could be. */
+  const matchIn = Effect.fnUntraced(function* (
     named: PullRequestTarget,
+    repositories: ReadonlyArray<OrchestrationProjectShell>,
     project: OrchestrationProjectShell,
   ) {
-    const repositories = yield* pullRequests
-      .folderRepositories(project.id)
-      .pipe(Effect.mapError(forgeFailure));
-    const names = repositories.map(
-      ({ repositoryIdentity: identity }) =>
-        sourceControlDefinitions.repositorySelector(identity) ?? identity?.canonicalKey ?? "",
-    );
-    const known = names.length === 0 ? "none" : names.join(", ");
-    const outside = () =>
-      new PullRequestForgeError({
-        detail: `This PR is not in one of this Space's repositories (${known}). Ask the user to act on it on its host.`,
-      });
     if (named.url !== undefined) {
       const target = yield* resolveTarget({ url: named.url }, project);
-      if (projectForPullRequest(repositories, target, undefined) === undefined) {
-        return yield* outside();
-      }
-      return target;
+      return projectForPullRequest(repositories, target, undefined) === undefined ? [] : [target];
     }
     const wanted = named.repository?.toLowerCase();
     const matches: Array<ResolvedTarget> = [];
-    for (const [index, repository] of repositories.entries()) {
-      const name = names[index]!.toLowerCase();
+    for (const repository of repositories) {
+      const ownName = repositoryName(repository);
+      const name = ownName.toLowerCase();
       // A bare name is the last part of owner/repo.
       const full =
         wanted === undefined ||
         (!wanted.includes("/") && name.slice(name.lastIndexOf("/") + 1) === wanted)
-          ? names[index]!
+          ? ownName
           : named.repository!;
       if (!full.includes("/") && full.toLowerCase() !== name) continue;
       const target = yield* resolveTarget(
@@ -670,20 +671,96 @@ const make = Effect.gen(function* () {
         matches.push(target.value);
       }
     }
+    return matches;
+  });
+
+  /**
+   * The PR a Space's main chat names, in one of the repositories of the Space's folders. Those
+   * are all it reaches: another repository, however it is named, is refused. Changes reach only
+   * the folders the user added, as the repositories they were then: an agent can make a folder
+   * or edit a remote.
+   */
+  const resolveInSpace = Effect.fn("PullRequestsToolkit.resolveInSpace")(function* (
+    named: PullRequestTarget,
+    project: OrchestrationProjectShell,
+    mode: "read" | "write",
+  ) {
+    const repositories = yield* pullRequests
+      .folderRepositories(project.id)
+      .pipe(Effect.mapError(forgeFailure));
+    const folders =
+      mode === "read"
+        ? []
+        : yield* addedFolders.check(project).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestForgeError({
+                  detail: "The Space's folders could not be checked. Try again.",
+                  cause,
+                }),
+            ),
+          );
+    const seenAs = (folder: AddedFolderIdentities.AddedFolder) =>
+      [folder.saved, folder.current].flatMap((identity) => {
+        if (identity === null) return [];
+        // The host's kind as the service learned it, for the same repository.
+        const provider =
+          repositories.find(
+            ({ repositoryIdentity }) => repositoryIdentity?.canonicalKey === identity.canonicalKey,
+          )?.repositoryIdentity?.provider ?? identity.provider;
+        return [
+          {
+            ...project,
+            workspaceRoot: folder.path,
+            repositoryIdentity: { ...identity, ...(provider === undefined ? {} : { provider }) },
+          },
+        ];
+      });
+    const allowed =
+      mode === "read"
+        ? repositories
+        : folders
+            .filter(({ state }) => state === "ok")
+            .flatMap((folder) => seenAs(folder)[0] ?? []);
+    const names = [...new Set(allowed.map(repositoryName))];
+    const known = names.length === 0 ? "none" : names.join(", ");
+    const matches = yield* matchIn(named, allowed, project);
     if (matches.length === 1) return matches[0]!;
-    if (matches.length === 0) return yield* outside();
+    if (matches.length > 1) {
+      return yield* new PullRequestForgeError({
+        detail: `Several of this Space's repositories match (${known}). Pass the PR's full url, or repository as owner/repo.`,
+      });
+    }
+    for (const folder of folders) {
+      if (folder.state === "ok") continue;
+      if ((yield* matchIn(named, seenAs(folder), project)).length === 0) continue;
+      return yield* new PullRequestForgeError({
+        detail:
+          folder.state === "changed"
+            ? `The git remote of ${folder.path} changed since the user added it, so PRs there can't be changed from this chat. Ask the user to check the remote, then remove the folder and add it again in VZN's project settings.`
+            : `VZN has no saved repository for ${folder.path}, so PRs there can't be changed from this chat. Ask the user to remove it and add it again in VZN's project settings.`,
+      });
+    }
     return yield* new PullRequestForgeError({
-      detail: `Several of this Space's repositories match (${known}). Pass the PR's full url, or repository as owner/repo.`,
+      detail: `This PR is not in one of this Space's repositories (${known}). Ask the user to act on it on its host.`,
     });
   });
 
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
-  const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
+  const locate = Effect.fn("PullRequestsToolkit.locate")(function* (
+    input: ThreadPullRequestInput,
+    mode: "read" | "write",
+  ) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
-    const project = yield* projectOf(thread, PullRequestForgeError);
-    if (project === undefined) {
+    const addressed = yield* projectOf(thread, PullRequestForgeError);
+    if (addressed === undefined) {
       return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
     }
+    // Any agent can make the Space's own folder a repository, so that one names nothing.
+    const project = addedFolders.isSpace(addressed.workspaceRoot)
+      ? { ...addressed, repositoryIdentity: null }
+      : addressed;
+    const spaceMainChat = isSpaceOrchestrator(thread);
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
     const opened =
@@ -706,16 +783,14 @@ const make = Effect.gen(function* () {
           ? { number: input.number, repository: input.repository ?? branchRepository }
           : branchPullRequest === null
             ? null
-            : { number: branchPullRequest.number, repository: branchPullRequest.repository };
+            : spaceMainChat
+              ? { url: branchPullRequest.url }
+              : { number: branchPullRequest.number, repository: branchPullRequest.repository };
     if (named === null) return yield* new PullRequestBranchHasNoneError();
     const target = yield* Effect.gen(function* () {
-      // A Space's own folder is usually no repository, so nothing about it names a host.
-      if (project.repositoryIdentity == null && isSpaceOrchestrator(thread)) {
-        return yield* resolveInSpace(named, project);
-      }
+      if (spaceMainChat) return yield* resolveInSpace(named, project, mode);
       const resolved = yield* resolveTarget(named, project);
-      // A URL reaches no further than repository and number do, unless it is in a folder of the
-      // Space this main chat leads.
+      // A URL reaches no further than repository and number do.
       if (
         named.url !== undefined &&
         projectForPullRequest([project], resolved, undefined) === undefined &&
@@ -725,13 +800,25 @@ const make = Effect.gen(function* () {
             project.repositoryIdentity.provider,
           ) !== resolved.host)
       ) {
-        if (isSpaceOrchestrator(thread)) return yield* resolveInSpace(named, project);
         return yield* new PullRequestForgeError({
           detail: "This PR is not on the host of this thread's project.",
         });
       }
       return resolved;
     });
+    if (input.url !== undefined) {
+      const repository = input.repository?.toLowerCase();
+      if (
+        (input.number !== undefined && input.number !== target.number) ||
+        (repository !== undefined &&
+          repository !== target.repository.toLowerCase() &&
+          !target.repository.toLowerCase().endsWith(`/${repository}`))
+      ) {
+        return yield* new PullRequestForgeError({
+          detail: "url names a different PR than repository and number. Pass only url.",
+        });
+      }
+    }
     const ref: PullRequestRef = {
       projectId: project.id,
       host: target.host,
@@ -749,6 +836,115 @@ const make = Effect.gen(function* () {
       if (summary.headBranch !== thread.branch) return yield* new PullRequestBranchHasNoneError();
     }
     return { thread, project, target, ref };
+  });
+
+  /** What a Space's main chat would merge, read now: everything the user is asked to allow. */
+  const spaceMerge = Effect.fn("PullRequestsToolkit.spaceMerge")(function* (
+    input: {
+      readonly expectedHeadSha: string;
+      readonly stack?: boolean | undefined;
+    } & ThreadPullRequestInput,
+    method: PullRequestMergeMethod,
+    accepted: ReadonlyArray<string>,
+  ) {
+    const { target, ref } = yield* locate(input, "write");
+    const { detail, acceptedFailedChecks } = yield* refuseUnfinishedChecks(ref, accepted, false);
+    if (detail.state !== "open" || detail.isDraft) {
+      return yield* new PullRequestForgeError({
+        detail: `PR #${ref.number} is ${detail.state === "open" ? "a draft" : detail.state}, so it can't be merged.`,
+      });
+    }
+    if (detail.headSha?.toLowerCase() !== input.expectedHeadSha.toLowerCase()) {
+      return yield* new PullRequestForgeError({
+        detail: `The head is now ${detail.headSha ?? "unknown"}, not ${input.expectedHeadSha}. Review the new commits first.`,
+      });
+    }
+    const stack = input.stack === true ? yield* stackMergeScope(ref, input) : null;
+    const approval: OrchestrationV2MergeApproval = {
+      type: "merge",
+      host: target.host,
+      repository: target.repository,
+      number: target.number,
+      title: detail.title,
+      baseBranch: detail.baseBranch,
+      headSha: detail.headSha,
+      method,
+      ...(acceptedFailedChecks.length === 0 ? {} : { acceptedFailedChecks }),
+      ...(stack === null ? {} : { layers: stack.layers }),
+    };
+    return { target, ref, approval, scope: stack?.scope ?? {} };
+  });
+
+  /** Asks the user to allow exactly this merge, in every permission mode, then checks it again. */
+  const approvedSpaceMerge = Effect.fn("PullRequestsToolkit.approvedSpaceMerge")(function* (
+    input: Parameters<typeof spaceMerge>[0] & {
+      readonly method?: PullRequestMergeMethod | undefined;
+      readonly auto?: boolean | undefined;
+      readonly acceptFailedChecks?: ReadonlyArray<string> | undefined;
+    },
+  ) {
+    if (input.auto === true) {
+      return yield* new PullRequestForgeError({
+        detail: "auto is not available in a Space's main chat: the user approves the exact commit.",
+      });
+    }
+    const { method } = input;
+    if (method === undefined) {
+      return yield* new PullRequestForgeError({
+        detail: "Pass method: the user approves it with the merge.",
+      });
+    }
+    if (!/^[0-9a-f]{40}$/i.test(input.expectedHeadSha)) {
+      return yield* new PullRequestForgeError({
+        detail: "expectedHeadSha must be the full 40-character headSha from pull_request_read.",
+      });
+    }
+    const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
+    if (scope.thread === undefined) return yield* new PullRequestThreadRequiredError();
+    const before = yield* spaceMerge(input, method, input.acceptFailedChecks ?? []);
+    const { approval } = before;
+    const outcome = yield* secretRequests
+      .requestApproval({
+        threadId: scope.thread.threadId,
+        providerInstanceId: scope.thread.providerInstanceId,
+        requestId: yield* random.uuidV4().pipe(Effect.orDie),
+        label: `Merge ${approval.repository} #${approval.number}?`,
+        reason: approval.title,
+        url: before.target.url,
+        approval,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new PullRequestForgeError({
+              detail: `The user could not be asked, so nothing was merged: ${cause.message}`,
+              cause,
+            }),
+        ),
+      );
+    if (outcome !== "approved") {
+      return yield* new PullRequestForgeError({
+        detail:
+          outcome === "declined"
+            ? "The user declined this merge, so nothing was merged. Do not ask again unless they say so."
+            : "The user did not approve this merge, so nothing was merged.",
+      });
+    }
+    const after = yield* spaceMerge(input, method, approval.acceptedFailedChecks ?? []);
+    const pinned = (merge: typeof after) =>
+      JSON.stringify([
+        merge.ref,
+        merge.approval.baseBranch,
+        merge.approval.layers?.map(({ number, headSha }) => [number, headSha]),
+        merge.scope,
+      ]);
+    if (pinned(after) !== pinned(before)) {
+      return yield* new PullRequestForgeError({
+        detail:
+          "The PR's base or stack changed while the user was asked, so nothing was merged. Read it again, then ask again.",
+      });
+    }
+    return after;
   });
 
   const identityOf = (target: ResolvedTarget) => ({
@@ -1179,7 +1375,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const cursor =
           input.cursor === undefined ? undefined : yield* readCursors.decode(input.cursor);
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "read");
         // A cursor continues the one section it came from, with that read's options.
         const sections: ReadonlyArray<PullRequestReadSection> =
           cursor === undefined
@@ -1250,7 +1446,7 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         if (
-          project.repositoryIdentity == null &&
+          (project.repositoryIdentity == null || addedFolders.isSpace(project.workspaceRoot)) &&
           thread.worktreePath === null &&
           isSpaceOrchestrator(thread)
         ) {
@@ -1376,7 +1572,7 @@ const make = Effect.gen(function* () {
             detail: "Pass title, body, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "write");
         if (input.title !== undefined || input.body !== undefined) {
           yield* pullRequests
             .update({
@@ -1432,7 +1628,7 @@ const make = Effect.gen(function* () {
             detail: "resolved needs reviewThreadId.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "write");
         const reviewThreadId = input.reviewThreadId;
         if (input.body !== undefined) {
           yield* (
@@ -1471,7 +1667,7 @@ const make = Effect.gen(function* () {
               "Approving needs expectedHeadSha: the headSha pull_request_read reported for the commits you reviewed.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "write");
         const comments = yield* reviewComments(ref, input.comments ?? []);
         yield* pullRequests
           .submitReview({
@@ -1489,9 +1685,15 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
-        if (input.auto !== true) yield* refuseUnfinishedChecks(ref, input.acceptFailedChecks ?? []);
-        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
+        const thread = yield* requireThread(PullRequestForgeError, undefined);
+        const approved = isSpaceOrchestrator(thread) ? yield* approvedSpaceMerge(input) : undefined;
+        const { target, ref } = approved ?? (yield* locate(input, "write"));
+        if (approved === undefined && input.auto !== true) {
+          yield* refuseUnfinishedChecks(ref, input.acceptFailedChecks ?? [], true);
+        }
+        const stack =
+          approved?.scope ??
+          (input.stack === true ? (yield* stackMergeScope(ref, input)).scope : {});
         yield* pullRequests
           .runAction({
             ...ref,
@@ -1509,7 +1711,7 @@ const make = Effect.gen(function* () {
     ),
     ci_logs: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "read");
         const checks = yield* pullRequests
           .checkLogs({
             ...ref,
@@ -1522,7 +1724,7 @@ const make = Effect.gen(function* () {
     ),
     ci_rerun: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { thread, target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locate(input, "write");
         const checks = yield* pullRequests
           .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
           .pipe(Effect.mapError(forgeFailure));

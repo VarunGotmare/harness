@@ -26,6 +26,8 @@ export const SecretRequestAnswerInput = Schema.Struct({
       values: Schema.Record(Schema.String, TrimmedNonEmptyString),
     }),
     Schema.Struct({ type: Schema.Literal("decline") }),
+    /** A request with `approval`: the user allows exactly what the card shows, once. */
+    Schema.Struct({ type: Schema.Literal("approve") }),
     /** Read once through a configured secret provider; only servers advertising `secretRequestReferences` accept it. */
     Schema.Struct({ type: Schema.Literal("reference"), reference: SecretReference }),
   ]),
@@ -47,6 +49,7 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
   not_found: "This secret request no longer exists.",
   already_answered: "This secret request was already answered.",
   fields_mismatch: "This request asks for different values. Update the app and try again.",
+  approval_mismatch: "This request needs a different kind of answer. Update the app and try again.",
   agent_stopped: "The agent that asked has stopped, so this secret can't be used.",
   store_failed: "Could not store the secret.",
   reference_unreadable: "Could not read the secret from the secret provider.",

@@ -40,6 +40,8 @@ import {
   PullRequestUrlUnavailableError,
   PullRequestRepositoryInvalidError,
 } from "../../../pullRequest/pullRequestTarget.ts";
+import * as AddedFolderIdentities from "../../../project/AddedFolderIdentities.ts";
+import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 
@@ -50,7 +52,12 @@ const dependencies = [
   ProjectService.ProjectService,
 ];
 
-const forgeDependencies = [...dependencies, PullRequestService.PullRequestService];
+const forgeDependencies = [
+  ...dependencies,
+  PullRequestService.PullRequestService,
+  AddedFolderIdentities.AddedFolderIdentities,
+  SecretRequests.SecretRequests,
+];
 
 const guideDependencies = [
   ...dependencies,
@@ -791,7 +798,7 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
 
 const MergePullRequestTool = Tool.make("pull_request_merge", {
   description:
-    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed.",
+    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed. From a Space's main chat it needs method, has no auto, and asks the user itself.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,
