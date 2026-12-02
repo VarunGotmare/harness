@@ -178,6 +178,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
+  claudeAgentBuiltInTools,
+  claudeAgentOfThread,
   claudeInstructionSectionsForThread,
   listClaudeAgents,
   type VznInstructionSection,
@@ -316,17 +318,25 @@ function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
-// A Space main chat lives for days and re-reads its whole context on every call, so on a 1M
-// model it compacts far sooner than Claude's default; a smaller window the user set still wins.
-export const SPACE_MAIN_CHAT_COMPACT_WINDOW = 200_000;
+// A Space main chat lives for days and a delegated thread runs hundreds of calls, and both re-read
+// their whole context on every call, so on a 1M model they compact far sooner than Claude's
+// default; a smaller window the user set still wins.
+export const EARLY_COMPACT_WINDOW = 200_000;
+
+/** A Space main chat or a delegated thread, which compact at EARLY_COMPACT_WINDOW. */
+export function compactsEarly(
+  thread: Pick<OrchestrationV2AppThread, "lineage" | "tags" | "delegatedFrom">,
+): boolean {
+  return isSpaceOrchestrator(thread) || isDelegatedAppThread(thread);
+}
 
 /** The compaction window for a thread, from the user's ("" is Claude's default). */
-export function capAutoCompactWindow(window: string, spaceMainChat: boolean): string {
-  if (!spaceMainChat) return window;
+export function capAutoCompactWindow(window: string, compactEarly: boolean): string {
+  if (!compactEarly) return window;
   const tokens = Number(window);
-  return window !== "" && tokens > 0 && tokens <= SPACE_MAIN_CHAT_COMPACT_WINDOW
+  return window !== "" && tokens > 0 && tokens <= EARLY_COMPACT_WINDOW
     ? window
-    : String(SPACE_MAIN_CHAT_COMPACT_WINDOW);
+    : String(EARLY_COMPACT_WINDOW);
 }
 
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
@@ -2530,6 +2540,7 @@ export function claudeQueryEnvironment(
   appThread: Pick<OrchestrationV2AppThread, "lineage">,
   subagentPromptCacheTtl: "5m" | "1h" | undefined,
   resume = false,
+  lean = false,
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
@@ -2545,7 +2556,21 @@ export function claudeQueryEnvironment(
       : {}),
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
+    ...(lean && environment.ENABLE_CLAUDEAI_MCP_SERVERS === undefined
+      ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" }
+      : {}),
   };
+}
+
+/** Built-in tools a lean delegated thread starts without: it reports to its parent, not a reader. */
+const LEAN_DELEGATED_DISALLOWED_TOOLS = ["Artifact"] as const;
+
+/** A delegated thread skips account connectors and the Artifact tool unless the user chose Everything. */
+export function loadsLean(
+  settings: Pick<ClaudeSettings, "delegatedThreadLoads">,
+  appThread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+): boolean {
+  return isDelegatedAppThread(appThread) && settings.delegatedThreadLoads !== "all";
 }
 
 // Claude Code's auto tool search sends every MCP schema in full while they fit under a share of the
@@ -6530,10 +6555,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
-    spaceMainChat = false,
+    compactEarly = false,
   ) {
     const window = yield* resolveConfiguredCompactWindow(cwd, modelSelection, launchArgSettings);
-    return window === null ? "" : capAutoCompactWindow(window, spaceMainChat);
+    return window === null ? "" : capAutoCompactWindow(window, compactEarly);
   });
 
   /** The window Claude compacts at ("" for its default), or null with auto-compaction off. */
@@ -14559,7 +14584,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
-          const spaceMainChat = isSpaceOrchestrator(turnInput.appThread);
           const [
             appendSystemPromptFileText,
             toolSearchOverride,
@@ -14580,11 +14604,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Effect.provideService(Path.Path, path),
               ),
               listClaudeAgents().pipe(
-                Effect.map(({ agents }) => agents.map(({ name }) => ({ name }))),
+                Effect.map(({ agents }) => agents),
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
               ),
-              spaceMainChat
+              compactsEarly(turnInput.appThread)
                 ? resolveAutoCompactWindow(
                     turnInput.runtimePolicy.cwd,
                     turnInput.modelSelection,
@@ -14627,6 +14651,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (yield* computerUseEnabled)
               ? computerUseServerConfig(yield* HostProcess.ExecutablePath)
               : undefined;
+          const lean = loadsLean(adapterOptions.settings, turnInput.appThread);
           const queryOptionsInput: ClaudeQueryOptionsInput = {
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -14656,8 +14681,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
                 : undefined,
               shouldResume,
+              lean,
             ),
-            tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            ...(lean ? { disallowedTools: LEAN_DELEGATED_DISALLOWED_TOOLS } : {}),
+            // A delegated thread runs as its crew agent, so that agent file's tool list applies.
+            tools:
+              queryPolicy.tools ??
+              (isDelegatedAppThread(turnInput.appThread)
+                ? claudeAgentBuiltInTools(claudeAgentOfThread(crew, turnInput.appThread))
+                : undefined) ??
+              CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),
@@ -14678,7 +14711,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(computerUseServer === undefined ? {} : { computerUseServer }),
             supportedDialogKinds: ["resume_return"],
             ...(agentAppendText === "" ? {} : { appendSystemPromptFileText: agentAppendText }),
-            ...(crew.length === 0 ? {} : { crewAgents: crew }),
+            ...(crew.length === 0 ? {} : { crewAgents: crew.map(({ name }) => ({ name })) }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           };
           const queryOptions = makeClaudeQueryOptions(queryOptionsInput);
@@ -15097,7 +15130,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               querySession.settingsCwd,
               turnInput.modelSelection,
               querySession.launchArgSettings,
-              isSpaceOrchestrator(turnInput.appThread),
+              compactsEarly(turnInput.appThread),
             );
             const context: ActiveClaudeTurnContext = {
               input: turnInput,

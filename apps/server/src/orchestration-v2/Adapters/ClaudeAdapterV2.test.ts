@@ -515,6 +515,31 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
   });
 
+  it("starts a delegated thread without account connectors unless the user chose Everything", () => {
+    const lineage = (relationshipToParent: "subagent" | null) => ({
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent,
+        rootThreadId: ThreadId.make("t"),
+      },
+    });
+    const lean = ClaudeAdapterV2.loadsLean;
+    assert.isTrue(lean({ delegatedThreadLoads: "lean" }, lineage("subagent")));
+    assert.isFalse(lean({ delegatedThreadLoads: "all" }, lineage("subagent")));
+    assert.isFalse(lean({ delegatedThreadLoads: "lean" }, lineage(null)));
+    const connectors = (environment: NodeJS.ProcessEnv, leanThread: boolean) =>
+      ClaudeAdapterV2.claudeQueryEnvironment(
+        environment,
+        lineage("subagent"),
+        undefined,
+        false,
+        leanThread,
+      ).ENABLE_CLAUDEAI_MCP_SERVERS;
+    assert.equal(connectors({}, true), "false");
+    assert.isUndefined(connectors({}, false));
+    assert.equal(connectors({ ENABLE_CLAUDEAI_MCP_SERVERS: "true" }, true), "true");
+  });
+
   it("pins Claude's auto tool search on through flag settings", () => {
     const override = ClaudeAdapterV2.claudeToolSearchOverride;
     for (const value of ["auto", "auto:10", "auto:99.5", "auto:x", "auto:Infinity"]) {
@@ -984,8 +1009,13 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(ClaudeAdapterV2.withDelegatedTaskListLine("/compact", first), "/compact");
   });
 
-  it("compacts a Space main chat sooner unless the user chose a smaller window", () => {
-    const cap = String(ClaudeAdapterV2.SPACE_MAIN_CHAT_COMPACT_WINDOW);
+  it("compacts a Space main chat or delegated thread sooner unless the user chose a smaller window", () => {
+    const lineage = { parentThreadId: null, relationshipToParent: null } as never;
+    const delegated = { parentThreadId: "parent", relationshipToParent: "subagent" } as never;
+    assert.isTrue(ClaudeAdapterV2.compactsEarly({ lineage, tags: ["vzn:coordinator"] }));
+    assert.isTrue(ClaudeAdapterV2.compactsEarly({ lineage: delegated }));
+    assert.isFalse(ClaudeAdapterV2.compactsEarly({ lineage }));
+    const cap = String(ClaudeAdapterV2.EARLY_COMPACT_WINDOW);
     assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", true), cap);
     assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("800000", true), cap);
     assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("150000", true), "150000");

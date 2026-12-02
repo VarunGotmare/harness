@@ -1713,6 +1713,14 @@ describe("OrchestratorMcpService", () => {
   );
 });
 
+// The agents folder is read from CLAUDE_CONFIG_DIR; returns the value it replaced.
+function swapClaudeConfigDir(value: string | undefined): string | undefined {
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  if (value === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = value;
+  return previous;
+}
+
 describe("OrchestratorMcpService provider resolution", () => {
   const parentThreadId = ThreadId.make("thread:mcp-providers-parent");
   const childThreadId = ThreadId.make("thread:mcp-providers-child");
@@ -5762,6 +5770,103 @@ describe("OrchestratorMcpService provider resolution", () => {
       assert.equal(error.code, "invalid_request");
       assert.include(error.message, "Unknown option bogus");
     }),
+  );
+
+  it.effect(
+    "runs a bracket-titled task on its agent file's model when the provider offers it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHome = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-agents-" });
+        yield* fileSystem.makeDirectory(`${claudeHome}/agents`, { recursive: true });
+        for (const [name, model] of [
+          ["scout", "small"],
+          ["sage", "not-offered"],
+        ]) {
+          yield* fileSystem.writeFileString(
+            `${claudeHome}/agents/${name}.md`,
+            `---\nname: ${name}\ndescription: Helps.\nmodel: ${model}\n---\n\nHelp.\n`,
+          );
+        }
+        yield* Effect.acquireRelease(
+          Effect.sync(() => swapClaudeConfigDir(claudeHome)),
+          (previous) => Effect.sync(() => swapClaudeConfigDir(previous)),
+        );
+        const commands: Array<{ readonly modelSelection: { readonly model: string } }> = [];
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            assertProviderInstanceEnabled: () => Effect.void,
+            getThreadRecords: (threadId) =>
+              Effect.succeed(threadId === parentThreadId ? parentProjection([]) : childProjection),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command as never);
+                return {
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      event: {
+                        type: "subagent.updated",
+                        payload: { id: taskId, origin: "app_owned", childThreadId },
+                      },
+                    },
+                  ],
+                } as never;
+              }),
+          }),
+          layerTestWithCodex(),
+          providerRegistryLayer([
+            {
+              ...providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+              models: [
+                { slug: "gpt-5.4", name: "gpt-5.4", isCustom: false, capabilities: null },
+                {
+                  slug: "gpt-5.4-mini",
+                  name: "gpt-5.4-mini",
+                  aliases: ["small"],
+                  isCustom: false,
+                  capabilities: null,
+                },
+              ],
+            },
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          for (const [title, target] of [
+            ["[Scout] Find docs", undefined],
+            ["[Sage] Find docs", undefined],
+            ["Find docs", undefined],
+            ["[Scout] Find docs", { model: "gpt-5.4" }],
+          ] as const) {
+            yield* service
+              .delegateTask(scope, {
+                task: "Find docs.",
+                title,
+                ...(target === undefined ? {} : { target: yield* decodeTarget(target) }),
+                mode: "async",
+                clientRequestId: `${title}-${target?.model ?? "none"}`,
+              })
+              .pipe(Effect.ignore);
+          }
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+        assert.deepEqual(
+          commands.map((command) => command.modelSelection.model),
+          ["gpt-5.4-mini", "gpt-5.4", "gpt-5.4", "gpt-5.4"],
+        );
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 
   it.effect(

@@ -869,6 +869,11 @@ const InstanceIdleCompaction = Schema.Literals(
   INSTANCE_IDLE_COMPACTION_MODES.map((mode) => mode.value),
 );
 
+const DELEGATED_THREAD_LOADS = [
+  { value: "lean", label: "Only what they need" },
+  { value: "all", label: "Everything" },
+] as const;
+
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(
@@ -933,9 +938,29 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    delegatedThreadLoads: Schema.Literals(DELEGATED_THREAD_LOADS.map((mode) => mode.value)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("lean" as const)),
+      Schema.annotateKey({
+        title: "Delegated threads load",
+        description:
+          "Threads an agent hands work to start without your claude.ai connectors and the Artifact tool, so every call in them costs fewer tokens. Choose Everything if those threads need them.",
+        providerSettingsForm: {
+          control: "select",
+          options: DELEGATED_THREAD_LOADS,
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "delegatedThreadLoads",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
