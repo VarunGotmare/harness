@@ -434,6 +434,10 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
   let rowsDepth = 0;
   /** The phone has no footnotes, so one under a list is in it: the indent that keeps it there. */
   let noteWidth = Infinity;
+  /** It is about a list straight under a link definition. */
+  let underDefinition = false;
+  /** The fence being read may be in that. */
+  let inNote = false;
   const kindOf: string[] = [];
   const last = (text: string) => lines.findLastIndex((line) => line.trimEnd().endsWith(text));
   const lastDollars = math ? last("$$") : -1;
@@ -506,6 +510,8 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
             }
           }
         } else if (leaf.kind === "fence") {
+          // There it ends where its indent does.
+          if (inNote && !cursor.blank() && cursor.indent() < noteWidth) lost = true;
           if (muddle && cursor.blank()) lost = true;
           if (rows && (cursor.blank() || cursor.indent() > 3 || STARTS_BLOCK.test(rest)))
             lost = true;
@@ -543,11 +549,22 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       rows = false;
       rowsDepth = 0;
     }
+    if (afterBlank && new Cursor(line).indent() < noteWidth) noteWidth = Infinity;
     if (afterBlank && !isSpace(line[0])) {
       doubt = false;
       noteWidth = Infinity;
+      underDefinition = false;
     }
     afterBlank = false;
+    // A tag here is HTML to the parsers that ended the table.
+    const wasMuddle: boolean = muddle;
+    if (
+      muddle &&
+      line.includes("<") &&
+      !readTags(line, containers.length === 0 ? openTags : [], false)
+    ) {
+      lost = true;
+    }
     // The blocks this line starts.
     let lazy: boolean = paragraph && !all && !table;
     for (;;) {
@@ -609,8 +626,9 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
           rowsDepth = matched;
         }
         if (doubt && indent > 0) lost = true;
-        if (indent >= noteWidth) lost = true;
-        topFence = containers.length === 0 && openTags.length === 0 && !lost && !rows && !muddle;
+        inNote = indent >= noteWidth;
+        topFence =
+          containers.length === 0 && openTags.length === 0 && !lost && !rows && !muddle && !inNote;
         break;
       }
       if (marker === "<") {
@@ -620,9 +638,9 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
         // Some parsers end a table here, and some show a row.
         if (lone && table) {
           muddle = true;
-          readTags(rest, containers.length === 0 ? openTags : [], false);
+          if (!wasMuddle) readTags(rest, containers.length === 0 ? openTags : [], false);
         }
-        if (doubt && (indent > 0 || lone)) lost = true;
+        if ((doubt && (indent > 0 || lone)) || (lone && underDefinition)) lost = true;
         if (html !== undefined && inTable) {
           rows = true;
           if (html[1] !== null && !html[1].test(rest.slice(2))) lost = true;
@@ -653,6 +671,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
         break;
       }
       if (isRule(rest)) {
+        if (cursor.at === 0 && (marker === "*" || marker === "-")) rows = false;
         open(NONE);
         break;
       }
@@ -682,9 +701,11 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
         )
           emptyMarker = true;
         // Whether a list can start straight under a link definition differs too.
-        if (definition && (!one || empty)) {
-          doubt = true;
-          if (rest.includes("<")) lost = true;
+        if (definition && isDigit(marker) && (!one || empty)) {
+          underDefinition = true;
+          noteWidth = Math.min(noteWidth, indent + end + 1);
+          if (empty) doubt = true;
+          else if (rest.includes("<") || !/^\s*\p{L}/u.test(rest.slice(end))) lost = true;
         }
         // Only one of the parsers sees a table here, and a paragraph would go on.
         if (sureTable && tableAt > 0 && (!one || empty)) doubt = true;
@@ -706,7 +727,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       if (note !== null) {
         if (inTable) rows = true;
         // So an indented fence under it may be in what came before.
-        for (const each of leaf.kind === "text" ? containers : []) {
+        for (const each of leaf.kind === "text" && tableAt !== 0 ? containers : []) {
           if (each.kind === "item") noteWidth = Math.min(noteWidth, each.width);
         }
         open(NONE);
@@ -727,7 +748,12 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       if (isTableRule(rest)) {
         if (emptyMarker) lost = true;
         // The phone has no footnotes, so it reads this as a table.
-        if (lazy && containers.some((each) => each.kind === "item" && each.note)) rows = true;
+        if (
+          lazy &&
+          piece.length === 2 &&
+          containers.some((each) => each.kind === "item" && each.note)
+        )
+          rows = true;
         table = !lazy;
         if (piece.length === 2) secondRule = true;
         const heading = piece.at(-2);

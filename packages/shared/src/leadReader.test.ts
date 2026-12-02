@@ -377,6 +377,7 @@ describe("repairs", () => {
     "$$\n~~~\n$$\n\n",
     "| a |\n| - |\n",
     "<p>\n\n<button>\n",
+    "|a|\n|-|\n</pre>\n<span>b\n\n",
     "\u{feff}text\n",
     "text\n<a href='\n<button>\n<a href='\n[a]: b\n]]>\n",
     "text\n1. \n|a|\n|-|\n",
