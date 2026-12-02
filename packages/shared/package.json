@@ -175,6 +175,10 @@
       "types": "./src/leadBlocks.ts",
       "import": "./src/leadBlocks.ts"
     },
+    "./cardTaps": {
+      "types": "./src/cardTaps.ts",
+      "import": "./src/cardTaps.ts"
+    },
     "./leadCards": {
       "types": "./src/leadCards.ts",
       "import": "./src/leadCards.ts"

@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
@@ -176,7 +177,11 @@ export function getUserQueuedThreadRuns(
       .map((message) => message.id),
   );
   return projection.runs.filter(
-    (run) => run.status === "queued" && !automaticCompletionMessageIds.has(run.userMessageId),
+    (run) =>
+      run.status === "queued" &&
+      !automaticCompletionMessageIds.has(run.userMessageId) &&
+      // The card shows a tap. Only a paused queue lists it, to be resumed or removed.
+      (run.queueHeld === true || !isCardTapMessageId(run.userMessageId)),
   );
 }
 

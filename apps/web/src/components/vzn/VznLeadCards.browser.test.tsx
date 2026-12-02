@@ -1,12 +1,15 @@
 import "~/index.css";
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { LeadCard } from "@t3tools/shared/leadCards";
+import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { useRightPanelStore } from "../../rightPanelStore";
+import { environmentThreadDetails } from "../../state/threads";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { VznLeadCards } from "./VznLeadCards";
 
@@ -36,7 +39,7 @@ const cards: ReadonlyArray<LeadCard> = [
 ];
 
 it("shows a lead's cards and sends a picked option as the person", async () => {
-  const onSendAppMessage = vi.fn(async (_message: string) => undefined);
+  const onSendAppMessage = vi.fn(async (_message: string, _messageId?: string) => undefined);
   const ctx = {
     threadRef: scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("lead")),
     activeThreadEnvironmentId: EnvironmentId.make("env"),
@@ -47,7 +50,7 @@ it("shows a lead's cards and sends a picked option as the person", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={ctx}>
       <div className="max-w-xl p-4">
-        <VznLeadCards cards={cards} />
+        <VznLeadCards sourceId="reply" cards={cards} />
       </div>
     </TimelineRowCtx.Provider>,
   );
@@ -57,7 +60,11 @@ it("shows a lead's cards and sends a picked option as the person", async () => {
   expect(text).toContain("PRs merged");
 
   await screen.getByRole("button", { name: "Keep it" }).click();
-  expect(onSendAppMessage).toHaveBeenCalledWith("Delete the old domain? Keep it");
+  expect(onSendAppMessage).toHaveBeenCalledWith(
+    expect.stringMatching(/"Keep it" on your card "Delete the old domain\?"/),
+    expect.stringMatching(/^card-choice:1:1:[\w-]+:reply$/),
+  );
+  await expect.element(screen.getByText("You chose: Keep it")).toBeVisible();
 
   await expect.element(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
 
@@ -67,6 +74,89 @@ it("shows a lead's cards and sends a picked option as the person", async () => {
   expect(document.querySelector('[data-lead-card="done"]')?.textContent).not.toContain("Review");
   expect(document.querySelector('[data-lead-card="done"] [data-reply-thread]')).toBeNull();
   expect(onSendAppMessage).toHaveBeenCalledTimes(1);
+});
+
+const question: LeadCard = { type: "needs_you", question: "Merge?", options: ["Merge", "Wait"] };
+
+async function renderDecisions(
+  decisions: ReadonlyArray<LeadCard>,
+  onSendAppMessage: (text: string, messageId?: string) => Promise<void>,
+) {
+  const thread = Atom.make<unknown>(null);
+  const spy = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(thread as never);
+  const registry = AtomRegistry.make();
+  const screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <TimelineRowCtx.Provider value={{ ...leadCtx(), onSendAppMessage }}>
+        <div className="max-w-xl p-4">
+          <VznLeadCards sourceId="reply" cards={decisions} />
+        </div>
+      </TimelineRowCtx.Provider>
+    </RegistryContext.Provider>,
+  );
+  return {
+    screen,
+    /** The thread as the server saved it, with these taps. */
+    save: (runs: ReadonlyArray<object>, ...ids: ReadonlyArray<string>) =>
+      registry.set(thread, {
+        projection: {
+          messages: ids.map((id) => ({ id, role: "user", runId: null })),
+          runs,
+          visibleTurnItems: [],
+        },
+      }),
+    [Symbol.asyncDispose]: async () => {
+      spy.mockRestore();
+      await screen[Symbol.asyncDispose]();
+    },
+  };
+}
+
+it("shows a saved choice on its own card and leaves one with the same question open", async () => {
+  const send = vi.fn(async () => undefined);
+  await using view = await renderDecisions([question, question], send);
+  const tap = "card-choice:1:0:n:reply";
+  view.save([], tap);
+  await expect.element(view.screen.getByText("You chose: Merge")).toBeVisible();
+  const buttons = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[data-lead-card="needs_you"] button')].map(
+      (button) => button.disabled,
+    );
+  expect(buttons()).toEqual([false, false, true, true]);
+  view.save([{ id: "run", userMessageId: tap, status: "cancelled", startedAt: null }], tap);
+  await vi.waitFor(() => expect(buttons()).toEqual([false, false, false, false]));
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("sends a double tap once", async () => {
+  const send = vi.fn(() => new Promise<void>(() => {}));
+  await using view = await renderDecisions([question], send);
+  const merge = view.screen.getByRole("button", { name: "Merge" });
+  (merge.element() as HTMLButtonElement).click();
+  (merge.element() as HTMLButtonElement).click();
+  await expect.element(view.screen.getByText("You chose: Merge")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("opens the card again and says so when the tap was not sent", async () => {
+  const send = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  await using view = await renderDecisions([question], send);
+  const wait = view.screen.getByRole("button", { name: "Wait" });
+  await wait.click();
+  await expect.element(view.screen.getByText("Your choice was not sent. Tap again.")).toBeVisible();
+  await expect.element(wait).toBeEnabled();
+  await wait.click();
+  await expect.element(view.screen.getByText("You chose: Wait")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("shows options past the fourth as text", async () => {
+  const card = decodeLeadCard({ ...question, options: ["A1", "B1", "C1", "D1", "E1", "F1"] });
+  await using view = await renderDecisions([card!], async () => undefined);
+  await expect.element(view.screen.getByText(/E1 · F1/)).toBeVisible();
+  expect(document.querySelectorAll('[data-lead-card="needs_you"] button')).toHaveLength(4);
 });
 
 function leadCtx() {
@@ -89,6 +179,7 @@ it("opens an HTML report in the artifact viewer and Markdown in the files viewer
     <TimelineRowCtx.Provider value={ctx}>
       <div className="max-w-xl p-4">
         <VznLeadCards
+          sourceId="reply"
           cards={[
             {
               type: "report",
@@ -127,6 +218,7 @@ it("keeps a report outside the project as plain text", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
+        sourceId="reply"
         cards={[{ type: "report", title: "Notes", summary: "Elsewhere.", path: "/etc/notes.md" }]}
       />
     </TimelineRowCtx.Provider>,
@@ -143,6 +235,7 @@ it("shows a done card's GitHub link by name and opens it through the shell", asy
     <TimelineRowCtx.Provider value={leadCtx()}>
       <div className="max-w-xl p-4">
         <VznLeadCards
+          sourceId="reply"
           cards={[
             { type: "done", result: "v0.5.11 is out.", link: release },
             { type: "needs_you", question: "Rerun it?", options: ["Yes"], link: run },
@@ -175,6 +268,7 @@ it("shows an agent's review as its own word, with no merge button", async () => 
     <TimelineRowCtx.Provider value={leadCtx()}>
       <div className="max-w-xl p-4">
         <VznLeadCards
+          sourceId="reply"
           cards={[
             {
               type: "review",
@@ -206,6 +300,7 @@ it("never shows a review with a high finding in green", async () => {
   await using _screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
+        sourceId="reply"
         cards={[
           { ...review, high: 1 },
           { ...review, high: 0 },
@@ -221,6 +316,7 @@ it("folds a release's changes", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
+        sourceId="reply"
         cards={[
           {
             type: "release",
@@ -247,6 +343,7 @@ it("tells a screenshot still loading from one that is not available", async () =
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
+        sourceId="reply"
         cards={[
           {
             type: "screenshots",
@@ -270,6 +367,7 @@ it("shows a quiet placeholder for screenshots the server will not serve", async 
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
+        sourceId="reply"
         cards={[
           {
             type: "screenshots",

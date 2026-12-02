@@ -122,7 +122,7 @@ function strictCardMarkdown(value: Json): string | null {
   }
 }
 
-function cardMarkdown(card: Json): string | null {
+function cardMarkdown(card: Json, choice?: number): string | null {
   switch (card.type) {
     case "handoff": {
       const items = list(card.items)
@@ -144,6 +144,8 @@ function cardMarkdown(card: Json): string | null {
       const question = plain(card.question);
       if (!question) return null;
       const options = list(card.options).flatMap((option) => plain(option, 60) ?? []);
+      const chosen = choice === undefined ? undefined : options[choice];
+      if (chosen !== undefined) return `**Needs you:** ${question}\n✓ You chose: ${chosen}`;
       return [`**Needs you:** ${question}`, ...(options.length ? [options.join(" · ")] : [])].join(
         "\n",
       );
@@ -179,13 +181,16 @@ function cardMarkdown(card: Json): string | null {
 
 /**
  * The reply with each lead block swapped for its readable Markdown. `isCard` limits that to the
- * blocks a client drew, so its copy button leaves the ones it showed as text alone.
+ * blocks a client drew, so its copy button leaves the ones it showed as text alone. `choices` has
+ * the option picked on each answered card, by the card's place among the reply's valid cards.
  */
 export function leadBlocksToMarkdown(
   text: string,
   isCard: (block: string) => boolean = () => true,
+  choices?: ReadonlyMap<number, number>,
 ): string {
   if (!text.includes("```vzn-")) return text;
+  let cardIndex = 0;
   return text.replace(LEAD_BLOCK, (block, fence: string, body: string) => {
     if (!isCard(block)) return block;
     let parsed: unknown;
@@ -195,7 +200,9 @@ export function leadBlocksToMarkdown(
       return block;
     }
     if (!isObject(parsed)) return block;
-    return (fence === "vzn-status" ? statusMarkdown(parsed) : cardMarkdown(parsed)) ?? block;
+    if (fence === "vzn-status") return statusMarkdown(parsed) ?? block;
+    const choice = decodeLeadCard(parsed) === null ? undefined : choices?.get(cardIndex++);
+    return cardMarkdown(parsed, choice) ?? block;
   });
 }
 

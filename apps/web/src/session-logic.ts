@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
@@ -556,9 +557,36 @@ export interface TimelineEntriesInput {
   readonly silentRunIds?: ReadonlySet<string>;
 }
 
-/** Runs the agent ended with `t3_no_reply`: only the user's message and its reactions show. */
-function silentRunIdsOf(items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): Set<string> {
+const EMPTY_RUN_ITEM_TYPES: ReadonlySet<string> = new Set(["reasoning", "checkpoint"]);
+
+/**
+ * Runs the agent ended with `t3_no_reply`, where only the user's message and its reactions show,
+ * and finished runs a card tap started that only thought.
+ */
+function silentRunIdsOf({
+  visibleTurnItems: items,
+  attempts,
+}: Pick<TimelineEntriesInput, "visibleTurnItems" | "attempts">): Set<string> {
   const ids = new Set<string>();
+  const tapRunIds = new Set<string>();
+  for (const { item } of items) {
+    if (
+      item.type === "user_message" &&
+      item.runId !== null &&
+      isCardTapMessageId(item.messageId) &&
+      attempts?.findLast((attempt) => attempt.runId === item.runId)?.status === "completed"
+    ) {
+      tapRunIds.add(item.runId);
+    }
+  }
+  if (tapRunIds.size > 0) {
+    for (const { item } of items) {
+      if (item.runId === null || EMPTY_RUN_ITEM_TYPES.has(item.type)) continue;
+      if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
+      tapRunIds.delete(item.runId);
+    }
+    for (const id of tapRunIds) ids.add(id);
+  }
   for (const { item } of items) {
     if (item.type === "user_message" && item.silentReply === true && item.runId !== null) {
       ids.add(item.runId);
@@ -608,7 +636,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
-  const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input.visibleTurnItems);
+  const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input);
   for (const row of input.visibleTurnItems) {
     const { item } = row;
     if (
@@ -627,6 +655,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       item.status === "pending"
     )
       continue;
+    // A tap on a card's button shows as the choice on that card.
+    if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
     if (
       item.type === "user_message" &&
       foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
@@ -1025,8 +1055,8 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  const silentRunIds = silentRunIdsOf(input.visibleTurnItems);
-  const silentBefore = before.silentRunIds ?? silentRunIdsOf(before.visibleTurnItems);
+  const silentRunIds = silentRunIdsOf(input);
+  const silentBefore = before.silentRunIds ?? silentRunIdsOf(before);
   if (silentRunIds.size !== silentBefore.size) return null;
   const appended = input.visibleTurnItems.length > before.visibleTurnItems.length;
   // Keep full projection until committed items interleave and deduplicate anchored/optimistic messages.

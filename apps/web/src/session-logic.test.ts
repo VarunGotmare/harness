@@ -1230,6 +1230,50 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("hides a card tap, and the whole run once it ended with nothing to show", () => {
+    const runId = RunId.make("run-tap");
+    const tap: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("tap"),
+      type: "user_message",
+      messageId: MessageId.make("card-choice:0:0:n:reply"),
+      inputIntent: "turn_start",
+      text: "I tapped",
+      createdBy: "user",
+      creationSource: "web",
+      attachments: [],
+    };
+    const thought: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("thought"),
+      type: "reasoning",
+      text: "Nothing to add.",
+      streaming: false,
+    };
+    const reply: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("reply"),
+      type: "assistant_message",
+      messageId: MessageId.make("reply"),
+      text: "Merged.",
+      streaming: false,
+    };
+    const ids = (status: string, ...items: OrchestrationV2TurnItem[]) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item, position) => ({ ...visible(item), position })),
+        attempts: [{ runId, status }] as never,
+        optimisticMessages: [],
+      }).map((entry) => entry.id);
+    expect(ids("running", tap)).toEqual([]);
+    expect(ids("running", tap, thought)).toHaveLength(1);
+    expect(ids("failed", tap, thought)).toHaveLength(1);
+    expect(ids("completed", tap, thought)).toEqual([]);
+    expect(ids("completed", tap, thought, reply)).toHaveLength(2);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

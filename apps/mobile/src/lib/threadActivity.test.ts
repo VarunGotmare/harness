@@ -471,6 +471,14 @@ describe("buildThreadFeed", () => {
     expect(buildThreadFeed([projected(reply, 0)])[0]?.type).toBe("message");
   });
 
+  it("hides a tap on a card's button", () => {
+    const tap: OrchestrationV2TurnItem = {
+      ...userMessage(),
+      messageId: MessageId.make("card-choice:0:0:n:reply"),
+    };
+    expect(buildThreadFeed([projected(tap, 0)])).toEqual([]);
+  });
+
   it.each([false, true])(
     "shows an async answer that started a later run where that run begins (cache: %s)",
     (cached) => {

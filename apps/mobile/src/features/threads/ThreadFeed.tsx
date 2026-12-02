@@ -1,4 +1,5 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { useLeadCardChoices } from "./useLeadCardChoices";
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -1321,7 +1322,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
 }) {
   const gt = useGT();
   // A lead's status and card blocks read as short Markdown here instead of raw JSON.
-  const markdown = leadBlocksToMarkdown(props.markdown);
+  const choices = useLeadCardChoices(props.markdown, props.environmentId, props.citationSource);
+  const markdown = leadBlocksToMarkdown(props.markdown, undefined, choices);
   const liveMarkdown = useLiveThreadLinkLabels(
     markdown,
     props.environmentId,

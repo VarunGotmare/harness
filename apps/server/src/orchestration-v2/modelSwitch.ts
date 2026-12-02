@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 
@@ -15,6 +16,7 @@ export const isShownUserMessageItem = (item: OrchestrationV2TurnItem): boolean =
   item.type === "user_message" &&
   !(item.inputIntent === "queued_turn" && item.status === "pending") &&
   !item.messageId.startsWith("async-answer:") &&
+  !isCardTapMessageId(item.messageId) &&
   !isCompactionCommandMessage({ role: "user", ...item });
 
 type ModelSwitchRun = OrchestrationV2ThreadProjection["runs"][number];

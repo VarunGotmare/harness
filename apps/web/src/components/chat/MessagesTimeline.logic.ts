@@ -519,7 +519,7 @@ function maxIsoTimestamp(a: string | null, b: string | null): string | null {
 
 export type TimelineLatestRun = Pick<
   ThreadRunSummary,
-  "runId" | "status" | "startedAt" | "completedAt" | "turnEnded"
+  "runId" | "status" | "startedAt" | "completedAt" | "turnEnded" | "startedByCardTap"
 >;
 
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
@@ -1051,14 +1051,22 @@ function responseBoundaryRunId(entry: TimelineEntry): RunId | null {
 }
 
 // Group promptless restarts under the initiating prompt until settled.
-function lastResponseBoundaryIndex(timelineEntries: ReadonlyArray<TimelineEntry>): number {
-  return timelineEntries.findLastIndex(timelineEntryStartsResponse);
+function lastResponseBoundaryIndex(
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+  latestRun: TimelineLatestRun | null | undefined,
+): number {
+  const boundary = timelineEntries.findLastIndex(timelineEntryStartsResponse);
+  if (latestRun?.startedByCardTap !== true) return boundary;
+  // No message opens a tap's run, so its response starts at its own first entry, or at the end.
+  const first = timelineEntries.findIndex((entry) => timelineEntryRunId(entry) === latestRun.runId);
+  return Math.max(boundary, (first === -1 ? timelineEntries.length : first) - 1);
 }
 
 function deriveActiveVisualResponseRunIds(input: {
   timelineEntries: ReadonlyArray<TimelineEntry>;
   unsettledRunId: RunId | null;
   isWorking: boolean;
+  latestRun: TimelineLatestRun | null | undefined;
 }): ReadonlySet<RunId> {
   const runIds = new Set<RunId>();
   if (input.unsettledRunId === null) {
@@ -1070,7 +1078,10 @@ function deriveActiveVisualResponseRunIds(input: {
     return runIds;
   }
 
-  const latestResponseBoundaryIndex = lastResponseBoundaryIndex(input.timelineEntries);
+  const latestResponseBoundaryIndex = lastResponseBoundaryIndex(
+    input.timelineEntries,
+    input.latestRun,
+  );
   for (
     let index = latestResponseBoundaryIndex + 1;
     index < input.timelineEntries.length;
@@ -1631,8 +1642,11 @@ function deriveInFlightSteerAnswerIds(entries: ReadonlyArray<TimelineEntry>): Re
   return ids;
 }
 
-export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string | null {
-  const boundary = lastResponseBoundaryIndex(entries);
+export function liveAnswerPreview(
+  entries: ReadonlyArray<TimelineEntry>,
+  latestRun?: TimelineLatestRun | null,
+): string | null {
+  const boundary = lastResponseBoundaryIndex(entries, latestRun);
   for (let index = entries.length - 1; index > boundary; index -= 1) {
     const entry = entries[index]!;
     const text =
@@ -1689,7 +1703,9 @@ function timelineRowEntries(
     const answeringRunId = answering
       ? deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null)
       : null;
-    const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
+    const answeringFrom = answering
+      ? lastResponseBoundaryIndex(entries, input.latestRun) + 1
+      : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
@@ -1740,6 +1756,7 @@ function deriveTimelineTurnFolds(
     timelineEntries,
     unsettledRunId,
     isWorking: input.isWorking,
+    latestRun: input.latestRun,
   });
   const liveRunIds = liveFoldRunIds({
     collapseAgentWork: input.collapseAgentWork,
@@ -1851,6 +1868,7 @@ export function deriveMessagesTimelineRows(
     timelineEntries: timelineEntries,
     unsettledRunId,
     isWorking: input.isWorking,
+    latestRun: input.latestRun,
   });
   const runlessWorkActive = input.isWorking && input.runlessWorkActive === true;
   const testRunsByAnchorEntryId = deriveTestRunPlacements(timelineEntries);
@@ -1939,7 +1957,7 @@ export function deriveMessagesTimelineRows(
     (entry.runId == null ? runlessWorkActive : entry.runId === unsettledRunId);
 
   const activeTurnHeaderIndex = input.isWorking
-    ? lastResponseBoundaryIndex(timelineEntries) + 1
+    ? lastResponseBoundaryIndex(timelineEntries, input.latestRun) + 1
     : timelineEntries.length;
 
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];

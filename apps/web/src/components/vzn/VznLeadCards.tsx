@@ -2,9 +2,11 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { reportPathWithin } from "@t3tools/shared/leadBlocks";
 import { gitHubLinkTarget, type GitHubLinkTarget, type LeadCard } from "@t3tools/shared/leadCards";
+import { cardTapText } from "@t3tools/shared/cardTaps";
 import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
+  CheckIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
   ExternalLinkIcon,
@@ -24,7 +26,6 @@ import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
@@ -36,24 +37,30 @@ import {
 } from "./leadCards";
 import { shipBurst } from "./ShipMoment";
 import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
+import { toastManager } from "../ui/toast";
+import { useCardTap } from "./useCardTap";
 import { useVznAgents } from "./useAgentWorkspace";
 
 const CARD = "animate-step-in rounded-xl border border-border/70 bg-card/60 px-3.5 py-3";
 
 /** The cards a lead's reply carries, under its 1-3 sentences. */
-export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> }) {
+export function VznLeadCards(props: {
+  readonly cards: ReadonlyArray<LeadCard>;
+  /** The reply that holds the cards. */
+  readonly sourceId: string;
+}) {
   return (
     <div className="mt-2 grid gap-2" data-lead-cards="">
-      {props.cards.map((card) => {
-        // A reply's cards never change, so their content is a stable key.
-        const key = JSON.stringify(card);
+      {props.cards.map((card, index) => {
+        // A reply's cards never move, and two of them may read the same.
+        const key = `${index}:${card.type}`;
         switch (card.type) {
           case "handoff":
             return <HandoffCard key={key} card={card} />;
           case "done":
-            return <DoneCard key={key} card={card} />;
+            return <DoneCard key={key} card={card} sourceId={props.sourceId} index={index} />;
           case "needs_you":
-            return <NeedsYouCard key={key} card={card} />;
+            return <NeedsYouCard key={key} card={card} sourceId={props.sourceId} index={index} />;
           case "stat":
             return <StatCard key={key} card={card} />;
           case "report":
@@ -70,29 +77,23 @@ export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> })
   );
 }
 
-/** Sends a button's message into the lead's chat, as the person. */
-function useSend() {
+/** What was picked on a card, or that the pick did not go out. */
+function ChoiceLine(props: { readonly label: string | undefined; readonly failed: boolean }) {
   const gt = useGT();
-  const ctx = use(TimelineRowCtx);
-  const [sent, setSent] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const send = ctx.onSendAppMessage;
-  const run = async (message: string) => {
-    if (send === undefined || sending) return;
-    setSending(true);
-    try {
-      await send(message);
-      setSent(message);
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: gt("Could not send your choice"),
-        description: error instanceof Error ? error.message : undefined,
-      });
-    }
-    setSending(false);
-  };
-  return { run, sent, disabled: send === undefined || sending || sent !== null };
+  return (
+    <p role="status" className="empty:hidden" data-card-choice="">
+      {props.failed ? (
+        <span className="mt-2 block text-destructive text-xs">
+          {gt("Your choice was not sent. Tap again.")}
+        </span>
+      ) : props.label === undefined ? null : (
+        <span className="mt-2 flex items-center gap-1.5 text-muted-foreground text-xs">
+          <CheckIcon className="size-3.5 shrink-0 text-success" aria-hidden />
+          {gt("You chose: {choice}", { choice: props.label })}
+        </span>
+      )}
+    </p>
+  );
 }
 
 function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff" }> }) {
@@ -124,11 +125,23 @@ function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff"
   );
 }
 
-function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> }) {
+// A pull request can be reviewed first and merged later, so Review is a choice of its own.
+const REVIEW_CHOICE_OFFSET = 100;
+
+interface TappableCardProps<Type extends LeadCard["type"]> {
+  readonly card: Extract<LeadCard, { type: Type }>;
+  readonly sourceId: string;
+  readonly index: number;
+}
+
+function DoneCard(props: TappableCardProps<"done">) {
   const gt = useGT();
   const m = useMessages();
   const open = useOpenThread();
-  const { run, sent, disabled } = useSend();
+  const merge = useCardTap(props.sourceId, props.index);
+  const review = useCardTap(props.sourceId, props.index + REVIEW_CHOICE_OFFSET);
+  const mergeLabel = gt("Merge", { $context: "verb, merges a pull request" });
+  const reviewLabel = gt("Review", { $context: "verb, reviews a pull request" });
   const { threadId: rawThreadId, pr, link } = props.card;
   // Only a thread in this project links or vouches for a pull request; see inSameProject.
   const shell = useProjectThread(
@@ -152,6 +165,8 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
     }
   }, [merged]);
   const prLabel = pr === undefined ? null : pullRequestLabel(pr);
+  const tapText = (action: "merge" | "review") =>
+    cardTapText({ choice: pullRequestAction(action, pr ?? ""), card: props.card.result, threadId });
   return (
     <article ref={cardRef} className={CARD} data-lead-card="done">
       {threadId === undefined ? null : <VznReplyThreadChip threadId={threadId} />}
@@ -197,32 +212,34 @@ function DoneCard(props: { readonly card: Extract<LeadCard, { type: "done" }> })
           <>
             <Button
               size="xs"
-              variant={sent === pullRequestAction("merge", pr) ? "default" : "outline"}
-              disabled={disabled}
-              onClick={() => void run(pullRequestAction("merge", pr))}
+              variant={merge.chosen === null ? "outline" : "default"}
+              disabled={merge.disabled}
+              onClick={() => void merge.tap(0, tapText("merge"))}
             >
-              {gt("Merge", { $context: "verb, merges a pull request" })}
+              {mergeLabel}
             </Button>
             <Button
               size="xs"
-              variant={sent === pullRequestAction("review", pr) ? "default" : "outline"}
-              disabled={disabled}
-              onClick={() => void run(pullRequestAction("review", pr))}
+              variant={review.chosen === null ? "outline" : "default"}
+              disabled={review.disabled || merge.chosen !== null}
+              onClick={() => void review.tap(0, tapText("review"))}
             >
-              {gt("Review", { $context: "verb, reviews a pull request" })}
+              {reviewLabel}
             </Button>
           </>
         )}
       </div>
+      <ChoiceLine label={review.chosen === null ? undefined : reviewLabel} failed={review.failed} />
+      <ChoiceLine label={merge.chosen === null ? undefined : mergeLabel} failed={merge.failed} />
     </article>
   );
 }
 
-function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_you" }> }) {
+function NeedsYouCard(props: TappableCardProps<"needs_you">) {
   const gt = useGT();
   const open = useOpenThread();
-  const { run, sent, disabled } = useSend();
-  const { question, options } = props.card;
+  const { chosen, failed, disabled, tap } = useCardTap(props.sourceId, props.index);
+  const { question, options, moreOptions } = props.card;
   const threadId = useProjectThread(
     props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
   )?.id;
@@ -235,27 +252,35 @@ function NeedsYouCard(props: { readonly card: Extract<LeadCard, { type: "needs_y
       <p className="text-sm">{question}</p>
       {props.card.link === undefined ? null : <GitHubLinkRow url={props.card.link} />}
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {options.map((option) => {
-          const message = `${question} ${option}`;
-          return (
-            <Button
-              key={option}
-              size="xs"
-              variant={sent === message ? "default" : "outline"}
-              disabled={disabled}
-              onClick={() => void run(message)}
-              title={gt("Sends: {message}", { message })}
-            >
-              {option}
-            </Button>
-          );
-        })}
+        {options.map((option, index) => (
+          <Button
+            // oxlint-disable-next-line react/no-array-index-key -- a card's options never move, and two may read the same
+            key={index}
+            size="xs"
+            variant={chosen === index ? "default" : "outline"}
+            disabled={disabled}
+            onClick={() =>
+              void tap(index, cardTapText({ choice: option, card: question, threadId }))
+            }
+          >
+            {chosen === index ? <CheckIcon aria-hidden /> : null}
+            {option}
+          </Button>
+        ))}
         {threadId === undefined ? null : (
           <Button size="xs" variant="ghost" onClick={() => open(threadId)}>
             {gt("Open thread")}
           </Button>
         )}
       </div>
+      {moreOptions === undefined || moreOptions.length === 0 ? null : (
+        <p className="mt-2 text-muted-foreground text-xs">
+          {gt("More options, type one to choose it: {options}", {
+            options: moreOptions.join(" · "),
+          })}
+        </p>
+      )}
+      <ChoiceLine label={chosen === null ? undefined : options[chosen]} failed={failed} />
     </article>
   );
 }

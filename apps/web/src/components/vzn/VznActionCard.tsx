@@ -1,8 +1,9 @@
 import { T, useGT, Var } from "gt-react";
-import { ExternalLinkIcon, PlayIcon, RotateCwIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, PlayIcon, RotateCwIcon } from "lucide-react";
 import { use, useEffect, useState, type ReactNode } from "react";
 
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
+import { cardTapText } from "@t3tools/shared/cardTaps";
 import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -17,6 +18,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ToastVisual, type ToastVisualKind } from "../ui/toastVisual";
 import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
+import { useCardTap } from "./useCardTap";
 import { VznMemorySuggestionCard } from "./ProjectMemory";
 import { VznArtifactCard } from "./artifacts/ArtifactParts";
 import { testRunCounts, testRunName, testRunTitle, type TestRunCard } from "./testRuns";
@@ -162,6 +164,7 @@ function VznActionCard({
         ? gt("Failed")
         : gt("Done");
   const send = ctx.onSendAppMessage;
+  const request = useCardTap(id, 0);
 
   let title: string;
   let summary: string;
@@ -227,9 +230,18 @@ function VznActionCard({
           {card.status === "failed" && send ? (
             <Button
               size="xs"
-              onClick={() => void send(gt("Retry the Vercel deploy and fix what failed."))}
+              disabled={request.disabled}
+              onClick={() =>
+                void request.tap(
+                  0,
+                  cardTapText({
+                    choice: "Retry the Vercel deploy and fix what failed",
+                    card: "Deploy failed",
+                  }),
+                )
+              }
             >
-              <RotateCwIcon />
+              {request.chosen === null ? <RotateCwIcon /> : <CheckIcon />}
               <T>Retry</T>
             </Button>
           ) : null}
@@ -245,15 +257,20 @@ function VznActionCard({
         !card.applied && card.status !== "running" && send ? (
           <Button
             size="xs"
+            disabled={request.disabled}
             onClick={() =>
-              void send(
-                card.name
-                  ? gt("Apply the Supabase migration {name}.", { name: card.name })
-                  : gt("Apply the pending Supabase migration."),
+              void request.tap(
+                0,
+                cardTapText({
+                  choice: card.name
+                    ? `Apply the Supabase migration ${card.name}`
+                    : "Apply the pending Supabase migration",
+                  card: "Supabase migration",
+                }),
               )
             }
           >
-            <PlayIcon />
+            {request.chosen === null ? <PlayIcon /> : <CheckIcon />}
             <T>Apply</T>
           </Button>
         ) : null;

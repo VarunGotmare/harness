@@ -49,11 +49,18 @@ const DoneCard = Schema.Struct({
   link: Schema.optional(GitHubLink),
 });
 
+const MAX_DECISION_OPTIONS = 4;
+
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),
   threadId: Schema.optional(ThreadIdField),
   question: PlainLine(240),
-  options: Schema.Array(PlainLine(60)).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  options: Schema.Array(PlainLine(60)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_DECISION_OPTIONS),
+  ),
+  /** Options past the button limit, shown as text; see dropInvalidOptionalFields. */
+  moreOptions: Schema.optional(Schema.Array(PlainLine(240))),
   link: Schema.optional(GitHubLink),
 });
 
@@ -204,6 +211,13 @@ function dropInvalidOptionalFields(value: unknown): unknown {
   const out = withoutInvalid(value, fields);
   if (value.type === "release" && Array.isArray(out.changes)) {
     out.changes = out.changes.filter(isReleaseChange).slice(0, MAX_RELEASE_CHANGES);
+  }
+  if (value.type === "needs_you") {
+    delete out.moreOptions;
+    if (Array.isArray(out.options) && out.options.length > MAX_DECISION_OPTIONS) {
+      out.moreOptions = out.options.slice(MAX_DECISION_OPTIONS);
+      out.options = out.options.slice(0, MAX_DECISION_OPTIONS);
+    }
   }
   if (
     value.type === "done" &&

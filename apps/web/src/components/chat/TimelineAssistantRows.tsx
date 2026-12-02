@@ -120,7 +120,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         {status === null ? null : (
           <VznLiveStatusCard entries={status.entries} summary={status.summary} />
         )}
-        {cards.length === 0 ? null : <VznLeadCards cards={cards} />}
+        {cards.length === 0 ? null : <VznLeadCards cards={cards} sourceId={row.message.id} />}
         <MessageReactionChips
           messageId={row.message.id}
           reactions={row.message.reactions}

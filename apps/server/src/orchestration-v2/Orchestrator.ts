@@ -86,6 +86,7 @@ import {
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
+import { cardTapChoice, parseCardTapMessageId } from "@t3tools/shared/cardTaps";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -7359,6 +7360,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return thread;
   });
 
+  /** A card takes one tap, so a second device or a late double tap is refused. */
+  const rejectAnsweredCardTap = Effect.fn("Orchestrator.rejectAnsweredCardTap")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  ) {
+    const tap = parseCardTapMessageId(command.messageId);
+    if (tap === null) return;
+    const { messages, runs } = yield* loadProjectionForCommand(command, ["messages", "runs"], {
+      messageRoles: ["user"],
+    });
+    const others = messages.filter((message) => message.id !== command.messageId);
+    if (cardTapChoice({ messages: others, runs }, tap.sourceId, tap.cardIndex) === null) return;
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "This card was already answered.",
+    });
+  });
+
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -7422,6 +7441,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    yield* rejectAnsweredCardTap(command);
     const activeProviderInstanceId = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     )?.providerInstanceId;

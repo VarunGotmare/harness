@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -2604,6 +2605,8 @@ export function buildThreadFeed(
       item.status === "pending"
     )
       continue;
+    // A tap on a card's button shows as the choice on that card.
+    if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
     if (
       item.type === "user_message" &&
       foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
