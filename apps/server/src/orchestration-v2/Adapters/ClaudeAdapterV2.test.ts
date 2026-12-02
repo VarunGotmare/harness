@@ -8328,16 +8328,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         `${configDir}/agents/nova.md`,
         "---\nname: nova\ndescription: Leads.\nlead: true\n---\nPlan first.\n",
       );
-      const inherited = process.env.CLAUDE_CONFIG_DIR;
       yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          process.env.CLAUDE_CONFIG_DIR = configDir;
-        }),
-        () =>
-          Effect.sync(() => {
-            if (inherited === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-            else process.env.CLAUDE_CONFIG_DIR = inherited;
-          }),
+        Effect.sync(() => vi.stubEnv("CLAUDE_CONFIG_DIR", configDir)),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
       );
       const make = () =>
         makeWakeHarnessWithOptions({
