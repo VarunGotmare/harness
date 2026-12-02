@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, VznArtifact } from "@t3tools/contracts";
+import type { EnvironmentId, VznArtifact, VznReportsListResult } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext, useEffect } from "react";
 
@@ -8,6 +8,7 @@ import {
   vznArtifactsList,
   vznArtifactsRemove,
   vznArtifactsSave,
+  vznReportsList,
 } from "../../../state/claudeAgents";
 import { useAtomCommand } from "../../../state/use-atom-command";
 
@@ -49,6 +50,26 @@ export function useProjectArtifacts(environmentId: EnvironmentId, projectId: str
     loading: list === null && result._tag !== "Failure",
     refresh: () => registry.refresh(atom),
   };
+}
+
+/** Report files in a Space's folder, newest first; re-read when the window regains focus. */
+export function useSpaceReports(
+  environmentId: EnvironmentId,
+  projectId: string | null,
+): VznReportsListResult["reports"] {
+  const registry = useContext(RegistryContext);
+  const atom =
+    projectId === null || !PROJECT_ID.test(projectId)
+      ? none
+      : vznReportsList({ environmentId, input: { projectId } });
+  const list = AsyncResult.getOrElse(useAtomValue(atom), () => null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- agents write reports on the host, so the list is re-read when the window regains focus
+  useEffect(() => {
+    const reload = () => registry.refresh(atom);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [registry, atom]);
+  return (list as VznReportsListResult | null)?.reports ?? [];
 }
 
 /** Saves, restores, renames and deletes, then re-reads what changed. */

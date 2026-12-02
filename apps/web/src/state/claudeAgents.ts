@@ -32,6 +32,17 @@ export const claudeProjectNotes = createEnvironmentRpcQueryAtomFamily(connection
   idleTtlMs: 10 * 60_000,
 });
 
+/** The rules VZN adds to a project's threads and the instruction files they load. */
+export const claudeProjectInstructions = createEnvironmentRpcQueryAtomFamily(
+  connectionAtomRuntime,
+  {
+    label: "environment-data:claude-agents:project-instructions",
+    tag: WS_METHODS.claudeAgentsProjectInstructions,
+    staleTimeMs: 0,
+    idleTtlMs: 10 * 60_000,
+  },
+);
+
 export const claudeProjectNotesSave = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:claude-agents:project-notes-save",
   tag: WS_METHODS.claudeAgentsProjectNotesSet,
@@ -133,6 +144,14 @@ export const vznPushTest = createEnvironmentRpcCommand(connectionAtomRuntime, {
 export const vznArtifactsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:vzn-artifacts:list",
   tag: WS_METHODS.vznArtifactsList,
+  staleTimeMs: 0,
+  idleTtlMs: 10 * 60_000,
+});
+
+/** Report files agents wrote in a Space's folder. */
+export const vznReportsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:vzn-artifacts:reports",
+  tag: WS_METHODS.vznReportsList,
   staleTimeMs: 0,
   idleTtlMs: 10 * 60_000,
 });

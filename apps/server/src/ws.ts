@@ -314,6 +314,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as ClaudeAgentFiles from "./claudeAgents/ClaudeAgentFiles.ts";
 import * as VznModFiles from "./vznMods/VznModFiles.ts";
+import * as SpaceContextFiles from "./claudeAgents/SpaceContextFiles.ts";
 import * as VznArtifactFiles from "./vznArtifacts/VznArtifactFiles.ts";
 import * as ClaudePluginManager from "./vznPlugins/ClaudePluginManager.ts";
 import * as ClaudeSetup from "./vznClaudeSetup/ClaudeSetup.ts";
@@ -3282,6 +3283,10 @@ export const layerWsRpc = (
         [WS_METHODS.claudeAgentsRemove]: (input) => ClaudeAgentFiles.removeClaudeAgent(input),
         [WS_METHODS.claudeAgentsProjectNotesGet]: (input) =>
           ClaudeAgentFiles.readProjectNotes(input.projectId),
+        [WS_METHODS.claudeAgentsProjectInstructions]: (input) =>
+          SpaceContextFiles.listProjectInstructions(input.projectId).pipe(
+            Effect.provideService(ProjectStore.ProjectStoreV2, projectStore),
+          ),
         [WS_METHODS.claudeAgentsProjectNotesSet]: (input) =>
           ClaudeAgentFiles.writeProjectNotes(input),
         [WS_METHODS.claudeAgentsProjectMemoryUpdate]: (input) =>
@@ -3290,6 +3295,11 @@ export const layerWsRpc = (
         [WS_METHODS.vznModsRead]: (input) => VznModFiles.readVznMod(input),
         [WS_METHODS.vznModsUpdate]: (input) => VznModFiles.updateVznMod(input),
         [WS_METHODS.vznModsRemove]: (input) => VznModFiles.removeVznMod(input),
+        [WS_METHODS.vznReportsList]: (input) =>
+          SpaceContextFiles.listSpaceReports(input.projectId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(ProjectStore.ProjectStoreV2, projectStore),
+          ),
         [WS_METHODS.vznArtifactsList]: (input) => VznArtifactFiles.listVznArtifacts(input),
         [WS_METHODS.vznArtifactsRead]: (input) => VznArtifactFiles.readVznArtifact(input),
         [WS_METHODS.vznArtifactsSave]: (input) => VznArtifactFiles.saveVznArtifact(input),

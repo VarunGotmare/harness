@@ -223,12 +223,15 @@ export function SpaceThreadBoard({
   threads,
   activeThreadId,
   outputs,
+  threadRef,
   onOpen,
 }: {
   readonly threads: Space["threads"];
   readonly activeThreadId?: string | undefined;
   /** What the threads made, newest first; shows the Artifacts strip and row thumbnails. */
   readonly outputs?: ReadonlyArray<SpaceOutput> | undefined;
+  /** The thread whose panel shows the board. */
+  readonly threadRef?: ScopedThreadRef | undefined;
   readonly onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
   const gt = useGT();
@@ -268,7 +271,9 @@ export function SpaceThreadBoard({
           }}
         />
       </label>
-      {outputs && search === "" ? <SpaceArtifactsStrip outputs={outputs} /> : null}
+      {outputs && search === "" ? (
+        <SpaceArtifactsStrip outputs={outputs} threadRef={threadRef ?? null} />
+      ) : null}
       {threads.length === 0 ? (
         <p className="px-3 py-6 text-center text-muted-foreground text-sm">
           <T>
@@ -540,6 +545,7 @@ export function ProjectThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
       <SpaceThreadBoard
         threads={threads}
         outputs={outputs}
+        threadRef={threadRef}
         activeThreadId={threadRef.threadId}
         onOpen={(thread) =>
           thread.id === threadRef.threadId

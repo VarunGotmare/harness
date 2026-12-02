@@ -25,7 +25,7 @@ export type ArtifactViewerItem =
       readonly createdAt?: string | undefined;
     }
   | {
-      /** An HTML report in the thread's project or Space folder. */
+      /** A report in the thread's project or Space folder. Markdown opens in the files viewer. */
       readonly kind: "page";
       readonly threadRef: ScopedThreadRef;
       /** Relative to the thread's workspace; the server signs nothing outside it. */
@@ -87,8 +87,9 @@ const ARTIFACT_TYPE_BADGES: Record<VznArtifactType, string> = {
 export function artifactViewerBadge(item: ArtifactViewerItem): string {
   switch (item.kind) {
     case "html-render":
-    case "page":
       return "HTML";
+    case "page":
+      return /\.md$/i.test(item.path) ? "MD" : "HTML";
     case "image": {
       const extension = /\.([A-Za-z0-9]{1,5})$/.exec(item.path.split(/[?#]/, 1)[0] ?? "")?.[1];
       const upper = extension?.toUpperCase();

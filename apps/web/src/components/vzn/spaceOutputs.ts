@@ -1,5 +1,10 @@
-import type { RecentArtifact } from "../../artifactViewerStore";
-import type { ArtifactViewerItem } from "../../artifactViewerStore";
+import type { VznReportsListResult, ScopedThreadRef } from "@t3tools/contracts";
+
+import {
+  type ArtifactViewerItem,
+  artifactViewerItemKey,
+  type RecentArtifact,
+} from "../../artifactViewerStore";
 
 export interface SpaceOutput {
   readonly key: string;
@@ -9,13 +14,41 @@ export interface SpaceOutput {
   readonly threadId: string;
 }
 
+/** A report file the Space's folder holds, as an output opened through `threadRef`. */
+export function reportOutput(
+  report: VznReportsListResult["reports"][number],
+  threadRef: ScopedThreadRef,
+): SpaceOutput {
+  const item: ArtifactViewerItem = {
+    kind: "page",
+    threadRef,
+    path: report.path,
+    name: report.title,
+    createdAt: report.updatedAt,
+  };
+  return {
+    key: artifactViewerItemKey(item),
+    item,
+    at: Date.parse(report.updatedAt) || 0,
+    threadId: String(threadRef.threadId),
+  };
+}
+
+// One report file is one output, whichever thread it was opened or pinned from.
+const identityOf = (output: SpaceOutput) =>
+  output.item.kind === "page"
+    ? `page:${output.item.threadRef.environmentId}:${output.item.path.replace(/^(?:\.\/)+/, "")}`
+    : output.key;
+
 /**
- * What a Space's threads made, newest first: its saved artifacts, the files and pages the chat
- * showed this session, and anything the reader pinned. Pinned outputs come first. The Threads strip
- * and the Context list both render this exact list.
+ * What a Space's threads made, newest first: its saved artifacts, the report files in its folder,
+ * the files and pages the chat showed this session, and anything the reader pinned. Pinned outputs
+ * come first. The Threads strip and the Context list both render this exact list.
  */
 export function mergeSpaceOutputs(input: {
+  /** Already the project's own, so ones from archived or nested threads stay in. */
   readonly artifacts: ReadonlyArray<SpaceOutput>;
+  readonly reports?: ReadonlyArray<SpaceOutput>;
   readonly recent: ReadonlyArray<RecentArtifact>;
   readonly pinned: ReadonlyArray<RecentArtifact>;
   readonly threadIds: ReadonlySet<string>;
@@ -27,18 +60,22 @@ export function mergeSpaceOutputs(input: {
     threadId: String(entry.item.threadRef.threadId),
   });
   const byKey = new Map<string, SpaceOutput>();
-  for (const output of [
-    ...input.artifacts,
-    ...input.recent.map(fromSession),
-    ...input.pinned.map(fromSession),
-  ]) {
-    if (!input.threadIds.has(output.threadId)) continue;
-    const existing = byKey.get(output.key);
-    if (existing === undefined || existing.at < output.at) byKey.set(output.key, output);
+  const session = [...input.recent, ...input.pinned]
+    .map(fromSession)
+    .filter((output) => input.threadIds.has(output.threadId));
+  for (const output of [...input.artifacts, ...(input.reports ?? []), ...session]) {
+    const identity = identityOf(output);
+    const existing = byKey.get(identity);
+    if (existing === undefined || existing.at < output.at) {
+      // The saved copy knows its title; the chat's own may not (an update carries only the id).
+      const saved = existing?.item.kind === "artifact" ? existing : output;
+      byKey.set(identity, { ...saved, at: output.at });
+    }
   }
-  const pinnedKeys = new Set(input.pinned.map((entry) => entry.key));
+  const pinned = new Set(input.pinned.map((entry) => identityOf(fromSession(entry))));
   return [...byKey.values()].toSorted(
     (left, right) =>
-      Number(pinnedKeys.has(right.key)) - Number(pinnedKeys.has(left.key)) || right.at - left.at,
+      Number(pinned.has(identityOf(right))) - Number(pinned.has(identityOf(left))) ||
+      right.at - left.at,
   );
 }

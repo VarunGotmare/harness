@@ -137,6 +137,8 @@ export type ClaudeProjectNotesGetInput = typeof ClaudeProjectNotesGetInput.Type;
 export const ClaudeProjectNotesSetInput = Schema.Struct({
   ...ClaudeProjectNotesGetInput.fields,
   ...ClaudeProjectNotes.fields,
+  /** Leaves memory.md as it is on disk: a thread may have added a line since `memory` was read. */
+  keepMemory: Schema.optional(Schema.Boolean),
 });
 export type ClaudeProjectNotesSetInput = typeof ClaudeProjectNotesSetInput.Type;
 
@@ -151,7 +153,21 @@ export const ClaudeProjectMemoryUpdateInput = Schema.Struct({
   ...ClaudeProjectNotesGetInput.fields,
   edit: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("append"), line: ClaudeProjectMemoryLine }),
-    Schema.Struct({ kind: Schema.Literal("replace"), memory: Schema.String }),
+    Schema.Struct({
+      kind: Schema.Literal("replace"),
+      memory: Schema.String,
+      /** memory.md as the editor read it. The save is refused when the file says otherwise now. */
+      expected: Schema.optional(Schema.String),
+    }),
+    // One line, found again by its text so a file that changed underneath is never overwritten.
+    Schema.Struct({
+      kind: Schema.Literal("line"),
+      line: Schema.String,
+      /** Where the line was, to tell equal lines apart. */
+      index: Schema.Number,
+      /** Null forgets the line. */
+      text: Schema.NullOr(Schema.String),
+    }),
   ]),
 });
 export type ClaudeProjectMemoryUpdateInput = typeof ClaudeProjectMemoryUpdateInput.Type;
@@ -196,3 +212,42 @@ export function appendMemoryLine(memory: string, line: string): string {
   const base = memory.trimEnd();
   return `${base === "" ? "" : `${base}\n`}- ${text}\n`;
 }
+
+/** `memory` with its line `index` (or the same line elsewhere) changed or removed; null when it is gone. */
+export function editMemoryLine(
+  memory: string,
+  edit: { readonly line: string; readonly index: number; readonly text: string | null },
+): string | null {
+  const lines = memory.split("\n");
+  const at = lines[edit.index] === edit.line ? edit.index : lines.indexOf(edit.line);
+  if (at === -1) return null;
+  if (edit.text === null) return lines.filter((_, index) => index !== at).join("\n");
+  const marker = LIST_MARKER.exec(edit.line)?.[0] ?? /^\s*#+\s+/.exec(edit.line)?.[0] ?? "- ";
+  const text = edit.text.replace(/\s*\n\s*/g, " ").trim();
+  return text === "" ? null : lines.with(at, `${marker}${text}`).join("\n");
+}
+
+/**
+ * What a Claude thread started in a project reads besides the project's own notes: the rules VZN
+ * adds, and the instruction files Claude Code loads from the project's folder.
+ */
+export const ClaudeProjectInstructionsResult = Schema.Struct({
+  sections: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      title: Schema.String,
+      text: Schema.String,
+      /** Only a Space's main chat reads it. */
+      mainChatOnly: Schema.Boolean,
+    }),
+  ),
+  files: Schema.Array(
+    Schema.Struct({
+      /** Absolute, on the host. */
+      path: Schema.String,
+      /** From the project's folder; null for a file above it or in the Claude home. */
+      relativePath: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+export type ClaudeProjectInstructionsResult = typeof ClaudeProjectInstructionsResult.Type;

@@ -1,5 +1,6 @@
 import {
   appendMemoryLine,
+  editMemoryLine,
   ClaudeAgentsError,
   ClaudeProjectPreferences,
   type ClaudeAgentDefinition,
@@ -467,20 +468,29 @@ export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* projectNotesDirectory(input.projectId);
-  const { projectId: _projectId, instructions, memory, ...preferences } = input;
+  const { projectId: _projectId, instructions, memory, keepMemory, ...preferences } = input;
   yield* Effect.gen(function* () {
     yield* fileSystem.makeDirectory(directory, { recursive: true });
     yield* fileSystem.writeFileString(path.join(directory, "instructions.md"), instructions);
-    yield* fileSystem.writeFileString(path.join(directory, "memory.md"), memory);
+    if (keepMemory !== true) {
+      yield* fileSystem.writeFileString(path.join(directory, "memory.md"), memory);
+    }
     yield* fileSystem.writeFileString(
       path.join(directory, "project.json"),
       encodePreferences(preferences),
     );
   }).pipe(Effect.mapError(() => fail("The project notes could not be saved.")));
-  return { instructions, memory, ...preferences };
+  return keepMemory === true
+    ? yield* readProjectNotes(input.projectId)
+    : { instructions, memory, ...preferences };
 });
 
-/** Appends a line to memory.md or replaces it whole; an append that is already there is skipped. */
+const MEMORY_CHANGED = "The project memory changed since it was opened. Nothing was saved.";
+
+/**
+ * Appends, changes or forgets one line of memory.md, or replaces it whole. An append that is already
+ * there is skipped; an edit of a line or text the file no longer has is refused.
+ */
 export const updateProjectMemory = Effect.fn("ClaudeAgentFiles.updateProjectMemory")(function* (
   input: ClaudeProjectMemoryUpdateInput,
 ) {
@@ -490,16 +500,22 @@ export const updateProjectMemory = Effect.fn("ClaudeAgentFiles.updateProjectMemo
   const directory = yield* projectNotesDirectory(input.projectId);
   const file = path.join(directory, "memory.md");
   const edit = input.edit;
-  yield* Effect.gen(function* () {
-    yield* fileSystem.makeDirectory(directory, { recursive: true });
-    if (edit.kind === "replace") {
-      yield* fileSystem.writeFileString(file, edit.memory);
-      return;
-    }
-    const current = (yield* readOptional(fileSystem, file)) ?? "";
-    const next = appendMemoryLine(current, edit.line);
-    if (next !== current) yield* fileSystem.writeFileString(file, next);
-  }).pipe(Effect.mapError(() => fail("The project memory could not be saved.")));
+  const saveFailed = () => fail("The project memory could not be saved.");
+  const current = (yield* readOptional(fileSystem, file)) ?? "";
+  const next =
+    edit.kind === "append"
+      ? appendMemoryLine(current, edit.line)
+      : edit.kind === "line"
+        ? editMemoryLine(current, edit)
+        : edit.expected !== undefined && edit.expected !== current
+          ? null
+          : edit.memory;
+  if (next === null) return yield* fail(MEMORY_CHANGED);
+  if (next !== current) {
+    yield* fileSystem
+      .makeDirectory(directory, { recursive: true })
+      .pipe(Effect.andThen(fileSystem.writeFileString(file, next)), Effect.mapError(saveFailed));
+  }
   return yield* readProjectNotes(input.projectId);
 });
 
@@ -623,6 +639,27 @@ export function threadInstructions(input: Parameters<typeof threadInstructionSec
     .map((section) => section.text)
     .join("\n\n");
 }
+
+/**
+ * The rules VZN adds to every thread of a project, without its notes and memory, which the app
+ * shows on their own. `space` and `lead` go only to a Space's main chat and lead agents.
+ */
+export const projectInstructionSections = Effect.fn("ClaudeAgentFiles.projectInstructionSections")(
+  function* (projectId: string) {
+    const { agents } = yield* listClaudeAgents();
+    return threadInstructionSections({
+      agents,
+      thread: { title: "", projectId },
+      spaceMainChat: true,
+      notes: null,
+      modsGuidePath: yield* ensureVznModsGuide(),
+    }).map((section) => ({
+      ...section,
+      title: VZN_INSTRUCTION_SECTION_TITLES[section.key] ?? section.key,
+      mainChatOnly: section.key === "space" || section.key === "lead",
+    }));
+  },
+);
 
 export const claudeInstructionSectionsForThread = Effect.fn(
   "ClaudeAgentFiles.instructionSectionsForThread",
