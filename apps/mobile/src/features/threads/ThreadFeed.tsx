@@ -1,4 +1,5 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { useLeadCardChoices } from "./useLeadCardChoices";
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -1321,7 +1322,13 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
 }) {
   const gt = useGT();
   // A lead's status and card blocks read as short Markdown here instead of raw JSON.
-  const markdown = leadBlocksToMarkdown(props.markdown);
+  const { choices, sent } = useLeadCardChoices(
+    props.markdown,
+    props.environmentId,
+    props.citationSource,
+  );
+  const [showSent, setShowSent] = useState(false);
+  const markdown = leadBlocksToMarkdown(props.markdown, undefined, choices);
   const liveMarkdown = useLiveThreadLinkLabels(
     markdown,
     props.environmentId,
@@ -1397,6 +1404,25 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         skills={props.skills}
         models={models}
       />
+      {sent.length === 0 ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showSent }}
+          className="min-h-[44px] justify-center"
+          onPress={() => setShowSent((shown) => !shown)}
+        >
+          <Text className="text-xs text-foreground-muted">
+            {showSent ? gt("Hide message") : gt("Show message")}
+          </Text>
+        </Pressable>
+      )}
+      {showSent
+        ? sent.map((text) => (
+            <Text key={text} selectable className="text-xs text-foreground-muted">
+              {text}
+            </Text>
+          ))
+        : null}
       {quoteChoices.length > 0 && props.onCiteAssistantText ? (
         <Sheet title={gt("Choose quote source")} onClose={() => setQuoteSelection(null)}>
           <ScrollView

@@ -1,40 +1,7 @@
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
-import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
+import { extractLeadCards } from "@t3tools/shared/leadCards";
 
 import { extractStatusBlock } from "./statusList";
-
-/** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
-const CARD_FENCE = "vzn-card";
-const MAX_CARDS = 6;
-
-const CARD_BLOCKS = new RegExp(
-  "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
-  "gm",
-);
-
-/** Every valid `vzn-card` block in a reply, in order, and the reply without them. */
-export function extractLeadCards(text: string): {
-  readonly cards: ReadonlyArray<LeadCard>;
-  readonly text: string;
-} {
-  const cards: LeadCard[] = [];
-  const rest = text.replace(CARD_BLOCKS, (block, body: string) => {
-    if (cards.length >= MAX_CARDS) return block;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      return block;
-    }
-    const card = decodeLeadCard(parsed);
-    if (card === null) return block;
-    cards.push(card);
-    return "";
-  });
-  return cards.length === 0
-    ? { cards, text }
-    : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
-}
 
 /**
  * What the copy button gives for a reply whose blocks were drawn: readable lines for each block

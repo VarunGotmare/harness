@@ -7,6 +7,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import { searchableMessageSegments, searchablePlanSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
@@ -445,6 +446,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           payloads.filter(
             (row) =>
               row.type !== "user_input_request" &&
+              !(row.type === "user_message" && isCardTapMessageId(row.entryId)) &&
               !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();

@@ -81,6 +81,19 @@ describe("modelSwitchSince", () => {
     ).toEqual({ modelSwitch: { from: selection("a"), to: selection("c") } });
   });
 
+  it("skips card taps", () => {
+    const tap = "card-choice:0:0:n:reply";
+    expect(
+      modelSwitchSince(
+        {
+          runs: [run("first", 1, "a"), run(tap, 2, "b")],
+          turnItems: shown("first", tap),
+        },
+        selection("c"),
+      ),
+    ).toEqual({ modelSwitch: { from: selection("a"), to: selection("c") } });
+  });
+
   it("counts a wake whose handoff row shows the swap", () => {
     const wake = {
       ...run("wake", 2, "other"),

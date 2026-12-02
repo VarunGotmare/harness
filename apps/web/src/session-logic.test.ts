@@ -1230,6 +1230,61 @@ describe("native provider presentation in the v2 timeline", () => {
     item,
   });
 
+  it("hides a card tap, and the whole run once it ended with nothing to show", () => {
+    const runId = RunId.make("run-tap");
+    const tap: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("tap"),
+      type: "user_message",
+      messageId: MessageId.make("card-choice:0:0:n:reply-card"),
+      inputIntent: "turn_start",
+      text: "I tapped",
+      createdBy: "user",
+      creationSource: "web",
+      attachments: [],
+    };
+    const thought: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("thought"),
+      type: "reasoning",
+      text: "Nothing to add.",
+      streaming: false,
+    };
+    const reply: OrchestrationV2TurnItem = {
+      ...base,
+      runId,
+      id: TurnItemId.make("reply"),
+      type: "assistant_message",
+      messageId: MessageId.make("reply"),
+      text: "Merged.",
+      streaming: false,
+    };
+    const source: OrchestrationV2TurnItem = {
+      ...reply,
+      runId: null,
+      id: TurnItemId.make("source"),
+      messageId: MessageId.make("reply-card"),
+      text: '```vzn-card\n{"type":"needs_you","question":"Merge?","options":["Yes"]}\n```',
+    };
+    const all = (status: string, ...items: OrchestrationV2TurnItem[]) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item, position) => ({ ...visible(item), position })),
+        attempts: [{ runId, status }] as never,
+        optimisticMessages: [],
+      }).map((entry) => entry.id);
+    const ids = (status: string, ...items: OrchestrationV2TurnItem[]) =>
+      all(status, source, ...items).filter((id) => id !== "reply-card" && id !== "source");
+    // A tap no card shows stays a message.
+    expect(all("running", tap)).toHaveLength(1);
+    expect(ids("running", tap)).toEqual([]);
+    expect(ids("running", tap, thought)).toHaveLength(1);
+    expect(ids("failed", tap, thought)).toHaveLength(1);
+    expect(ids("completed", tap, thought)).toEqual([]);
+    expect(ids("completed", tap, thought, reply)).toHaveLength(2);
+  });
+
   it("keeps async answers in the question row, including incrementally appended replies", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {

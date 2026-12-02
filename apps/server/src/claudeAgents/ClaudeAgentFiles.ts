@@ -606,7 +606,7 @@ export const LEAD_REPLY_INSTRUCTIONS = [
   `Cards are fenced \`${LEAD_CARD_FENCE}\` blocks of one-line JSON, plain text only. t = thread id, "a|b" = pick one:
 - after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix loader","threadId":"t"}]}
 - thread finished: {"type":"done","threadId":"t","result":"one line","pr":"https://github.com/o/r/pull/57"}. pr takes only a pull request URL; another github.com page goes in "link":"https://github.com/o/r/releases/tag/v1"
-- decision: {"type":"needs_you","threadId":"t","question":"…","options":["Ship","Wait"]}, optional link
+- decision: {"type":"needs_you","threadId":"t","question":"…","options":["Ship","Wait"]}, 1-4 options, optional link. The card shows a tap: act on it, never acknowledge it, and reply only with a result, failure or new question, else t3_no_reply
 - numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]}
 - long details, in a .md or .html project file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"}
 - review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…"}

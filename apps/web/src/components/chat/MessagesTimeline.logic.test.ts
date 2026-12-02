@@ -3346,6 +3346,14 @@ describe("v2 run and attempt history", () => {
       "live-activity-row",
     ]);
     expect(liveAnswerPreview([user, step, passed])).toBe("step");
+    const tapRun = { ...running, runId: RunId.make("tap"), startedByCardTap: true };
+    expect(liveAnswerPreview([user, step, final], tapRun)).toBeNull();
+    expect(rows([user, final], "zen", tapRun)).toEqual([
+      "user",
+      "final",
+      "working-indicator-row",
+      "live-activity-row",
+    ]);
     expect(rows(turn, "zen", ended)).toEqual(["user", "final"]);
     const followUp = message("follow-up", "user", 30);
     expect(rows([...turn, followUp], "zen", ended)).toEqual([
