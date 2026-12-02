@@ -2,11 +2,8 @@ import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { CardTapMessages } from "./CardTapMessages";
 import { useLeadCardChoices } from "./useLeadCardChoices";
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
-import {
-  missingHandoffCards,
-  type HandoffCard,
-  type HandoffTimelineEntry,
-} from "@t3tools/shared/leadHandoffs";
+import type { HandoffCard } from "@t3tools/shared/leadHandoffs";
+import { threadFeedHandoffs } from "../../lib/threadFeedHandoffs";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -3966,20 +3963,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     return new Set(terminalIdsByTurn.values());
   })();
-  const handoffs = missingHandoffCards(
-    props.feed.flatMap((entry): ReadonlyArray<HandoffTimelineEntry> => {
-      if (entry.type === "message" && entry.message.role === "assistant") {
-        const { runId, id, text } = entry.message;
-        return [{ kind: "reply" as const, runId: runId ?? null, messageId: id, text }];
-      }
-      if (entry.type !== "activity-group") return [];
-      return entry.activities.flatMap(({ projectedItem: { item } }) =>
-        item.type === "subagent" && item.origin === "app_owned"
-          ? [{ kind: "task" as const, task: item }]
-          : [],
-      );
-    }),
-  );
+  const handoffs = threadFeedHandoffs(props.feed);
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {

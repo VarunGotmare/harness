@@ -9,6 +9,7 @@ import {
   validateDelegateChoices,
   type DelegatedTaskRecord,
 } from "./delegateResults.ts";
+import { stopIfStuck } from "./stopIfStuck.ts";
 
 const choicesBlock = (value: unknown) => `\`\`\`vzn-choices\n${JSON.stringify(value)}\n\`\`\``;
 
@@ -235,4 +236,17 @@ describe("delegateCardView", () => {
     );
     expect(delegateCardView(result)).toMatchObject({ expandable: false, resultInThread: true });
   });
+});
+
+it("reads a long result in time that grows with its length", () => {
+  for (const body of [
+    "https://".repeat(12_000),
+    "```vzn-choices\n".repeat(6_000),
+    `\`\`\`vzn-choices\n${"\n ".repeat(30_000)}`,
+    "**".repeat(30_000),
+    "- ".repeat(30_000),
+    "Delegated task a (".repeat(5_000),
+  ]) {
+    stopIfStuck(() => parseDelegatedCompletion(`Delegated task t [completed]:\n${body}`, ["t"]));
+  }
 });

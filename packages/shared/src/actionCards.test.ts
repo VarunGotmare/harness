@@ -2,6 +2,7 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { actionCardFor } from "./actionCards.ts";
+import { stopIfStuck } from "./stopIfStuck.ts";
 
 const command = (input: string, output: string, exitCode = 0) =>
   ({
@@ -141,4 +142,24 @@ describe("actionCardFor", () => {
     expect(actionCardFor(tool("memory_suggest", { line: "" }, {}))).toBeNull();
     expect(actionCardFor(tool("mcp__x__memory_suggestions", { line: "a" }, {}))).toBeNull();
   });
+});
+
+it("reads long output in time that grows with its length", () => {
+  for (const [input, output] of [
+    ["gh pr create", "https://".repeat(12_000)],
+    ["vp test run", "\n".repeat(100_000)],
+    ["vp test run", " 1".repeat(50_000)],
+    ["vp test run", "1".repeat(100_000)],
+    ["vp test run", "\nErrors ".repeat(12_000)],
+  ] as const) {
+    stopIfStuck(() =>
+      actionCardFor({
+        type: "command_execution",
+        status: "completed",
+        input,
+        output,
+        exitCode: 1,
+      } as OrchestrationV2TurnItem),
+    );
+  }
 });

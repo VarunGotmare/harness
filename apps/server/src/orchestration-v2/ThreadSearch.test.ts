@@ -818,6 +818,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       const queued = ThreadId.make("thread:queued");
       const stopped = ThreadId.make("thread:stopped");
       const recovered = ThreadId.make("thread:recovered");
+      const elsewhere = ThreadId.make("thread:elsewhere");
       const restarted = ThreadId.make("thread:restarted");
       const run = (
         owner: ThreadId,
@@ -900,6 +901,11 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           message(asked, "card-choice:0:0:n:reply", "user", "I tapped the albatross drive"),
           shown(asked, "card-choice:0:0:n:reply", "turn_start"),
           shown(asked, "reply", "reply", CARD_REPLY),
+          // The card with that id is in another thread, so it does not hide this one.
+          thread(elsewhere, project),
+          run(elsewhere, "completed"),
+          message(elsewhere, "card-choice:0:0:m:reply", "user", "I tapped the albatross door"),
+          shown(elsewhere, "card-choice:0:0:m:reply", "turn_start"),
           // No card shows this one's choice, so it stays a message.
           message(asked, "card-choice:0:9:n:reply", "user", "I tapped the albatross deploy"),
           shown(asked, "card-choice:0:9:n:reply", "turn_start"),
@@ -947,6 +953,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           .map((match) => match.messageId)
           .sort(),
         [
+          MessageId.make("card-choice:0:0:m:reply"),
           MessageId.make("card-choice:0:9:n:reply"),
           MessageId.make("delivered-prompt"),
           MessageId.make("recovered-reply"),

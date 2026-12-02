@@ -1,6 +1,7 @@
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { readLeadReply } from "@t3tools/shared/leadReader";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 
 type Run = Pick<
   OrchestrationV2Run,
@@ -56,9 +57,13 @@ export function cardIssueSource(
 export function cardIssueNote(items: ReadonlyArray<OrchestrationV2TurnItem>): string {
   const issues = [
     ...new Set(
-      items.flatMap((item) =>
-        item.type === "assistant_message" && !item.streaming ? readLeadReply(item.text).issues : [],
-      ),
+      items.flatMap((item) => {
+        const text =
+          item.type === "dynamic_tool"
+            ? item.status === "completed" && sentMessageFromToolItem(item)
+            : item.type === "assistant_message" && !item.streaming && item.text;
+        return text ? readLeadReply(text).issues : [];
+      }),
     ),
   ];
   if (issues.length === 0) return "";

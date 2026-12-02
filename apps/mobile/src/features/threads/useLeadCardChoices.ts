@@ -3,6 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { cardTaps, type SavedCardTap } from "@t3tools/shared/cardTaps";
+import { leadReplyCards } from "@t3tools/shared/leadReader";
 import { Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
@@ -18,7 +19,7 @@ export function useLeadCardChoices(
   source: { readonly threadId: ThreadId; readonly messageId: string } | undefined,
 ): { readonly choices: ReadonlyMap<number, number>; readonly sent: ReadonlyArray<SentCardTap> } {
   const tapsJson = useAtomValue(
-    source === undefined || !/```[ \t]*vzn-card/.test(markdown)
+    source === undefined || leadReplyCards(markdown).length === 0
       ? NO_THREAD_ATOM
       : environmentThreadDetails.quietThreadAtom(scopeThreadRef(environmentId, source.threadId)),
     // Selected as a primitive so other updates to the thread never change the result.

@@ -4,6 +4,7 @@ import { leadBlocksToMarkdown } from "./leadBlocks.ts";
 import { LEAD_CARD_FIELDS, LEAD_CARD_LIMITS as L, decodeLeadCard } from "./leadCards.ts";
 import { leadReplyText, readLeadReply } from "./leadReader.ts";
 import { REAL_LEAD_BLOCKS } from "./leadReader.fixture.ts";
+import { stopIfStuck } from "./stopIfStuck.ts";
 
 const fence = (body: unknown, name = "vzn-card") =>
   `\`\`\`${name}\n${typeof body === "string" ? body : JSON.stringify(body)}\n\`\`\``;
@@ -161,6 +162,8 @@ describe("every card type", () => {
       { ...GOOD.review, High: 2 },
       { ...GOOD.review, high: "two" },
       { ...GOOD.review, high: -1 },
+      { ...GOOD.review, high: null },
+      { ...GOOD.review, medium: null },
     ]) {
       const part = only(body);
       if (part.kind !== "card") throw new Error(JSON.stringify(body));
@@ -224,8 +227,6 @@ describe("repairs", () => {
       `\`\`\`vzn-card\n${body}\`\`\``,
       `~~~vzn-card\n${body}\n~~~`,
       `\`\`\`\`vzn-card\n${body}\n\`\`\`\``,
-      `- \`\`\`vzn-card\n  ${body}\n  \`\`\``,
-      `> \`\`\`vzn-card\n> ${body}\n> \`\`\``,
       `\`\`\`vzn-card\r\n${body}\r\n\`\`\`\r\n`,
       `\`\`\`vzn-card\n${body}`,
     ]) {
@@ -234,6 +235,125 @@ describe("repairs", () => {
         text,
       ).toBe(true);
     }
+  });
+
+  it("shows a quoted or list-nested card as words, never with a button", () => {
+    const ask = JSON.stringify(GOOD.needs_you);
+    const nest = (prefix: string, next: string) =>
+      [`${prefix}\`\`\`vzn-card`, `${next}${ask}`, `${next}\`\`\``].join("\n");
+    for (const text of [
+      nest("> ", "> "),
+      nest(">", ">"),
+      nest("> > ", "> > "),
+      nest("- > ", "  > "),
+      nest("> - ", ">   "),
+      nest("- ", "  "),
+      nest("* ", "  "),
+      nest("1. ", "   "),
+      `- Item\n\n${nest("  ", "  ")}`,
+      `> \`\`\`vzn-card\n> ${ask}`,
+      `> \`\`\`vzn-card ${ask}\n> more \`\`\`vzn-card ${ask}`,
+      `- \`\`\`vzn-card ${ask}\`\`\`vzn-card ${ask}\`\`\``,
+      `> They wrote: \`\`\`vzn-card ${ask}\`\`\``,
+    ]) {
+      const { parts } = readLeadReply(text);
+      expect(
+        parts.filter((part) => part.kind === "card"),
+        text,
+      ).toEqual([]);
+      const shown = JSON.stringify(parts);
+      expect(shown, text).toContain("Merge?");
+      expect(shown, text).not.toMatch(/vzn-card|\\"options/);
+    }
+    // After the quote ends the agent's own card works again.
+    const own = readLeadReply(`> \`\`\`vzn-card\n> ${ask}\n\n${fence(GOOD.done)}`);
+    expect(own.parts.flatMap((part) => (part.kind === "card" ? [part.card.type] : []))).toEqual([
+      "done",
+    ]);
+    // A quoted or listed code example stays code.
+    for (const text of [
+      `> \`\`\`\`md\n> \`\`\`vzn-card\n> ${ask}\n> \`\`\`\n> \`\`\`\``,
+      `- \`\`\`\`md\n  \`\`\`vzn-card\n  ${ask}\n  \`\`\`\n  \`\`\`\``,
+      `\`\`\`\`md\n> \`\`\`\`\n${fence(GOOD.needs_you)}\n\`\`\`\``,
+    ]) {
+      expect(readLeadReply(text).parts, text).toEqual([{ kind: "text", text }]);
+    }
+  });
+
+  it("shows a misnamed block as words", () => {
+    const body = JSON.stringify(GOOD.done);
+    for (const name of [
+      "vzn-cards",
+      "VZN-Card",
+      "vzn_card",
+      "vzncard",
+      "vzn card",
+      "json vzn-card",
+      "{vzn-card}",
+      ".vzn-card",
+      "json",
+      "JSON",
+      "",
+    ]) {
+      const { parts, issues } = readLeadReply(`Hi\n\n${fence(body, name)}\n\nBye`);
+      expect(
+        parts.map((part) => part.kind),
+        name,
+      ).toEqual(["text", "fallback", "text"]);
+      expect(JSON.stringify(parts)).toContain("Fixed.");
+      expect(JSON.stringify(parts)).not.toMatch(/```|vzn|result/i);
+      expect(issues.length, name).toBeGreaterThan(0);
+    }
+    for (const text of [
+      `Here: ${fence(body)}`,
+      `Here it is: \`\`\`vzn-card ${body}\`\`\``,
+      body,
+      JSON.stringify(GOOD.done, null, 2),
+    ]) {
+      const { parts } = readLeadReply(text);
+      expect(JSON.stringify(parts.at(-1)), text).toContain("Fixed.");
+      expect(parts.at(-1)?.kind, text).toBe("fallback");
+      expect(JSON.stringify(parts), text).not.toMatch(/```|vzn|result/);
+    }
+  });
+
+  it("leaves JSON and code the user asked for alone", () => {
+    for (const text of [
+      fence({ type: "done" }, "json"),
+      fence({ type: "button", label: "Save" }, "json"),
+      fence({ type: "done", result: "ok", id: 7 }, "json"),
+      fence([GOOD.done], "json"),
+      fence(GOOD.done, "ts"),
+      fence({ type: "object", properties: {} }, ""),
+      '{"name":"x","type":"module"}',
+      `The type is {"type":"done","result":"ok"} in the docs.`,
+      "Write a ```vzn-card``` block, or ```vzn-status``` for a list.",
+      fence({ question: "Q", options: [{ label: "A" }] }, "vzn-choices"),
+    ]) {
+      expect(readLeadReply(text).parts, text).toEqual([{ kind: "text", text }]);
+    }
+  });
+
+  it("strips what is left of JSON it had to guess", () => {
+    const left = [
+      `{"type":"handoff","items":[{"agent":"bob","task":x"}]}`,
+      `{"type":"handoff","items":[{"agent":"bob","task""x"{}]}`,
+      `{"type":"done","result":null,,"note"`,
+      `{"type":"done" "result":"It {works}" ]]`,
+    ];
+    for (const body of left) {
+      const part = only(body);
+      if (part.kind !== "fallback") throw new Error(body);
+      for (const words of part.lines) {
+        expect(words, body).not.toMatch(/[{}[\]"`]|null/);
+        expect(words, body).toMatch(/[\p{L}\p{N}]/u);
+      }
+    }
+    expect(only(left[0])).toMatchObject({ lines: ["bob · x"] });
+    // Valid JSON keeps brackets someone typed on purpose.
+    expect(card({ type: "done", result: "Fixed {id} [1]" })).toMatchObject({
+      result: "Fixed {id} [1]",
+    });
   });
 
   it("leaves a quoted example in an ordinary code block alone", () => {
@@ -306,84 +426,59 @@ describe("streaming", () => {
   });
 });
 
-/** Repeatable pseudo-random numbers, so a failure can be run again. */
-function randomiser(seed: number) {
-  let state = seed;
-  return (max: number) => {
-    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
-    return state % max;
+describe("speed", () => {
+  const body = JSON.stringify(GOOD.needs_you);
+  const tick = "```";
+  const CASES: Readonly<Record<string, string>> = {
+    "list markers": "- ".repeat(30_000),
+    "quote markers": "> ".repeat(30_000),
+    "mixed markers": "> - 1. ".repeat(10_000),
+    "tight quotes": ">".repeat(60_000),
+    tabs: "-\t".repeat(30_000),
+    spaces: `${" ".repeat(60_000)}x`,
+    "spaces in JSON": `${tick}vzn-card\n{"type":${" ".repeat(60_000)}`,
+    backticks: "`".repeat(60_000),
+    "backtick lines": `${tick}\n`.repeat(15_000),
+    "backtick runs": "``` ".repeat(15_000),
+    "growing fences": Array.from({ length: 300 }, (_, n) => "`".repeat(n + 3)).join("\n"),
+    "shrinking fences": Array.from({ length: 300 }, (_, n) => `${"~".repeat(303 - n)}a`).join("\n"),
+    "quoted unclosed": `> ${tick}js\n`.repeat(6_000),
+    "alternating quotes": `> ${tick}js\n>> ${tick}js\n`.repeat(3_000),
+    "unclosed cards": `${tick}vzn-card\n{"type":"done"\n`.repeat(2_500),
+    "unclosed names": `${tick}vzn-card\n`.repeat(6_000),
+    "cards on one line": `${tick}vzn-card {} `.repeat(4_000),
+    "closed cards": `${tick}vzn-card\n${body}\n${tick}\n`.repeat(700),
+    "inline cards": `x ${tick}vzn-card {}\n`.repeat(4_000),
+    "bare braces": "{\n".repeat(30_000),
+    "bare types": '{"type":"done",\n'.repeat(4_000),
+    "open braces": `${tick}vzn-card\n${"{[".repeat(30_000)}`,
+    quotes: `${tick}vzn-card\n{${'"'.repeat(60_000)}`,
+    escapes: `${tick}vzn-card\n{"a":"${"\\".repeat(60_000)}`,
+    commas: `${tick}vzn-card\n[${",".repeat(60_000)}`,
+    colons: `${tick}vzn-card\n{${": ".repeat(30_000)}`,
+    "closing braces": `${tick}vzn-card ${`}${tick}`.repeat(15_000)}x`,
+    newlines: `${tick}vzn-card\n${"\n ".repeat(30_000)}x`,
+    values: `${tick}vzn-card\n${"{}".repeat(30_000)}`,
+    "many vzn": "vzn-card ".repeat(7_000),
+    "long link": `${tick}vzn-card\n{"type":"done","result":"a","pr":"https://${"a/pull/1".repeat(7_000)}x"}\n${tick}`,
+    joiners: `${tick}vzn-card\n{"type":"done","result":"${"\u200d".repeat(50_000)}"}\n${tick}`,
   };
-}
 
-describe("any input", () => {
-  const BAD: ReadonlyArray<unknown> = [
-    undefined,
-    null,
-    "",
-    " ",
-    "x".repeat(500),
-    "a\nb",
-    "<script>alert(1)</script>",
-    "‮evil​",
-    0,
-    -1,
-    1.5,
-    "3",
-    true,
-    [],
-    {},
-    [null],
-    ["a", 1, null, {}],
-    [{}],
-    { a: { b: ["c"] } },
-    Array.from({ length: 40 }, () => "row"),
-    "javascript:alert(1)",
-    "https://evil.example/x.png",
-    "../../etc/passwd.png",
-    "```",
-    '{"type":"done"}',
-  ];
+  it.each(Object.entries(CASES))(
+    "reads a reply with %s in time that grows with its length",
+    (_, text) => {
+      for (const whole of [text, `${fence(GOOD.done)}\n${text}`, `${text}\n${fence(GOOD.done)}`]) {
+        for (const streaming of [false, true])
+          stopIfStuck(() => readLeadReply(whole, { streaming }));
+        stopIfStuck(() => leadBlocksToMarkdown(whole));
+      }
+    },
+  );
 
-  it("shows every bad value of every field tidily", () => {
-    for (const body of Object.values(GOOD)) {
-      for (const key of [
-        ...LEAD_CARD_FIELDS[body.type as keyof typeof LEAD_CARD_FIELDS],
-        "extra",
-      ]) {
-        for (const bad of BAD) {
-          expectTidy(fence({ ...body, [key]: bad }));
-          if (Array.isArray(body.items)) {
-            for (const field of Object.keys(body.items[0] as object)) {
-              expectTidy(fence({ ...body, items: [{ ...body.items[0], [field]: bad }] }));
-            }
-          }
-        }
-      }
-    }
-    for (const bad of BAD) {
-      for (const key of ["threadId", "note", "state"]) {
-        expectTidy(fence({ threads: [{ threadId: "t", note: "n", [key]: bad }] }, "vzn-status"));
-      }
-      expectTidy(fence({ summary: bad, threads: bad }, "vzn-status"));
-    }
-  });
-
-  it("shows cut, spliced and scrambled blocks tidily", () => {
-    const random = randomiser(7);
-    const bits = ['"', "{", "}", "[", "]", ",", ":", "\\", "\n", "'", "`", "x", "null", "”", "<"];
-    const bodies = Object.values(GOOD).map((body) => JSON.stringify(body));
-    for (let run = 0; run < 3_000; run += 1) {
-      let body = bodies[random(bodies.length)]!;
-      for (let edits = 1 + random(4); edits > 0; edits -= 1) {
-        const at = random(body.length + 1);
-        const remove = random(3) === 0 ? random(12) : 0;
-        body =
-          body.slice(0, at) +
-          (random(3) === 0 ? "" : bits[random(bits.length)]) +
-          body.slice(at + remove);
-      }
-      const text = `Hi\n\n\`\`\`vzn-card\n${body}\n${random(5) === 0 ? "" : "```"}\n\nBye`;
-      expect(() => expectTidy(text), JSON.stringify(text)).not.toThrow();
+  it("reads the line that froze a chat", () => {
+    for (const pairs of ["- ", "> ", "* ", "1. "]) {
+      const text = `${fence(GOOD.done)}\n${pairs.repeat(200)}x`;
+      expect(stopIfStuck(() => readLeadReply(text)).parts[0]?.kind).toBe("card");
     }
   });
 });

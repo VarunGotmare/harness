@@ -170,7 +170,7 @@ const OUTCOME_WORDS = { passed: "passed|pass", failed: "failed|fail" } as const;
  */
 function testCount(output: string, outcome: "passed" | "failed"): number | null {
   const pattern = new RegExp(
-    String.raw`(\d+)\s+(?:tests?\s+)?(?:${OUTCOME_WORDS[outcome]})\b`,
+    String.raw`(\d{1,9})\s+(?:tests?\s+)?(?:${OUTCOME_WORDS[outcome]})\b`,
     "i",
   );
   const summaries = output
@@ -190,7 +190,7 @@ function testCount(output: string, outcome: "passed" | "failed"): number | null 
  * ("Errors  1 error", "Unhandled Errors") when no test count fails.
  */
 const TEST_FAILURE_SIGNAL =
-  /^\s*(?:---\s+)?FAIL\b|^\s*Errors\s+[1-9]\d*\s+errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
+  /^[ \t]*(?:---\s+)?FAIL\b|^[ \t]*Errors\s+[1-9]\d*\s+errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
 
 function fromCommand(
   item: Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
@@ -200,7 +200,7 @@ function fromCommand(
   const status = commandStatus(item);
 
   if (/\bgh\s+pr\s+create\b/.test(command)) {
-    const url = firstMatch(/(https:\/\/\S+\/pull\/\d+)/, output);
+    const url = firstMatch(/(https:\/\/\S{1,400}\/pull\/\d+)/, output);
     return {
       kind: "pr",
       status,
@@ -302,7 +302,7 @@ function fromTool(
     };
   }
   if (name.includes("create_pull_request") || name.includes("pull_request_create")) {
-    const url = firstMatch(/(https:\/\/[^"\s]+\/pull\/\d+)/, output);
+    const url = firstMatch(/(https:\/\/[^"\s]{1,400}\/pull\/\d+)/, output);
     return {
       kind: "pr",
       status,

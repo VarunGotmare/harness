@@ -1323,11 +1323,13 @@ export const layer: Layer.Layer<
       const cardNote =
         cardSource === undefined
           ? ""
-          : yield* projectionStore.getTurnStartHistory(input.threadId, [cardSource]).pipe(
-              Effect.map(cardIssueNote),
-              // The note is a courtesy; a failed read must not cost the turn.
-              Effect.orElseSucceed(() => ""),
-            );
+          : yield* projectionStore
+              .getTurnStartHistory(input.threadId, [cardSource], { sentMessages: true })
+              .pipe(
+                Effect.map(cardIssueNote),
+                // The note is a courtesy; a failed read must not cost the turn.
+                Effect.orElseSucceed(() => ""),
+              );
       const restartNote = [
         restartCancelledWork.length === 0
           ? ""

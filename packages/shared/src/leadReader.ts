@@ -12,6 +12,7 @@ import {
   isSafeScreenshotPath,
   stripHiddenCharacters,
 } from "./leadPaths.ts";
+import { beforeInlineClose, FencedText, fenceLine, unquoted } from "./leadFences.ts";
 import { parseLenientJson } from "./lenientJson.ts";
 
 /** The fenced blocks agents write cards and a live status in. */
@@ -70,13 +71,21 @@ function line(value: string): string {
 
 /** Text that should have been JSON, without its punctuation. */
 function words(value: string): string {
-  const text = line(value);
+  const text = line(value.replace(/(?:`{3,}|~{3,})[ \t]{0,4}(?:vzn[-_ ]?\w*)?/gi, " "));
   return /[{}]|\[\s*"|"\s*[:,\]]/.test(text)
     ? text
         .replace(/[{}[\]"]+/g, " ")
         .replace(/\s+/g, " ")
         .trim()
     : text;
+}
+
+/** Words read out of JSON that had to be guessed, where any bracket or quote may be left over. */
+function guessedWords(value: string): string {
+  const text = line(value.replace(/[{}[\]"`\\]+/g, " "))
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,:;]+|[\s,:;]+$/g, "");
+  return text !== "null" && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text) ? text : "";
 }
 
 /** A readable line that still holds JSON, such as what is left of a broken string. */
@@ -93,7 +102,7 @@ function cut(value: string, max: number): string {
   return `${stripHiddenCharacters(kept)}…`;
 }
 
-const readable = (value: unknown): string | null => {
+const readableText = (value: unknown): string | null => {
   if (typeof value === "string") return line(value) || null;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return null;
@@ -125,15 +134,21 @@ const PLAIN_KEYS = new Set([
 ]);
 
 /** Every readable word of a value, one line per row, without code, type names or thread ids. */
-function readableLines(value: unknown): ReadonlyArray<string> {
+function readableLines(value: unknown, guessed = false): ReadonlyArray<string> {
   const lines: string[] = [];
+  const readable = (entry: unknown): string | null => {
+    const text = readableText(entry);
+    return guessed && text !== null ? guessedWords(text) || null : text;
+  };
   const row = (entry: unknown): string | null => {
     if (!isObject(entry)) {
       return Array.isArray(entry) ? entry.map(row).filter(Boolean).join(" · ") : readable(entry);
     }
     const words = fields(entry).flatMap(([key, field]) => {
       const text = isObject(field) || Array.isArray(field) ? row(field) : readable(field);
-      return text === null || text === "" ? [] : [labelled(key, text)];
+      return text === null || text === ""
+        ? []
+        : [labelled(guessed ? guessedWords(key) : key, text)];
     });
     return words.length === 0 ? null : words.join(" · ");
   };
@@ -146,7 +161,7 @@ function readableLines(value: unknown): ReadonlyArray<string> {
       if (Array.isArray(field)) for (const entry of field) add(row(entry));
       else {
         const text = isObject(field) ? row(field) : readable(field);
-        if (text !== null && text !== "") add(labelled(key, text));
+        if (text !== null && text !== "") add(labelled(guessed ? guessedWords(key) : key, text));
       }
     }
   } else add(readable(value));
@@ -193,7 +208,7 @@ class Repair {
 
   /** A field as one line within `max`; what it cuts stays readable in `more`. */
   text(value: unknown, field: string, max: number): unknown {
-    const text = readable(value);
+    const text = readableText(value);
     if (text === null) return value;
     if (text !== value) this.issue(`"${field}" must be one line of plain text`);
     if (text.length <= max) return text;
@@ -216,7 +231,7 @@ class Repair {
     const path = cardFilePath(value);
     if (path === null) {
       this.issue(`"path" must be a file path inside this chat's folders, without ".."`);
-      const text = readable(value);
+      const text = readableText(value);
       if (text !== null) this.more.push(text.slice(0, MAX_LINE));
       return "";
     }
@@ -254,7 +269,7 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
     const items = repair.items(out.items, "items", max);
     if (items === null) return;
     out.items = items.flatMap((item) => {
-      if (isObject(item) && required.every((field) => readable(item[field]) !== null)) {
+      if (isObject(item) && required.every((field) => readableText(item[field]) !== null)) {
         return [row(item)];
       }
       repair.issue(`every item needs ${required.map((field) => `"${field}"`).join(" and ")}`);
@@ -323,6 +338,10 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
       text("summary", L.review.summary);
       let unclear = Object.keys(value).some((key) => !LEAD_CARD_FIELDS.review.includes(key));
       for (const key of ["high", "medium", "low"]) {
+        if (value[key] === null) {
+          repair.issue(`"${key}" must be a whole number`);
+          unclear = true;
+        }
         const count = out[key];
         if (count === undefined) continue;
         const number = typeof count === "string" && /^\d{1,3}$/.test(count) ? Number(count) : count;
@@ -341,7 +360,7 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
       }
       // A finding that cannot be counted must not sit under a verdict that looks safer than it was.
       if (unclear && out.verdict !== undefined) {
-        const said = readable(value.verdict);
+        const said = readableText(value.verdict);
         if (said !== null) repair.lost({ Verdict: said });
         delete out.verdict;
       }
@@ -374,7 +393,7 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
           if (file === "" && path !== "") repair.more.push(path);
           return {
             label: repair.text(
-              readable(item.label) ?? (path.split("/").at(-1) || "Image"),
+              readableText(item.label) ?? (path.split("/").at(-1) || "Image"),
               "label",
               L.screenshots.label,
             ),
@@ -427,19 +446,22 @@ function fallback(
 
 function readCard(value: unknown, guessed: boolean): LeadReply {
   if (!isObject(value)) {
-    return fallback(null, readableLines(value), ["a card must be one JSON object with a type"]);
+    return fallback(null, readableLines(value, guessed), [
+      "a card must be one JSON object with a type",
+    ]);
   }
   const named = typeof value.type === "string" ? value.type.trim().toLowerCase() : "";
   const type = named.replaceAll("-", "_");
   if (!isCardType(type)) {
     // The type's own name says nothing to a reader; every other word stays.
-    const lines = readableLines(value);
+    const lines = readableLines(value, guessed);
     return fallback(null, lines.length === 0 ? [line(named)] : lines, [
       `unknown card type; use ${Object.keys(LEAD_CARD_FIELDS).join(", ")}`,
     ]);
   }
   const repair = new Repair(type);
-  if (guessed) return fallback(type, readableLines(value), [`${type}: the JSON is not valid`]);
+  if (guessed)
+    return fallback(type, readableLines(value, true), [`${type}: the JSON is not valid`]);
   const candidate = repairCard(type, value, repair);
   const card = candidate === null ? null : decodeLeadCard(candidate);
   if (card === null || candidate === null) {
@@ -455,7 +477,7 @@ function readCard(value: unknown, guessed: boolean): LeadReply {
 
 function readStatus(value: unknown, guessed: boolean): LeadReply {
   if (!isObject(value) || guessed) {
-    return fallback(null, readableLines(value), ["status: the JSON is not valid"]);
+    return fallback(null, readableLines(value, guessed), ["status: the JSON is not valid"]);
   }
   const repair = new Repair("status");
   const summary = repair.text(value.summary, "summary", L.status.summary);
@@ -540,18 +562,68 @@ function readBody(fence: string, body: string): LeadReply {
   return { parts, issues };
 }
 
-const OPEN =
-  /^((?:[ \t]*(?:>|[-*+]|\d+[.)])[ \t]?)*[ \t]*)(`{3,}|~{3,})[ \t]*(vzn-card|vzn-status)(?![\w-])(.*)$/;
-const ANY_FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+/** A card or status block's name, as a fence's first words; only the first spelling is exact. */
+const NAMED =
+  /^[{.\s]{0,4}(?:jsonc?[\s:]{1,4}[{.]{0,2})?(vzn[-_ ]?(?:cards?|status(?:es)?))(?![\w-])/i;
+const MAX_BLOCKS = 200;
 
-/** Where a fence of `marker` closes, at or after `from`; -1 when it never does. */
-function closingLine(lines: ReadonlyArray<string>, from: number, marker: string): number {
-  for (let index = from; index < lines.length; index += 1) {
-    const match = /^(?:[ \t]*>)*[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(lines[index] ?? "");
-    const found = match?.[1] ?? "";
-    if (found[0] === marker[0] && found.length >= marker.length) return index;
+/** The block a fence's words name, or null for any other code. */
+function namedBlock(after: string) {
+  const info = after.trimStart();
+  const match = NAMED.exec(info.slice(0, 40));
+  if (match === null) return null;
+  const name = match[1] ?? "";
+  return {
+    exact: match[0] === LEAD_CARD_FENCE || match[0] === LEAD_STATUS_FENCE,
+    fence: /status/i.test(name) ? LEAD_STATUS_FENCE : LEAD_CARD_FENCE,
+    rest: info.slice(match[0].length).replace(/^}/, ""),
+  };
+}
+
+/** A whole, valid card an agent wrote in plain JSON; any other JSON is code someone asked for. */
+function plainCard(text: string): Json | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(value) || typeof value.type !== "string" || !isCardType(value.type)) return null;
+  const known = LEAD_CARD_FIELDS[value.type];
+  return Object.keys(value).every((key) => known.includes(key)) && decodeLeadCard(value) !== null
+    ? value
+    : null;
+}
+
+const MAX_PLAIN_CARD = 2_000;
+
+/** The length of the JSON object a text starts with; -1 when it does not end. */
+function objectLength(text: string): number {
+  let depth = 0;
+  let inText = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (inText) {
+      if (char === "\\") at += 1;
+      else if (char === '"') inText = false;
+    } else if (char === '"') inText = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}" && --depth === 0) return at + 1;
   }
   return -1;
+}
+
+/** Whether streaming text may become a plain card. */
+function mayBePlainCard(text: string): boolean {
+  const start = text.slice(0, 200).replace(/\s+/g, "");
+  if ('{"type":"'.startsWith(start)) return start !== "";
+  const type = /^\{"type":"(\w*)("?)/.exec(start);
+  return (
+    type !== null &&
+    Object.keys(LEAD_CARD_FIELDS).some((name) =>
+      type[2] === '"' ? name === type[1] : name.startsWith(type[1] ?? ""),
+    )
+  );
 }
 
 /** The length of a block that never closes: its JSON, else its text up to a blank line. */
@@ -565,8 +637,16 @@ function unclosedBody(text: string): number {
   return blank === -1 ? text.length : start + blank;
 }
 
-/** The start of a block's first line, as it streams in. */
-const PARTIAL_OPEN = /(?:^|\n)[ \t]*(?:`{3,}|~{3,})[ \t]*(?:v|vz|vzn|vzn-[a-z]*)$/;
+/** Whether a reply that streams in ends in the first words of a block. */
+function endsInPartialOpen(lastLine: string): boolean {
+  const { marker, after } = fenceLine(lastLine);
+  const start = after.trim().toLowerCase();
+  return (
+    marker !== "" &&
+    start !== "" &&
+    (/^vzn-[a-z]*$/.test(start) || "vzn-".startsWith(start) || /^vzn_[a-z]*$/.test(start))
+  );
+}
 
 const cache = new Map<string, LeadReply>();
 const CACHE_SIZE = 200;
@@ -576,11 +656,21 @@ export function readLeadReply(
   text: string,
   options: { readonly streaming?: boolean } = {},
 ): LeadReply {
-  if (options.streaming === true && PARTIAL_OPEN.test(text)) {
-    const parts = read(text.replace(PARTIAL_OPEN, ""), true).parts;
-    return { parts: [...parts, { kind: "pending" }], issues: [] };
+  if (options.streaming === true) {
+    const last = text.lastIndexOf("\n") + 1;
+    if (endsInPartialOpen(text.slice(last))) {
+      const { parts } = read(text.slice(0, Math.max(0, last - 1)), true);
+      return {
+        parts: parts.at(-1)?.kind === "pending" ? parts : [...parts, { kind: "pending" }],
+        issues: [],
+      };
+    }
   }
-  if (!/(?:`{3}|~{3})[ \t]*vzn-/.test(text)) {
+  if (
+    !/vzn[-_ ]?(?:card|status)/i.test(text) &&
+    !text.includes('"type"') &&
+    !(options.streaming === true && text.includes("{"))
+  ) {
     return { parts: text === "" ? [] : [{ kind: "text", text }], issues: [] };
   }
   const key = `${options.streaming === true ? "s" : "d"}${text}`;
@@ -601,72 +691,201 @@ function read(text: string, streaming: boolean): LeadReply {
   let kept: string[] = [];
   let cards = 0;
   let statuses = 0;
+  let blocks = 0;
+  const source = new FencedText(text);
+  const { lines } = source;
+  // By line, the next one that opens a block, and whether it is inside a list item.
+  const nextOpen: number[] = [];
+  for (let index = lines.length - 1, next = lines.length; index >= 0; index -= 1) {
+    nextOpen[index] = next;
+    const { marker, after } = source.line(index);
+    if (marker !== "" && namedBlock(after) !== null) next = index;
+  }
+  const inList: boolean[] = [];
+  for (let index = 0, list = false; index < lines.length; index += 1) {
+    const { listed, indent } = source.line(index);
+    if (listed) list = true;
+    else if (indent === 0 && lines[index] !== "") list = false;
+    inList[index] = list;
+  }
   const flush = () => {
     const joined = kept.join("\n");
     if (joined !== "") parts.push({ kind: "text", text: joined });
     kept = [];
   };
-  let lines = text.split("\n");
+  const addWords = (cardType: LeadCardType | null, words: ReadonlyArray<string>) => {
+    const shown = words.filter(Boolean);
+    if (shown.length > 0) parts.push({ kind: "fallback", cardType, lines: shown });
+  };
+  const addPlainCard = (value: Json) => {
+    flush();
+    addWords(value.type as LeadCardType, readableLines(value));
+    issues.push(`card: write it in a ${LEAD_CARD_FENCE} block`);
+  };
+
   for (let index = 0; index < lines.length; index += 1) {
-    const current = (lines[index] ?? "").replace(/\r$/, "");
-    const open = OPEN.exec(current);
-    if (open === null) {
-      const outer = ANY_FENCE.exec(current);
-      const close = outer === null ? -1 : closingLine(lines, index + 1, outer[1] ?? "```");
+    const current = lines[index] ?? "";
+    const line = source.line(index);
+    let named = line.marker === "" ? null : namedBlock(line.after);
+    let { marker } = line;
+    let plain = line.quote > 0 || line.listed || (line.indent > 0 && inList[index] === true);
+
+    if (named === null && line.marker !== "") {
+      const ordinary = line.marker === "~" || !line.after.includes("`");
+      const end = source.quoteEnd(index, lines.length);
+      const closed = ordinary ? source.close(index, end) : -1;
+      // A quote that ends closes the code blocks in it.
+      const close = closed === -1 && ordinary && line.quote > 0 ? end - 1 : closed;
+      const language = line.after.trim().toLowerCase();
+      if (ordinary && (language === "" || language === "json" || language === "jsonc")) {
+        const body = lines
+          .slice(
+            index + 1,
+            closed === -1 ? Math.min(end, index + 60) : Math.min(closed, index + 60),
+          )
+          .map((row) => unquoted(row, line.quote))
+          .join("\n");
+        if (closed !== -1 && closed - index < 60 && body.length <= MAX_PLAIN_CARD) {
+          const value = plainCard(body);
+          if (value !== null) {
+            addPlainCard(value);
+            index = closed;
+            continue;
+          }
+        } else if (closed === -1 && streaming && mayBePlainCard(body)) {
+          flush();
+          parts.push({ kind: "pending" });
+          break;
+        }
+      }
       // An ordinary code block that closes may quote a card as an example; it stays code.
-      const end = close === -1 ? index : close;
-      for (; index < end; index += 1) kept.push(lines[index] ?? "");
+      for (; index < close; index += 1) kept.push(lines[index] ?? "");
       kept.push(lines[index] ?? "");
       continue;
     }
-    const [, prefix = "", marker = "```", fence = "", after = ""] = open;
+
+    if (named === null && current[line.start] === "{") {
+      const start = current.slice(line.start);
+      if (start.slice(0, 300).includes('"type"') || start.length < 300) {
+        const rows = [start];
+        for (
+          let at = index + 1, size = start.length;
+          at < lines.length && at < index + 40;
+          at += 1
+        ) {
+          const row = unquoted(lines[at] ?? "", line.quote);
+          size += row.length;
+          if (size > MAX_PLAIN_CARD) break;
+          rows.push(row);
+          // Enough to tell that this is other code.
+          if (rows.length === 4 && !rows.join("").includes('"type"')) break;
+        }
+        const body = rows.join("\n").slice(0, MAX_PLAIN_CARD);
+        const length = objectLength(body);
+        const end = length === -1 ? -1 : body.indexOf("\n", length);
+        const tail = length === -1 ? "" : body.slice(length, end === -1 ? undefined : end);
+        const value = length === -1 || tail.trim() !== "" ? null : plainCard(body.slice(0, length));
+        if (value !== null) {
+          addPlainCard(value);
+          index += body.slice(0, length).split("\n").length - 1;
+          continue;
+        }
+        if (length === -1 && streaming && index + rows.length >= lines.length) {
+          if (mayBePlainCard(body)) {
+            flush();
+            parts.push({ kind: "pending" });
+            break;
+          }
+        }
+      }
+    }
+
+    if (named === null) {
+      // A block that starts in the middle of a line.
+      const middle = /(?<!`)`{3,}[ \t]{0,4}(?=[{.]{0,2}(?:json\s)?vzn)/i.exec(current);
+      const block =
+        middle === null ? null : namedBlock(current.slice(middle.index + middle[0].length));
+      const json = block?.rest.trim() || lines[index + 1]?.trim() || "";
+      if (middle === null || block === null || !/^[{[]/.test(json)) {
+        kept.push(current);
+        continue;
+      }
+      kept.push(current.slice(0, middle.index).trimEnd());
+      named = block;
+      marker = "`";
+      plain = true;
+    }
+
     flush();
-    let body: string;
-    let closed = true;
-    const inline = new RegExp(`^(.*[}\\]])[ \\t]*${marker[0]}{3,}[ \\t]*$`).exec(after);
-    const next = lines.findIndex((other, at) => at > index && OPEN.test(other.replace(/\r$/, "")));
-    const close = closingLine(lines, index + 1, marker);
-    if (inline !== null) {
-      body = inline[1] ?? "";
-    } else if (close !== -1 && (next === -1 || close < next)) {
-      body = [after, ...lines.slice(index + 1, close)].join("\n");
-      index = close;
-    } else {
-      closed = false;
-      const limit = next === -1 ? lines.length : next;
-      const whole = [after, ...lines.slice(index + 1, limit)].join("\n");
+    if (++blocks > MAX_BLOCKS) {
+      issues.push("too many blocks in one reply");
+      addWords(
+        null,
+        lines.slice(index).map((row) => guessedWords(row).slice(0, MAX_LINE)),
+      );
+      break;
+    }
+    const { fence, exact, rest: after } = named;
+    const limit = source.quoteEnd(index, nextOpen[index] ?? lines.length);
+    const body: string[] = [after];
+    let end = index;
+    let closed = false;
+    for (let at = index; at < limit; at += 1) {
+      const row = at === index ? after : unquoted(lines[at] ?? "", line.quote);
+      if (at > index) {
+        const other = source.line(at);
+        closed =
+          other.marker === marker &&
+          other.length >= (line.length || 3) &&
+          other.quote === line.quote &&
+          !other.listed &&
+          other.after.trim() === "";
+        end = at;
+        if (closed) break;
+        body.push(row);
+      }
       // The JSON and its closing fence on one line.
-      const tail = /[}\]][ \t]*(?:`{3,}|~{3,})[ \t]*(?:\r?\n|$)/.exec(whole);
-      const length = tail === null ? unclosedBody(whole) : tail.index + 1;
-      closed = tail !== null;
-      body = whole.slice(0, length);
-      const rest = whole.slice(tail === null ? length : tail.index + tail[0].length);
-      lines = [...rest.split("\n"), ...lines.slice(limit)];
-      index = -1;
+      const inline = beforeInlineClose(row, marker);
+      if (inline !== null) {
+        body[body.length - 1] = inline;
+        closed = true;
+        break;
+      }
     }
-    if (prefix.includes(">")) body = body.replace(/^[ \t]*>[ \t]?/gm, "");
-    if (!closed && streaming) {
-      parts.push({ kind: "pending" });
-      continue;
-    }
-    if (!closed) issues.push(`${fence} block has no closing fence`);
-    const result = readBody(fence, body);
-    issues.push(...result.issues);
+    let blockText = body.join("\n");
+    if (!closed) {
+      if (streaming) {
+        parts.push({ kind: "pending" });
+        index = limit - 1;
+        continue;
+      }
+      let length = unclosedBody(blockText);
+      // What is left of a quoted line must not be read again as the agent's own.
+      if (plain || !exact) {
+        const lineEnd = blockText.indexOf("\n", length);
+        length = line.quote > 0 || lineEnd === -1 ? blockText.length : lineEnd;
+      }
+      index = source.replaceBefore(limit, blockText.slice(length)) - 1;
+      blockText = blockText.slice(0, length);
+      issues.push(`${fence} block has no closing fence`);
+    } else index = end;
+
+    const result = readBody(fence, blockText);
+    if (!exact) issues.push(`name the block ${fence}`);
+    else if (plain && line.quote === 0) issues.push(`${fence} block must not be inside a list`);
+    // A quoted card is someone else's words, so nothing in it can be pressed.
+    if (line.quote === 0) issues.push(...result.issues);
     for (const part of result.parts) {
-      if (part.kind === "card" && ++cards > L.cardsPerReply) {
+      if (part.kind === "card" && (plain || !exact)) {
+        addWords(part.card.type, [...readableLines(part.card), ...part.more]);
+      } else if (part.kind === "status" && (plain || !exact)) {
+        addWords(null, [...readableLines(part.status), ...part.more]);
+      } else if (part.kind === "card" && ++cards > L.cardsPerReply) {
         issues.push(`a reply takes at most ${L.cardsPerReply} cards`);
-        parts.push({
-          kind: "fallback",
-          cardType: part.card.type,
-          lines: [...readableLines(part.card), ...part.more],
-        });
+        addWords(part.card.type, [...readableLines(part.card), ...part.more]);
       } else if (part.kind === "status" && ++statuses > 1) {
         issues.push("a reply takes one status block");
-        parts.push({
-          kind: "fallback",
-          cardType: null,
-          lines: [...readableLines(part.status), ...part.more],
-        });
+        addWords(null, [...readableLines(part.status), ...part.more]);
       } else parts.push(part);
     }
   }

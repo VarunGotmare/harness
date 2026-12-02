@@ -469,16 +469,19 @@ export const make = Effect.gen(function* () {
       const tap = parseCardTapMessageId(messageId);
       return tap === null ? [] : [{ threadId, messageId: `${messageId}`, sourceId: tap.sourceId }];
     });
-    if (taps.length === 0) return new Set<string>();
+    if (taps.length === 0) return () => false;
     const byThread = Map.groupBy(yield* tapItems({ taps }), (row) => row.threadId);
-    return new Set(
-      [...byThread.values()].flatMap((items) => [
-        ...hiddenCardTapIds(
+    // A fork can hold the same message ids, so each thread's taps are its own.
+    const hidden = new Map(
+      [...byThread].map(([threadId, items]) => [
+        threadId,
+        hiddenCardTapIds(
           items.map(({ item }) => ({ visibility: "local", item })),
           "phone",
         ),
       ]),
     );
+    return (row: typeof SearchRow.Type) => hidden.get(row.threadId)?.has(row.messageId) === true;
   });
 
   const threadOpens = SqlSchema.findAll({
@@ -624,8 +627,8 @@ export const make = Effect.gen(function* () {
           projectId: input.projectId,
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
         });
-        const hidden = yield* hiddenTaps(found);
-        return found.filter((row) => !hidden.has(row.messageId));
+        const isHidden = yield* hiddenTaps(found);
+        return found.filter((row) => !isHidden(row));
       }),
     );
     const best = new Map<ThreadId, Hit>();

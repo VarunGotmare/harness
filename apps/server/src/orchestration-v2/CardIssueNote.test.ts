@@ -16,6 +16,23 @@ describe("cardIssueNote", () => {
     expect(cardIssueNote([reply(card("{"), true)])).toBe("");
   });
 
+  it("reads cards in text sent to the user mid-turn", () => {
+    const sent = (toolName: string, status = "completed") =>
+      ({
+        type: "dynamic_tool",
+        status,
+        toolName,
+        output: { content: [], structuredContent: { sentMessage: card('{"type":"stat"}') } },
+      }) as unknown as OrchestrationV2TurnItem;
+    expect(cardIssueNote([sent("mcp__t3-code__send_to_user")])).toContain("stat");
+    expect(cardIssueNote([sent("mcp__t3-code__send_to_user", "running")])).toBe("");
+    expect(cardIssueNote([sent("mcp__t3-code__t3_thread_send")])).toBe("");
+  });
+
+  it("says nothing about a card quoted from someone else", () => {
+    expect(cardIssueNote([reply('> ```vzn-card\n> {"type":"stat"}\n> ```')])).toBe("");
+  });
+
   it("names the rules a reply broke, never its words, and stays short", () => {
     const note = cardIssueNote([
       reply(card('{"type":"done","result":"secret words","pr":"https://evil.example/"}')),
