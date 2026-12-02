@@ -179,6 +179,18 @@
       "types": "./src/cardTaps.ts",
       "import": "./src/cardTaps.ts"
     },
+    "./cardTapTargets": {
+      "types": "./src/cardTapTargets.ts",
+      "import": "./src/cardTapTargets.ts"
+    },
+    "./actionCards": {
+      "types": "./src/actionCards.ts",
+      "import": "./src/actionCards.ts"
+    },
+    "./delegateResults": {
+      "types": "./src/delegateResults.ts",
+      "import": "./src/delegateResults.ts"
+    },
     "./leadCards": {
       "types": "./src/leadCards.ts",
       "import": "./src/leadCards.ts"

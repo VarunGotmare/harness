@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import { MessageId } from "@t3tools/contracts";
-import { cardTapChoice, cardTapMessageId } from "@t3tools/shared/cardTaps";
+import { cardTapFor, cardTapMessageId, type SavedCardTap } from "@t3tools/shared/cardTaps";
 import { useGT } from "gt-react";
 import { Atom } from "effect/reactivity";
 import { use, useRef, useState } from "react";
@@ -20,10 +20,13 @@ const NO_THREAD = Atom.make<EnvironmentThreadStructure | null>(null);
 export function useCardTap(sourceId: string, cardIndex: number) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
-  const saved = useAtomValue(
+  const savedJson = useAtomValue(
     ctx.threadRef === null ? NO_THREAD : environmentThreadDetails.quietThreadAtom(ctx.threadRef),
-    (thread) => (thread === null ? null : cardTapChoice(thread.projection, sourceId, cardIndex)),
+    // Selected as a string so other updates to the thread never change the result.
+    (thread) =>
+      thread === null ? "null" : JSON.stringify(cardTapFor(thread.projection, sourceId, cardIndex)),
   );
+  const saved = JSON.parse(savedJson) as SavedCardTap | null;
   // Holds the pick only until the saved thread has it, so undoing that message opens the card.
   const [pending, setPending] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -31,7 +34,7 @@ export function useCardTap(sourceId: string, cardIndex: number) {
   const sending = useRef(false);
   if (saved !== null && pending !== null) setPending(null);
   const send = ctx.onSendAppMessage;
-  const chosen = saved ?? pending;
+  const chosen = saved?.optionIndex ?? pending;
   const tap = async (optionIndex: number, text: string) => {
     if (send === undefined || chosen !== null || sending.current) return;
     sending.current = true;
@@ -55,6 +58,8 @@ export function useCardTap(sourceId: string, cardIndex: number) {
   };
   return {
     chosen,
+    /** The tap in the saved thread, null until it is there. */
+    saved,
     failed: failed && chosen === null,
     disabled: send === undefined || chosen !== null,
     tap,

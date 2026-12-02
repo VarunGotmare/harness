@@ -17,7 +17,8 @@ import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ToastVisual, type ToastVisualKind } from "../ui/toastVisual";
-import { actionCardFor, type ActionCard, type ActionStatus } from "./actionCards";
+import { actionCardFor, type ActionCard, type ActionStatus } from "@t3tools/shared/actionCards";
+import { ChoiceLine } from "./ChoiceLine";
 import { useCardTap } from "./useCardTap";
 import { VznMemorySuggestionCard } from "./ProjectMemory";
 import { VznArtifactCard } from "./artifacts/ArtifactParts";
@@ -301,6 +302,18 @@ function VznActionCard({
       }
     >
       {body}
+      <ChoiceLine
+        label={
+          request.chosen === null
+            ? undefined
+            : card.kind === "deploy"
+              ? gt("Retry")
+              : card.kind === "migration"
+                ? gt("Apply")
+                : undefined
+        }
+        choice={request}
+      />
       {detail && showDetail ? (
         <pre
           className={cn(

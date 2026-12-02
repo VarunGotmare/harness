@@ -4,7 +4,8 @@
  * A block that is not valid JSON of a known shape stays as it was.
  */
 
-import { decodeLeadCard, gitHubLinkTarget } from "./leadCards.ts";
+import { CARD_REVIEW_OFFSET } from "./cardTaps.ts";
+import { decodeLeadCard, gitHubLinkTarget, type LeadCard } from "./leadCards.ts";
 import { isSafeReportPath, stripHiddenCharacters } from "./leadPaths.ts";
 
 const LEAD_BLOCK =
@@ -122,7 +123,14 @@ function strictCardMarkdown(value: Json): string | null {
   }
 }
 
-function cardMarkdown(card: Json, choice?: number): string | null {
+/** What was picked on one card: its option, and for a pull request whether a review was asked. */
+interface CardChoice {
+  readonly card: LeadCard | null;
+  readonly option?: number | undefined;
+  readonly review?: boolean;
+}
+
+function cardMarkdown(card: Json, picked?: CardChoice): string | null {
   switch (card.type) {
     case "handoff": {
       const items = list(card.items)
@@ -138,13 +146,23 @@ function cardMarkdown(card: Json, choice?: number): string | null {
       const result = plain(card.result);
       if (!result) return null;
       const pr = typeof card.pr === "string" ? PR_URL.exec(card.pr) : null;
-      return pr ? `✓ ${result} ([${plain(pr[1])}#${pr[2]}](${pr[0]}))` : `✓ ${result}`;
+      return [
+        pr ? `✓ ${result} ([${plain(pr[1])}#${pr[2]}](${pr[0]}))` : `✓ ${result}`,
+        ...(picked?.review ? ["✓ You chose: Review"] : []),
+        ...(picked?.option === undefined ? [] : ["✓ You chose: Merge"]),
+      ].join("\n");
     }
     case "needs_you": {
       const question = plain(card.question);
       if (!question) return null;
-      const options = list(card.options).flatMap((option) => plain(option, 60) ?? []);
-      const chosen = choice === undefined ? undefined : options[choice];
+      const decoded = picked?.card?.type === "needs_you" ? picked.card : null;
+      const options =
+        decoded === null
+          ? list(card.options).flatMap((option) => plain(option, 60) ?? [])
+          : [...decoded.options, ...(decoded.moreOptions ?? [])].flatMap(
+              (option) => plain(option) ?? [],
+            );
+      const chosen = picked?.option === undefined ? undefined : options[picked.option];
       if (chosen !== undefined) return `**Needs you:** ${question}\n✓ You chose: ${chosen}`;
       return [`**Needs you:** ${question}`, ...(options.length ? [options.join(" · ")] : [])].join(
         "\n",
@@ -189,7 +207,7 @@ export function leadBlocksToMarkdown(
   isCard: (block: string) => boolean = () => true,
   choices?: ReadonlyMap<number, number>,
 ): string {
-  if (!text.includes("```vzn-")) return text;
+  if (!/```[ \t]*vzn-/.test(text)) return text;
   let cardIndex = 0;
   return text.replace(LEAD_BLOCK, (block, fence: string, body: string) => {
     if (!isCard(block)) return block;
@@ -201,8 +219,15 @@ export function leadBlocksToMarkdown(
     }
     if (!isObject(parsed)) return block;
     if (fence === "vzn-status") return statusMarkdown(parsed) ?? block;
-    const choice = decodeLeadCard(parsed) === null ? undefined : choices?.get(cardIndex++);
-    return cardMarkdown(parsed, choice) ?? block;
+    const card = decodeLeadCard(parsed);
+    const index = card === null ? -1 : cardIndex++;
+    return (
+      cardMarkdown(parsed, {
+        card,
+        option: choices?.get(index),
+        review: choices?.has(index + CARD_REVIEW_OFFSET) === true && card !== null,
+      }) ?? block
+    );
   });
 }
 

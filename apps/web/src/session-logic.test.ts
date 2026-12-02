@@ -1237,7 +1237,7 @@ describe("native provider presentation in the v2 timeline", () => {
       runId,
       id: TurnItemId.make("tap"),
       type: "user_message",
-      messageId: MessageId.make("card-choice:0:0:n:reply"),
+      messageId: MessageId.make("card-choice:0:0:n:reply-card"),
       inputIntent: "turn_start",
       text: "I tapped",
       createdBy: "user",
@@ -1261,12 +1261,23 @@ describe("native provider presentation in the v2 timeline", () => {
       text: "Merged.",
       streaming: false,
     };
-    const ids = (status: string, ...items: OrchestrationV2TurnItem[]) =>
+    const source: OrchestrationV2TurnItem = {
+      ...reply,
+      runId: null,
+      id: TurnItemId.make("source"),
+      messageId: MessageId.make("reply-card"),
+      text: '```vzn-card\n{"type":"needs_you","question":"Merge?","options":["Yes"]}\n```',
+    };
+    const all = (status: string, ...items: OrchestrationV2TurnItem[]) =>
       deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: items.map((item, position) => ({ ...visible(item), position })),
         attempts: [{ runId, status }] as never,
         optimisticMessages: [],
       }).map((entry) => entry.id);
+    const ids = (status: string, ...items: OrchestrationV2TurnItem[]) =>
+      all(status, source, ...items).filter((id) => id !== "reply-card" && id !== "source");
+    // A tap no card shows stays a message.
+    expect(all("running", tap)).toHaveLength(1);
     expect(ids("running", tap)).toEqual([]);
     expect(ids("running", tap, thought)).toHaveLength(1);
     expect(ids("failed", tap, thought)).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { hiddenCardTapIds } from "@t3tools/shared/cardTapTargets";
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
@@ -555,6 +555,8 @@ export interface TimelineEntriesInput {
   readonly resolve?: MessageResolver;
   /** Runs whose agent chose not to reply; derived from the items when absent. */
   readonly silentRunIds?: ReadonlySet<string>;
+  /** Card taps shown on their card instead; derived from the items when absent. */
+  readonly hiddenTapIds?: ReadonlySet<string>;
 }
 
 const EMPTY_RUN_ITEM_TYPES: ReadonlySet<string> = new Set(["reasoning", "checkpoint"]);
@@ -563,17 +565,20 @@ const EMPTY_RUN_ITEM_TYPES: ReadonlySet<string> = new Set(["reasoning", "checkpo
  * Runs the agent ended with `t3_no_reply`, where only the user's message and its reactions show,
  * and finished runs a card tap started that only thought.
  */
-function silentRunIdsOf({
-  visibleTurnItems: items,
-  attempts,
-}: Pick<TimelineEntriesInput, "visibleTurnItems" | "attempts">): Set<string> {
+function silentRunIdsOf(
+  {
+    visibleTurnItems: items,
+    attempts,
+  }: Pick<TimelineEntriesInput, "visibleTurnItems" | "attempts">,
+  hiddenTapIds: ReadonlySet<string>,
+): Set<string> {
   const ids = new Set<string>();
   const tapRunIds = new Set<string>();
   for (const { item } of items) {
     if (
       item.type === "user_message" &&
       item.runId !== null &&
-      isCardTapMessageId(item.messageId) &&
+      hiddenTapIds.has(item.messageId) &&
       attempts?.findLast((attempt) => attempt.runId === item.runId)?.status === "completed"
     ) {
       tapRunIds.add(item.runId);
@@ -582,7 +587,7 @@ function silentRunIdsOf({
   if (tapRunIds.size > 0) {
     for (const { item } of items) {
       if (item.runId === null || EMPTY_RUN_ITEM_TYPES.has(item.type)) continue;
-      if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
+      if (item.type === "user_message" && hiddenTapIds.has(item.messageId)) continue;
       tapRunIds.delete(item.runId);
     }
     for (const id of tapRunIds) ids.add(id);
@@ -636,7 +641,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
-  const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input);
+  const hiddenTapIds = input.hiddenTapIds ?? hiddenCardTapIds(input.visibleTurnItems, "web");
+  const silentRunIds = input.silentRunIds ?? silentRunIdsOf(input, hiddenTapIds);
   for (const row of input.visibleTurnItems) {
     const { item } = row;
     if (
@@ -656,7 +662,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     )
       continue;
     // A tap on a card's button shows as the choice on that card.
-    if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
+    if (item.type === "user_message" && hiddenTapIds.has(item.messageId)) continue;
     if (
       item.type === "user_message" &&
       foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
@@ -1055,8 +1061,12 @@ function reuseTimelineEntries(
   ) {
     return null;
   }
-  const silentRunIds = silentRunIdsOf(input);
-  const silentBefore = before.silentRunIds ?? silentRunIdsOf(before);
+  // A card that only now reads as one hides a tap the kept entries may show.
+  const hiddenTapIds = hiddenCardTapIds(input.visibleTurnItems, "web");
+  const hiddenBefore = hiddenCardTapIds(before.visibleTurnItems, "web");
+  if (hiddenTapIds.size !== hiddenBefore.size) return null;
+  const silentRunIds = silentRunIdsOf(input, hiddenTapIds);
+  const silentBefore = before.silentRunIds ?? silentRunIdsOf(before, hiddenBefore);
   if (silentRunIds.size !== silentBefore.size) return null;
   const appended = input.visibleTurnItems.length > before.visibleTurnItems.length;
   // Keep full projection until committed items interleave and deduplicate anchored/optimistic messages.
@@ -1108,6 +1118,7 @@ function reuseTimelineEntries(
           optimisticMessages: [],
           anchoredMessages: [],
           silentRunIds,
+          hiddenTapIds,
         });
   if (
     rederived.length !== changedItems.length ||
@@ -1148,6 +1159,7 @@ function reuseTimelineEntries(
         ...input,
         visibleTurnItems: input.visibleTurnItems.slice(before.visibleTurnItems.length),
         silentRunIds,
+        hiddenTapIds,
       }),
     );
   }

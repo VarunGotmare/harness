@@ -2,7 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { reportPathWithin } from "@t3tools/shared/leadBlocks";
 import { gitHubLinkTarget, type GitHubLinkTarget, type LeadCard } from "@t3tools/shared/leadCards";
-import { cardTapText } from "@t3tools/shared/cardTaps";
+import { CARD_REVIEW_OFFSET, cardTapText } from "@t3tools/shared/cardTaps";
 import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
@@ -28,6 +28,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
+import { ChoiceLine } from "./ChoiceLine";
 import {
   beforeAfterPair,
   pullRequestAction,
@@ -77,25 +78,6 @@ export function VznLeadCards(props: {
   );
 }
 
-/** What was picked on a card, or that the pick did not go out. */
-function ChoiceLine(props: { readonly label: string | undefined; readonly failed: boolean }) {
-  const gt = useGT();
-  return (
-    <p role="status" className="empty:hidden" data-card-choice="">
-      {props.failed ? (
-        <span className="mt-2 block text-destructive text-xs">
-          {gt("Your choice was not sent. Tap again.")}
-        </span>
-      ) : props.label === undefined ? null : (
-        <span className="mt-2 flex items-center gap-1.5 text-muted-foreground text-xs">
-          <CheckIcon className="size-3.5 shrink-0 text-success" aria-hidden />
-          {gt("You chose: {choice}", { choice: props.label })}
-        </span>
-      )}
-    </p>
-  );
-}
-
 function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff" }> }) {
   const gt = useGT();
   const { agents } = useVznAgents();
@@ -125,9 +107,6 @@ function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff"
   );
 }
 
-// A pull request can be reviewed first and merged later, so Review is a choice of its own.
-const REVIEW_CHOICE_OFFSET = 100;
-
 interface TappableCardProps<Type extends LeadCard["type"]> {
   readonly card: Extract<LeadCard, { type: Type }>;
   readonly sourceId: string;
@@ -139,7 +118,7 @@ function DoneCard(props: TappableCardProps<"done">) {
   const m = useMessages();
   const open = useOpenThread();
   const merge = useCardTap(props.sourceId, props.index);
-  const review = useCardTap(props.sourceId, props.index + REVIEW_CHOICE_OFFSET);
+  const review = useCardTap(props.sourceId, props.index + CARD_REVIEW_OFFSET);
   const mergeLabel = gt("Merge", { $context: "verb, merges a pull request" });
   const reviewLabel = gt("Review", { $context: "verb, reviews a pull request" });
   const { threadId: rawThreadId, pr, link } = props.card;
@@ -229,8 +208,8 @@ function DoneCard(props: TappableCardProps<"done">) {
           </>
         )}
       </div>
-      <ChoiceLine label={review.chosen === null ? undefined : reviewLabel} failed={review.failed} />
-      <ChoiceLine label={merge.chosen === null ? undefined : mergeLabel} failed={merge.failed} />
+      <ChoiceLine label={review.chosen === null ? undefined : reviewLabel} choice={review} />
+      <ChoiceLine label={merge.chosen === null ? undefined : mergeLabel} choice={merge} />
     </article>
   );
 }
@@ -238,7 +217,8 @@ function DoneCard(props: TappableCardProps<"done">) {
 function NeedsYouCard(props: TappableCardProps<"needs_you">) {
   const gt = useGT();
   const open = useOpenThread();
-  const { chosen, failed, disabled, tap } = useCardTap(props.sourceId, props.index);
+  const choice = useCardTap(props.sourceId, props.index);
+  const { chosen, disabled, tap } = choice;
   const { question, options, moreOptions } = props.card;
   const threadId = useProjectThread(
     props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
@@ -280,7 +260,7 @@ function NeedsYouCard(props: TappableCardProps<"needs_you">) {
           })}
         </p>
       )}
-      <ChoiceLine label={chosen === null ? undefined : options[chosen]} failed={failed} />
+      <ChoiceLine label={chosen === null ? undefined : options[chosen]} choice={choice} />
     </article>
   );
 }

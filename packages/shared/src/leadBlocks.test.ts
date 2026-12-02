@@ -93,6 +93,34 @@ describe("decision cards", () => {
     expect(leadBlocksToMarkdown(fence("vzn-card", card))).toContain("A · B · C · D · E · F");
   });
 
+  it("trims and drops bad extra options and shows long ones in full", () => {
+    const long = "L".repeat(240);
+    const options = ["A", "B", "C", "D", `  ${long} `, "", 7, "x\ny", "Z".repeat(241)];
+    const decoded = decodeLeadCard({ ...card, options });
+    expect(decoded).toMatchObject({ options: ["A", "B", "C", "D"], moreOptions: [long] });
+    expect(leadBlocksToMarkdown(fence("vzn-card", { ...card, options }))).toContain(
+      `A · B · C · D · ${long}`,
+    );
+  });
+
+  it("shows what was picked on a pull request", () => {
+    const done = fence("vzn-card", {
+      type: "done",
+      result: "Fixed.",
+      pr: "https://github.com/o/r/pull/5",
+    }).replace("```vzn", "``` vzn");
+    expect(
+      leadBlocksToMarkdown(
+        done,
+        undefined,
+        new Map([
+          [0, 0],
+          [100, 0],
+        ]),
+      ),
+    ).toMatch(/Fixed\..*\n✓ You chose: Review\n✓ You chose: Merge$/);
+  });
+
   it("shows the choice on the card it was made on", () => {
     const text = [fence("vzn-card", card), fence("vzn-card", card)].join("\n\n");
     expect(leadBlocksToMarkdown(text, undefined, new Map([[1, 2]]))).toBe(

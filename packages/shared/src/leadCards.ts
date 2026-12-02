@@ -51,6 +51,8 @@ const DoneCard = Schema.Struct({
 
 const MAX_DECISION_OPTIONS = 4;
 
+const ExtraOption = PlainLine(240);
+
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),
   threadId: Schema.optional(ThreadIdField),
@@ -60,7 +62,7 @@ const NeedsYouCard = Schema.Struct({
     Schema.isMaxLength(MAX_DECISION_OPTIONS),
   ),
   /** Options past the button limit, shown as text; see dropInvalidOptionalFields. */
-  moreOptions: Schema.optional(Schema.Array(PlainLine(240))),
+  moreOptions: Schema.optional(Schema.Array(ExtraOption)),
   link: Schema.optional(GitHubLink),
 });
 
@@ -158,6 +160,7 @@ const isPullRequestUrl = Schema.is(PullRequestUrl);
 const isGitHubLink = Schema.is(GitHubLink);
 const isTitle = Schema.is(PlainLine(80));
 const isGitHubPullLink = Schema.is(GitHubPullLink);
+const isExtraOption = Schema.is(ExtraOption);
 const isReleaseChange = Schema.is(ReleaseChange);
 
 /** Each card type's optional fields and the check each must pass to stay on the card. */
@@ -215,7 +218,11 @@ function dropInvalidOptionalFields(value: unknown): unknown {
   if (value.type === "needs_you") {
     delete out.moreOptions;
     if (Array.isArray(out.options) && out.options.length > MAX_DECISION_OPTIONS) {
-      out.moreOptions = out.options.slice(MAX_DECISION_OPTIONS);
+      // Only text, so a bad one is left out instead of costing the card its buttons.
+      out.moreOptions = out.options
+        .slice(MAX_DECISION_OPTIONS)
+        .flatMap((option) => (typeof option === "string" ? [option.trim()] : []))
+        .filter(isExtraOption);
       out.options = out.options.slice(0, MAX_DECISION_OPTIONS);
     }
   }
@@ -237,6 +244,39 @@ export function decodeLeadCard(value: unknown): LeadCard | null {
     if (Object.keys(value).some((key) => !Object.hasOwn(ReviewCard.fields, key))) return null;
   }
   return Option.getOrNull(decodeCard(dropInvalidOptionalFields(value)));
+}
+
+/** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
+const CARD_FENCE = "vzn-card";
+const MAX_CARDS = 6;
+
+const CARD_BLOCKS = new RegExp(
+  "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
+  "gm",
+);
+
+/** Every valid `vzn-card` block in a reply, in order, and the reply without them. */
+export function extractLeadCards(text: string): {
+  readonly cards: ReadonlyArray<LeadCard>;
+  readonly text: string;
+} {
+  const cards: LeadCard[] = [];
+  const rest = text.replace(CARD_BLOCKS, (block, body: string) => {
+    if (cards.length >= MAX_CARDS) return block;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return block;
+    }
+    const card = decodeLeadCard(parsed);
+    if (card === null) return block;
+    cards.push(card);
+    return "";
+  });
+  return cards.length === 0
+    ? { cards, text }
+    : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
 }
 
 export type GitHubLinkKind =

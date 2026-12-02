@@ -25,7 +25,8 @@ import {
   parseDelegatedCompletion,
   type DelegateResult,
   type DelegateResultStatus,
-} from "./delegateResults";
+} from "@t3tools/shared/delegateResults";
+import { ChoiceLine } from "./ChoiceLine";
 import { useCardTap } from "./useCardTap";
 import { useVznAgents } from "./useAgentWorkspace";
 
@@ -300,7 +301,8 @@ function DelegateChoiceCard({
 }) {
   const ctx = use(TimelineRowCtx);
   const later = use(LaterMessagesCtx);
-  const { chosen, tap } = useCardTap(later.messageId, resultIndex);
+  const choice = useCardTap(later.messageId, resultIndex);
+  const { chosen, tap } = choice;
   const child = useQuietThreadShell(
     result.childThreadId === null
       ? null
@@ -342,6 +344,7 @@ function DelegateChoiceCard({
         disabled={send === undefined}
         onPick={send === undefined ? undefined : pick}
       />
+      <ChoiceLine label={picked?.label} choice={choice} />
     </div>
   );
 }

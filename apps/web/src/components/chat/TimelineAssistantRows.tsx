@@ -25,7 +25,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { extractLeadCards } from "../vzn/leadCards";
+import { extractLeadCards } from "@t3tools/shared/leadCards";
 import { extractStatusBlock } from "../vzn/statusList";
 import { VznLeadCards } from "../vzn/VznLeadCards";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";

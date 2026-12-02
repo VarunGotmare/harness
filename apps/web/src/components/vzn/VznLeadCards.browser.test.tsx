@@ -1,9 +1,10 @@
 import "~/index.css";
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -11,6 +12,7 @@ import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { environmentThreadDetails } from "../../state/threads";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
+import { VznActionCardRow } from "./VznActionCard";
 import { VznLeadCards } from "./VznLeadCards";
 
 vi.mock("../../assets/assetUrls", async (importOriginal) => ({
@@ -81,6 +83,7 @@ const question: LeadCard = { type: "needs_you", question: "Merge?", options: ["M
 async function renderDecisions(
   decisions: ReadonlyArray<LeadCard>,
   onSendAppMessage: (text: string, messageId?: string) => Promise<void>,
+  extra: ReactNode = null,
 ) {
   const thread = Atom.make<unknown>(null);
   const spy = vi
@@ -92,6 +95,7 @@ async function renderDecisions(
       <TimelineRowCtx.Provider value={{ ...leadCtx(), onSendAppMessage }}>
         <div className="max-w-xl p-4">
           <VznLeadCards sourceId="reply" cards={decisions} />
+          {extra}
         </div>
       </TimelineRowCtx.Provider>
     </RegistryContext.Provider>,
@@ -102,7 +106,7 @@ async function renderDecisions(
     save: (runs: ReadonlyArray<object>, ...ids: ReadonlyArray<string>) =>
       registry.set(thread, {
         projection: {
-          messages: ids.map((id) => ({ id, role: "user", runId: null })),
+          messages: ids.map((id) => ({ id, role: "user", runId: null, text: "The exact text" })),
           runs,
           visibleTurnItems: [],
         },
@@ -121,13 +125,67 @@ it("shows a saved choice on its own card and leaves one with the same question o
   view.save([], tap);
   await expect.element(view.screen.getByText("You chose: Merge")).toBeVisible();
   const buttons = () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[data-lead-card="needs_you"] button')].map(
-      (button) => button.disabled,
-    );
+    [...document.querySelectorAll<HTMLButtonElement>('[data-lead-card="needs_you"] button')]
+      .filter((button) => button.textContent !== "Show message")
+      .map((button) => button.disabled);
   expect(buttons()).toEqual([false, false, true, true]);
   view.save([{ id: "run", userMessageId: tap, status: "cancelled", startedAt: null }], tap);
   await vi.waitFor(() => expect(buttons()).toEqual([false, false, false, false]));
   expect(send).not.toHaveBeenCalled();
+});
+
+it("shows the exact message sent, and offers a visible resend once its run failed", async () => {
+  const send = vi.fn(async () => undefined);
+  await using view = await renderDecisions([question], send);
+  const tap = "card-choice:0:0:n:reply";
+  view.save([{ id: "run", userMessageId: tap, status: "completed", startedAt: "now" }], tap);
+  await view.screen.getByRole("button", { name: "Show message" }).click();
+  await expect.element(view.screen.getByText("The exact text")).toBeVisible();
+  expect(view.screen.getByRole("button", { name: "Send again" }).elements()).toHaveLength(0);
+  view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: "now" }], tap);
+  await view.screen.getByRole("button", { name: "Send again" }).click();
+  // No id, so it shows as an ordinary message.
+  expect(send).toHaveBeenCalledExactlyOnceWith("The exact text");
+  view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: null }], tap);
+  await expect.element(view.screen.getByRole("button", { name: "Merge" })).toBeEnabled();
+});
+
+it("keeps a pull request's choice after its buttons are gone", async () => {
+  const done: LeadCard = { type: "done", result: "Fixed.", pr: "https://github.com/o/r/pull/5" };
+  await using view = await renderDecisions([done], async () => undefined);
+  view.save([], "card-choice:100:0:n:reply", "card-choice:0:0:n:reply");
+  await expect.element(view.screen.getByText("You chose: Review")).toBeVisible();
+  await expect.element(view.screen.getByText("You chose: Merge")).toBeVisible();
+  expect(view.screen.getByRole("button", { name: "Merge" }).elements()).toHaveLength(0);
+});
+
+it("keeps the choice on a migration after it was applied", async () => {
+  await using view = await renderDecisions(
+    [],
+    async () => undefined,
+    <VznActionCardRow
+      id="migration"
+      projectedItem={
+        {
+          sourceThreadId: "lead",
+          sourceItemId: "migration",
+          item: {
+            id: "migration",
+            type: "command_execution",
+            status: "completed",
+            input: "supabase migration up",
+            output: "Applying migration add_users",
+            exitCode: 0,
+            completedAt: null,
+          },
+        } as unknown as OrchestrationV2ProjectedTurnItem
+      }
+    />,
+  );
+  expect(document.querySelector("[data-card-choice]")?.textContent).toBe("");
+  view.save([], "card-choice:0:0:n:migration");
+  await expect.element(view.screen.getByText("You chose: Apply")).toBeVisible();
+  expect(view.screen.getByRole("button", { name: "Apply" }).elements()).toHaveLength(0);
 });
 
 it("sends a double tap once", async () => {

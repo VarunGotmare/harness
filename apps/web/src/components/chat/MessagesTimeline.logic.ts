@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import { actionCardFor } from "../vzn/actionCards";
+import { actionCardFor } from "@t3tools/shared/actionCards";
 import { leadReplyForCopy } from "../vzn/leadCards";
 import { replyThreadIds } from "../vzn/replyThreads";
 import { testRunCard } from "../vzn/testRuns";

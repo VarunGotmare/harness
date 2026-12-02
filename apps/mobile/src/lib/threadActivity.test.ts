@@ -476,7 +476,14 @@ describe("buildThreadFeed", () => {
       ...userMessage(),
       messageId: MessageId.make("card-choice:0:0:n:reply"),
     };
-    expect(buildThreadFeed([projected(tap, 0)])).toEqual([]);
+    const reply: OrchestrationV2TurnItem = {
+      ...assistantMessage(),
+      messageId: MessageId.make("reply"),
+      text: '```vzn-card\n{"type":"needs_you","question":"Merge?","options":["Yes"]}\n```',
+    };
+    expect(buildThreadFeed([projected(reply, 0), projected(tap, 1)])).toHaveLength(1);
+    // The tap of a card the phone does not draw stays a message.
+    expect(buildThreadFeed([projected(tap, 0)])).toHaveLength(1);
   });
 
   it.each([false, true])(

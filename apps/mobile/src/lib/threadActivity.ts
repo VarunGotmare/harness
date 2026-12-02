@@ -1,4 +1,4 @@
-import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { hiddenCardTapIds } from "@t3tools/shared/cardTapTargets";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -2452,6 +2452,7 @@ interface ThreadFeedBuild {
   readonly locale: string | undefined;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
+  readonly hiddenTapIds: ReadonlySet<string>;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
@@ -2556,6 +2557,8 @@ export function buildThreadFeed(
     }
   }
 
+  const hiddenTapIds = hiddenCardTapIds(visibleTurnItems, "phone");
+
   const cache = options?.cache;
   const previous = cache?.feedBuild ?? null;
   let restartIndex = -1;
@@ -2565,6 +2568,7 @@ export function buildThreadFeed(
     previous.locale === locale &&
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
+    setsEqual(previous.hiddenTapIds, hiddenTapIds) &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
   ) {
@@ -2606,7 +2610,7 @@ export function buildThreadFeed(
     )
       continue;
     // A tap on a card's button shows as the choice on that card.
-    if (item.type === "user_message" && isCardTapMessageId(item.messageId)) continue;
+    if (item.type === "user_message" && hiddenTapIds.has(item.messageId)) continue;
     if (
       item.type === "user_message" &&
       foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
@@ -2786,6 +2790,7 @@ export function buildThreadFeed(
             locale,
             attempts: options?.attempts,
             nodes: options?.nodes,
+            hiddenTapIds,
             foldedAnswerRunIdByMessageId,
             delegatedChildrenByRun,
             feed,
