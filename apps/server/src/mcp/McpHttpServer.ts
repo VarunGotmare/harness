@@ -42,6 +42,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { isSpaceOrchestrator } from "../orchestration-v2/spaceUpdates.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -346,7 +347,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.flatMap((thread) =>
               thread === null
                 ? Effect.undefined
-                : pullRequests.value.servesProject(thread.projectId),
+                : pullRequests.value.servesProject(thread.projectId).pipe(
+                    // A Space's folder is no repository; its main chat merges for the ones in it.
+                    Effect.filterOrElse(
+                      (serves) => serves || !isSpaceOrchestrator(thread),
+                      () =>
+                        pullRequests.value
+                          .folderRepositories(thread.projectId)
+                          .pipe(Effect.map((repositories) => repositories.length > 0)),
+                    ),
+                  ),
             ),
             Effect.orElseSucceed(() => undefined),
           ),

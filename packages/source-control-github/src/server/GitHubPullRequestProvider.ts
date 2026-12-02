@@ -764,6 +764,10 @@ export const make = Effect.gen(function* () {
           ...(input.expectedHeadSha === undefined
             ? {}
             : { expectedHeadSha: input.expectedHeadSha }),
+          ...(input.expectedBaseBranch === undefined
+            ? {}
+            : { expectedBaseBranch: input.expectedBaseBranch }),
+          ...(input.mergeNow === undefined ? {} : { mergeNow: input.mergeNow }),
           ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
           ...(input.updateMethod === undefined ? {} : { updateMethod: input.updateMethod }),
         })

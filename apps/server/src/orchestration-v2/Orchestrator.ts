@@ -195,6 +195,7 @@ import {
   runtimeModeCeilingRefusal,
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
+import { steeringAgent } from "./agentDriven.ts";
 import {
   applyToProjection,
   emptyProjection,
@@ -449,6 +450,10 @@ export interface OrchestratorV2Shape {
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  /** Whether an agent started or steered the chat, so a merge there asks the user first. */
+  readonly isAgentDriven: (
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean, OrchestratorProjectionError>;
   readonly autoArmLimitRecovery: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -11474,6 +11479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
             ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
             ...(command.fields === undefined ? {} : { fields: command.fields }),
+            ...(command.approval === undefined ? {} : { approval: command.approval }),
             secretStatus: command.secretStatus,
           };
       if (
@@ -17171,6 +17177,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
+    // Saved before the command runs, so no turn it starts can merge ahead of it.
+    const steered = commandThreadId(command);
+    const steering = yield* steeringAgent(command, steered);
+    if (steering !== undefined) {
+      yield* projectionStore
+        .recordAgentAction({ ...steering, threadId: steered })
+        .pipe(
+          Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: steered, cause })),
+        );
+    }
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -17769,6 +17785,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    isAgentDriven: Effect.fn("OrchestratorV2.isAgentDriven")(function (threadId) {
+      return projectionStore
+        .isAgentDriven(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    }),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

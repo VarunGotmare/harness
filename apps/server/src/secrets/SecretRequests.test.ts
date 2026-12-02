@@ -5,6 +5,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   OrchestratorMcpRequestSecretInput,
   ProjectId,
+  ProviderInstanceId,
   type OrchestrationV2ServerCommand,
   SecretProviderId,
   SecretProviderKind,
@@ -73,6 +74,7 @@ const withService = <A, E>(
     readonly service: SecretRequests.SecretRequests["Service"];
     readonly stored: Map<string, Uint8Array>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
+    readonly runStatus: { current: string };
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
@@ -91,6 +93,8 @@ const withService = <A, E>(
     const stored = new Map<string, Uint8Array>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
     let secretStatus = "pending";
+    const runStatus = { current: options.runStatus ?? "running" };
+    const approvals = new Map<string, Record<string, unknown> & { secretStatus: string }>();
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
     const layerDependencies = Layer.mergeAll(
@@ -143,25 +147,36 @@ const withService = <A, E>(
         // Reads yield like a real store, so two answers can both see a pending card.
         getThreadRecords: () =>
           Effect.yieldNow.pipe(
-            Effect.as({
-              thread: { projectId },
-              runs: [{ id: "run-1", status: options.runStatus ?? "running" }],
-              turnItems: [
-                {
-                  id: turnItemId,
-                  threadId: requestThreadId,
-                  runId: "run-1",
-                  nodeId: "node-root",
-                  type: "secret_request",
-                  label: "GitHub token",
-                  reason: "Used as GH_TOKEN.",
-                  url: "https://github.com/settings/tokens",
-                  ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
-                  ...(options.fields === undefined ? {} : { fields: options.fields }),
-                  secretStatus,
-                },
-              ],
-            } as never),
+            Effect.map(
+              () =>
+                ({
+                  thread: { projectId },
+                  runs: [
+                    {
+                      id: "run-1",
+                      status: runStatus.current,
+                      rootNodeId: "node-root",
+                      providerInstanceId: "claudeAgent",
+                    },
+                  ],
+                  turnItems: [
+                    {
+                      id: turnItemId,
+                      threadId: requestThreadId,
+                      runId: "run-1",
+                      nodeId: "node-root",
+                      type: "secret_request",
+                      label: "GitHub token",
+                      reason: "Used as GH_TOKEN.",
+                      url: "https://github.com/settings/tokens",
+                      ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
+                      ...(options.fields === undefined ? {} : { fields: options.fields }),
+                      secretStatus,
+                    },
+                    ...[...approvals.values()].map((card) => ({ ...card })),
+                  ],
+                }) as never,
+            ),
           ),
         dispatch: (command) => {
           if (command.type === "secret_request.record" && failedRecords > 0) {
@@ -170,6 +185,17 @@ const withService = <A, E>(
           }
           return Effect.sync(() => {
             dispatched.push(command);
+            if (command.type === "secret_request.record" && command.approval !== undefined) {
+              const card = approvals.get(command.turnItemId);
+              if (card === undefined) {
+                approvals.set(command.turnItemId, {
+                  ...command,
+                  id: command.turnItemId,
+                  type: "secret_request",
+                });
+              } else if (card.secretStatus === "pending") card.secretStatus = command.secretStatus;
+              return {} as never;
+            }
             if (options.closedFirst && command.type === "secret_request.record") {
               secretStatus = "cancelled";
             } else if (command.type === "secret_request.record" && secretStatus === "pending") {
@@ -182,7 +208,7 @@ const withService = <A, E>(
     );
     return yield* Effect.gen(function* () {
       const service = yield* SecretRequests.SecretRequests;
-      return yield* body({ service, stored, dispatched });
+      return yield* body({ service, stored, dispatched, runStatus });
     }).pipe(Effect.provide(SecretRequests.layer.pipe(Layer.provide(layerDependencies))));
   });
 
@@ -826,6 +852,137 @@ it.effect("a pasted secret is refused without a secrets directory", () =>
         .savePasted({ threadId, requestNamespace: "session-a", requestKey: "key-1", value: "4829" })
         .pipe(Effect.flip);
       assert.equal(failed.reason, "store_failed");
+    }),
+  ),
+);
+
+const approvalRequest = {
+  threadId,
+  providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+  requestId: "merge-1",
+  label: "Merge acme/api #7?",
+  reason: "Add tools",
+  url: "https://github.com/acme/api/pull/7",
+  approval: {
+    type: "merge",
+    host: "github.com",
+    repository: "acme/api",
+    number: 7,
+    title: "Add tools",
+    baseBranch: "main",
+    headSha: "c0ffee1234567890abcdef1234567890abcdef12",
+    method: "squash",
+  },
+} as const;
+const approvalItemId = TurnItemId.make("turn-item:approval:merge-1");
+const approvalStatuses = (dispatched: ReadonlyArray<OrchestrationV2ServerCommand>) =>
+  dispatched.flatMap((command) =>
+    command.type === "secret_request.record" && command.turnItemId === approvalItemId
+      ? [command.secretStatus]
+      : [],
+  );
+
+it.effect("an approval waits for the user's own answer, which counts once", () =>
+  Effect.forEach(
+    [
+      { answer: { type: "approve" }, expected: "approved", status: "saved" },
+      { answer: { type: "decline" }, expected: "declined", status: "declined" },
+    ] as const,
+    ({ answer, expected, status }) =>
+      withService(({ service, stored, dispatched }) =>
+        Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(service.requestApproval(approvalRequest));
+          yield* TestClock.adjust("2 seconds");
+          assert.isUndefined(waiting.pollUnsafe());
+          assert.deepInclude(dispatched[0] as object, {
+            secretStatus: "pending",
+            approval: approvalRequest.approval,
+          });
+          const reply = { threadId, turnItemId: approvalItemId, answer };
+          yield* service.answer(reply);
+          yield* TestClock.adjust("2 seconds");
+          assert.equal(yield* Fiber.join(waiting), expected);
+          assert.equal((yield* service.answer(reply).pipe(Effect.flip)).reason, "already_answered");
+          assert.deepEqual(approvalStatuses(dispatched), ["pending", status]);
+          assert.deepEqual(valuesOf(stored), []);
+        }),
+      ),
+  ),
+);
+
+it.effect("an approval nobody answers closes by itself", () =>
+  withService(({ service, dispatched }) =>
+    Effect.gen(function* () {
+      const waiting = yield* Effect.forkChild(service.requestApproval(approvalRequest));
+      yield* TestClock.adjust("11 minutes");
+      assert.equal(yield* Fiber.join(waiting), "timed_out");
+      assert.deepEqual(approvalStatuses(dispatched), ["pending", "cancelled"]);
+      const late = yield* service
+        .answer({ threadId, turnItemId: approvalItemId, answer: { type: "approve" } })
+        .pipe(Effect.flip);
+      assert.equal(late.reason, "already_answered");
+    }),
+  ),
+);
+
+it.effect("an approval ends with the run that asked, even when the click came first", () =>
+  withService(({ service, runStatus }) =>
+    Effect.gen(function* () {
+      const waiting = yield* Effect.forkChild(service.requestApproval(approvalRequest));
+      yield* TestClock.adjust("1 millis");
+      yield* service.answer({ threadId, turnItemId: approvalItemId, answer: { type: "approve" } });
+      runStatus.current = "cancelled";
+      yield* TestClock.adjust("2 seconds");
+      assert.equal(yield* Fiber.join(waiting), "cancelled");
+    }),
+  ),
+);
+
+it.effect("an approval whose caller goes away closes its card", () =>
+  withService(({ service, dispatched }) =>
+    Effect.gen(function* () {
+      const waiting = yield* Effect.forkChild(service.requestApproval(approvalRequest));
+      yield* TestClock.adjust("2 seconds");
+      yield* Fiber.interrupt(waiting);
+      assert.deepEqual(approvalStatuses(dispatched), ["pending", "cancelled"]);
+    }),
+  ),
+);
+
+it.effect("no card is shown for a stopped agent or another provider's run", () =>
+  Effect.gen(function* () {
+    const ask = (request: typeof approvalRequest, runStatus?: string) =>
+      withService(
+        ({ service, dispatched }) =>
+          Effect.gen(function* () {
+            const error = yield* service.requestApproval(request).pipe(Effect.flip);
+            assert.equal(error.reason, "agent_stopped");
+            assert.deepEqual(dispatched, []);
+          }),
+        runStatus === undefined ? {} : { runStatus },
+      );
+    yield* ask(approvalRequest, "completed");
+    yield* ask({ ...approvalRequest, providerInstanceId: ProviderInstanceId.make("codex") });
+  }),
+);
+
+it.effect("a secret answers no approval, and an approval no secret request", () =>
+  withService(({ service, stored, dispatched }) =>
+    Effect.gen(function* () {
+      const waiting = yield* Effect.forkChild(service.requestApproval(approvalRequest));
+      yield* TestClock.adjust("1 millis");
+      for (const [item, answer] of [
+        [approvalItemId, { type: "save", secret: "yes" }],
+        [turnItemId, { type: "approve" }],
+      ] as const) {
+        const error = yield* service
+          .answer({ threadId, turnItemId: item, answer })
+          .pipe(Effect.flip);
+        assert.equal(error.reason, "approval_mismatch");
+      }
+      assert.deepEqual(approvalStatuses(dispatched), ["pending"]);
+      assert.deepEqual(valuesOf(stored), []);
+      yield* Fiber.interrupt(waiting);
     }),
   ),
 );

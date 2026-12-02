@@ -69,6 +69,34 @@ it.effect("maps credential verification failures without relabeling operation fa
   }),
 );
 
+it.effect("passes every condition of a merge on to GitHub", () =>
+  Effect.gen(function* () {
+    const sent: Array<object> = [];
+    const provider = yield* make.pipe(
+      Effect.provide(
+        Layer.mock(GitHubPullRequestApi.GitHubPullRequestApi)({
+          runPullRequestAction: (input) => Effect.sync(() => void sent.push(input)),
+        }),
+      ),
+    );
+    const merge = {
+      cwd: "/w",
+      repository: "acme/web",
+      host: "github.com",
+      number: 7,
+      action: "merge",
+      expectedHeadSha: "c".repeat(40),
+      expectedBaseBranch: "main",
+      mergeNow: true,
+      mergeMethod: "squash",
+      stackNumber: 3,
+      expectedStackHeads: [{ number: 7, headSha: "c".repeat(40) }],
+    } as const;
+    yield* provider.runAction(merge);
+    expect(sent).toEqual([merge]);
+  }),
+);
+
 it.effect.each([
   { status: 403, githubErrorTypes: [], reason: "forbidden" },
   { status: 503, githubErrorTypes: [], reason: "failed" },

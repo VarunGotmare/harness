@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  mergeApprovalRows,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
@@ -181,5 +182,54 @@ describe("secretRequestSources", () => {
         { type: "reference", source, reference: "op://vault/item/field" },
       ),
     ).toBeNull();
+  });
+});
+
+describe("merge approvals", () => {
+  const approval = {
+    type: "merge",
+    host: "github.com",
+    repository: "acme/api",
+    number: 7,
+    title: "Add tools",
+    baseBranch: "main",
+    headSha: "c0ffee1234567890abcdef1234567890abcdef12",
+    method: "squash",
+  } as const;
+  const item = { id: "item", threadId: "thread", label: "Merge?", approval } as never;
+
+  it("takes a yes or no and never a value", () => {
+    const ids = { threadId: "thread", turnItemId: "item" };
+    expect(secretRequestAnswerInput(item, { type: "approve" })).toEqual({
+      ...ids,
+      answer: { type: "approve" },
+    });
+    expect(secretRequestAnswerInput(item, { type: "decline" })).toEqual({
+      ...ids,
+      answer: { type: "decline" },
+    });
+    expect(secretRequestAnswerInput(item, { type: "save", values: { "": "x" } })).toBe(null);
+    expect(
+      secretRequestAnswerInput({ id: "item", threadId: "thread", label: "Token" } as never, {
+        type: "approve",
+      }),
+    ).toBe(null);
+  });
+
+  it("shows everything the click allows", () => {
+    const values = (input: Parameters<typeof mergeApprovalRows>[0]) =>
+      mergeApprovalRows(input).map(({ value }) => value);
+    const base = ["acme/api #7", "github.com", "main", "c0ffee1", "Squash and merge"];
+    expect(values(approval)).toEqual(base);
+    expect(
+      values({
+        ...approval,
+        layers: [
+          { number: 6, title: "Lower", headSha: "0".repeat(40) },
+          { number: 7, headSha: approval.headSha },
+        ],
+        acceptedFailedChecks: ["Lint", "E2E"],
+      }),
+    ).toEqual([...base, "#6 · Lower · 0000000", "#7 · c0ffee1", "Lint, E2E"]);
   });
 });

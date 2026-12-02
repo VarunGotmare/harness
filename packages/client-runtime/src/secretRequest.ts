@@ -119,6 +119,67 @@ export function secretRequestLink(item: Pick<SecretRequestItem, "url" | "reason"
   return url === null ? null : { href: url.href, host: url.host };
 }
 
+export interface MergeApprovalRow {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+  readonly mono?: boolean;
+}
+
+const MERGE_METHOD_LABELS = {
+  merge: msg("Merge commit"),
+  squash: msg("Squash and merge"),
+  rebase: msg("Rebase and merge"),
+  "fast-forward": msg("Fast-forward"),
+} as const;
+
+const shortCommit = (sha: string) => sha.slice(0, 7);
+
+/** What a merge approval card shows: exactly what the click allows. */
+export function mergeApprovalRows(
+  approval: NonNullable<SecretRequestItem["approval"]>,
+  resolve: MFunctionType = mFallback,
+): ReadonlyArray<MergeApprovalRow> {
+  const layers = approval.layers ?? [];
+  const failed = approval.acceptedFailedChecks ?? [];
+  return [
+    {
+      key: "pull-request",
+      label: resolve(msg("Pull request")),
+      value: `${approval.repository} #${approval.number}`,
+    },
+    { key: "host", label: resolve(msg("Host")), value: approval.host },
+    { key: "base", label: resolve(msg("Into branch")), value: approval.baseBranch, mono: true },
+    {
+      key: "commit",
+      label: resolve(msg("Commit")),
+      value: shortCommit(approval.headSha),
+      mono: true,
+    },
+    {
+      key: "method",
+      label: resolve(msg("Method")),
+      value: resolve(MERGE_METHOD_LABELS[approval.method]),
+    },
+    ...layers.map((layer, index) => ({
+      key: `layer-${index}`,
+      label: resolve(msg("Stack layer {position}", { position: index + 1 })),
+      value: [`#${layer.number}`, layer.title, shortCommit(layer.headSha)]
+        .filter((part) => part !== undefined && part !== "")
+        .join(" · "),
+    })),
+    ...(failed.length === 0
+      ? []
+      : [
+          {
+            key: "failed-checks",
+            label: resolve(msg("Merges past failed checks")),
+            value: failed.join(", "),
+          },
+        ]),
+  ];
+}
+
 export type SecretRequestDisplay =
   | { readonly kind: "pending" }
   | { readonly kind: "pending-elsewhere"; readonly label: string }
@@ -135,7 +196,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "approval">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: MFunctionType = mFallback,
 ): SecretRequestDisplay {
@@ -151,7 +212,10 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        label:
+          item.approval === undefined
+            ? resolve(msg("Saved securely and kept private"))
+            : resolve(msg("Approved")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
@@ -256,15 +320,26 @@ export type SecretRequestReply =
   | { readonly type: "save"; readonly values: Readonly<Record<string, string>> }
   /** Single-value cards only: the server reads it through `source`. */
   | { readonly type: "reference"; readonly source: SecretRequestSource; readonly reference: string }
+  /** Cards that ask for approval only. */
+  | { readonly type: "approve" }
   | { readonly type: "decline" };
 
 /** Null until every input has a value, or while a reference is not `source`'s syntax. */
 export function secretRequestAnswerInput(
-  item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields">,
+  item: Pick<
+    SecretRequestItem,
+    "id" | "threadId" | "label" | "placeholder" | "fields" | "approval"
+  >,
   answer: SecretRequestReply,
 ): SecretRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
   if (answer.type === "decline") return { ...base, answer: { type: "decline" } };
+  if (answer.type === "approve" || item.approval !== undefined) {
+    // An approval card takes no value, and a value card takes no approval.
+    return answer.type === "approve" && item.approval !== undefined
+      ? { ...base, answer: { type: "approve" } }
+      : null;
+  }
   if (answer.type === "reference") {
     const reference =
       item.fields === undefined

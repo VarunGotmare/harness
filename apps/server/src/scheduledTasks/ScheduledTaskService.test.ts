@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskError,
@@ -28,6 +29,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
@@ -1279,3 +1281,96 @@ it.effect("a run interrupted right after it reserves the task does not block the
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect("remembers a schedule an agent made or changed, and not the user's own", () => {
+  const layer = ScheduledTaskService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ManagedPolicy.layerTest(),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          isNonGitProject: () => Effect.succeed(false),
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
+        }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+        }),
+        NodeCrypto.layer,
+        Scheduler.layer,
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const service = yield* ScheduledTaskService.ScheduledTaskService;
+    const sql = yield* SqlClient.SqlClient;
+    const save = (
+      id: string,
+      schedule: ScheduledTaskUpsertInput["schedule"] = { type: "interval", everyMs: 60_000 },
+    ) =>
+      service.upsert({
+        id: ScheduledTaskId.make(id),
+        title: "Check",
+        prompt: "Merge it",
+        enabled: true,
+        schedule,
+        projectId: ProjectId.make("project:test"),
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+    const byAgent = Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment"),
+      requestNamespace: "test",
+      thread: undefined,
+      client: undefined,
+      capabilities: new Set(["orchestration" as const]),
+      issuedAt: 0,
+    });
+    const byChat = Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment"),
+      requestNamespace: "test",
+      thread: {
+        threadId: ThreadId.make("thread:asking"),
+        providerSessionId: "session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration" as const]),
+      issuedAt: 0,
+    });
+    yield* save("own");
+    yield* save("edited");
+    yield* save("edited").pipe(byAgent);
+    yield* save("switched");
+    yield* service
+      .setEnabled({ id: ScheduledTaskId.make("switched"), enabled: false })
+      .pipe(byAgent);
+    // Saved with the chat whose agent did it.
+    yield* save("reminder").pipe(byChat);
+    // What a webhook sends comes from elsewhere, whoever made the schedule.
+    const webhook = { type: "webhook", signature: null } as const;
+    yield* save("webhook", webhook).pipe(byChat);
+    yield* save("switchedWebhook", webhook);
+    yield* service
+      .setEnabled({ id: ScheduledTaskId.make("switchedWebhook"), enabled: false })
+      .pipe(byChat);
+    // The user's later edit does not clear it.
+    yield* save("edited");
+    assert.deepStrictEqual(
+      (yield* sql`
+        SELECT task_id, editor_thread_id FROM agent_driven_scheduled_tasks ORDER BY task_id
+      `).map((row) => [row["task_id"], row["editor_thread_id"]]),
+      [
+        ["edited", ""],
+        ["reminder", "thread:asking"],
+        ["switched", ""],
+        ["switchedWebhook", ""],
+        ["webhook", ""],
+      ],
+    );
+  }).pipe(Effect.provide(Layer.provideMerge(layer, SqlitePersistence.layerMemory)));
+});
