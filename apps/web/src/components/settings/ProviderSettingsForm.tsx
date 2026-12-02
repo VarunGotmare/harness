@@ -110,6 +110,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["CLAUDE_CONFIG_DIR path", msg("CLAUDE_CONFIG_DIR path")],
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
+  ["Delegated threads load", msg("Delegated threads load")],
   ["Sign-in method", msg("Sign-in method")],
   ["API key", msg("API key")],
   ["GCP project", msg("GCP project")],
@@ -159,6 +160,12 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
     "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
     msg(
       "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
+    ),
+  ],
+  [
+    "Threads an agent hands work to start without your claude.ai connectors and the Artifact tool, so every call in them costs fewer tokens. Choose Everything if those threads need them.",
+    msg(
+      "Threads an agent hands work to start without your claude.ai connectors and the Artifact tool, so every call in them costs fewer tokens. Choose Everything if those threads need them.",
     ),
   ],
   [
@@ -250,6 +257,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["When you return", msg("When you return")],
   ["Before the cache expires (beta)", msg("Before the cache expires (beta)")],
   ["Never", msg("Never", { $context: "option, never compact idle threads" })],
+  ["Only what they need", msg("Only what they need")],
+  ["Everything", msg("Everything", { $context: "option, delegated threads load all tools" })],
   ["Use default", msg("Use default")],
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],

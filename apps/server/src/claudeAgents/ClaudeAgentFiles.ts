@@ -245,10 +245,9 @@ const listVznFiles = Effect.fnUntraced(function* <T>(
   return { directory, items };
 });
 
-export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () {
+const readAgentFiles = Effect.fnUntraced(function* (directory: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const directory = yield* agentsDirectory;
   const entries = yield* fileSystem
     .readDirectory(directory)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
@@ -261,6 +260,19 @@ export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () 
     const agent = parseClaudeAgentFile(contents, filePath, entry.slice(0, -3));
     if (agent) agents.push(agent);
   }
+  return agents;
+});
+
+/** The crew agent a thread with this title runs as, if any. */
+export const claudeAgentForTitle = Effect.fn("ClaudeAgentFiles.agentForTitle")(function* (
+  title: string,
+) {
+  return claudeAgentOfThread(yield* readAgentFiles(yield* agentsDirectory), { title });
+});
+
+export const listClaudeAgents = Effect.fn("ClaudeAgentFiles.list")(function* () {
+  const directory = yield* agentsDirectory;
+  const agents = yield* readAgentFiles(directory);
   const faces = yield* listVznFiles("faces", parseCustomFace);
   const styles = yield* listVznFiles("styles", parseFaceStyle);
   return {
@@ -363,7 +375,7 @@ function crewHandoffRule(crew: ReadonlyArray<ClaudeAgentFile>): string {
  * Kept in the system prompt so the user's message stays their own words.
  */
 /** The agent a thread runs as: its "[Name]" title first, then its agent tag. */
-function agentOfThread(
+export function claudeAgentOfThread(
   agents: ReadonlyArray<ClaudeAgentFile>,
   thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
 ): ClaudeAgentFile | undefined {
@@ -384,14 +396,30 @@ function runsAsLead(
   agents: ReadonlyArray<ClaudeAgentFile>,
   thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
 ): boolean {
-  return agentOfThread(agents, thread)?.lead === true;
+  return claudeAgentOfThread(agents, thread)?.lead === true;
+}
+
+// VZN shows progress and loads its own tools through these, so an agent's tool list keeps them.
+const VZN_RUNTIME_TOOLS = ["ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TodoWrite"];
+
+/**
+ * The built-in tools an agent file's `tools` line allows, plus the ones VZN runs a thread with, or
+ * undefined when it allows all. MCP tools are not built-in, so their names are left to Claude.
+ */
+export function claudeAgentBuiltInTools(agent: Pick<ClaudeAgentFile, "tools"> | undefined) {
+  const names = (agent?.tools ?? "")
+    .split(",")
+    .map((entry) => entry.replace(/\(.*$/, "").trim())
+    .filter((name) => name !== "" && !name.startsWith("mcp__"));
+  if (names.length === 0 || names.includes("*")) return undefined;
+  return [...new Set([...names, ...VZN_RUNTIME_TOOLS])];
 }
 
 export function claudeAgentInstructions(
   agents: ReadonlyArray<ClaudeAgentFile>,
   thread: { readonly title: string; readonly tags?: ReadonlyArray<string> | undefined },
 ): string | undefined {
-  const agent = agentOfThread(agents, thread);
+  const agent = claudeAgentOfThread(agents, thread);
   if (agent === undefined) {
     if (agents.length === 0) return undefined;
     const example = label(agents.find((member) => !member.lead)?.name ?? agents[0]!.name);
