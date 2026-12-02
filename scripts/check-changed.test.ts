@@ -49,6 +49,20 @@ describe("check:changed", () => {
     assert.deepStrictEqual(decide(["docs/user/install.md"], packages, false).affected, []);
   });
 
+  it("leaves GitHub's issue forms and PR template inert but runs everything for CI files", () => {
+    const packages = readWorkspace();
+    for (const file of [
+      ".github/ISSUE_TEMPLATE/bug_report.yml",
+      ".github/pull_request_template.md",
+      ".github/VOUCHED.td",
+    ]) {
+      assert.deepStrictEqual(decide([file], packages, false).affected, [], file);
+    }
+    for (const file of [".github/workflows/ci.yml", ".github/actions/ci-changes/action.yml"]) {
+      assert.isTrue(decide([file], packages, false).outputs.test_server, file);
+    }
+  });
+
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
     () =>

@@ -899,7 +899,8 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           yield* Stream.runHead(broadcaster.streamStatus({ cwd: repoDir, includeRemote: false })),
         );
         expect(snapshot._tag).toBe("snapshot");
-        if (snapshot._tag === "snapshot") expect(snapshot.remote).toBeNull();
+        // The HEAD watcher may already have reread the new branch's PR (614): only 613 is stale.
+        if (snapshot._tag === "snapshot") expect(snapshot.remote?.pr?.number ?? null).not.toBe(613);
 
         delete providerScenario.prListGate;
         const recovered = yield* broadcaster.getStatus({ cwd: repoDir });
