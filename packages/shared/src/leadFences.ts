@@ -209,6 +209,13 @@ function readTags(
       }
     }
     if (!isLetter(html[start])) {
+      const declares = /^(?:[a-z]|--|\[CDATA\[)/i.test(html.slice(start + 1, start + 8));
+      if (raw === "" && (closes || (html[start] === "!" && !declares))) {
+        // In a paragraph these are words, and the next `<` may be a tag. In HTML parsers differ.
+        if (!inline) return false;
+        at += 1;
+        continue;
+      }
       if (raw === "" && (html[start] === "!" || html[start] === "?" || closes)) {
         const closer = html.startsWith("<!--", at)
           ? "-->"
@@ -235,6 +242,7 @@ function readTags(
     const name = html.slice(start, Math.min(end, start + 20)).toLowerCase();
     const after = html[end];
     if (after !== undefined && !isWhite(after) && after !== ">" && after !== "/") {
+      if (!inline && raw === "" && tagEnd(html, at) === -1) return false;
       at = end;
       continue;
     }
@@ -627,7 +635,11 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
           if (cursor.indent() < 4 && length >= leaf.length && isBlank(rest, length)) {
             endLeaf(index, true);
           }
-        } else if (rest.trimEnd().endsWith(leaf.end)) leaf = NONE;
+        } else if (rest.trimEnd().endsWith(leaf.end)) {
+          // Parsers differ on whether spaces after it are part of it.
+          if (rest.trimEnd() !== rest) lost = true;
+          leaf = NONE;
+        }
         continue;
       }
       // Parsers differ on what a quote or list cuts off.
@@ -647,7 +659,8 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       if (leaf.kind !== "code" || !all) leaf = NONE;
       table = false;
       rows = false;
-      muddle = false;
+      // A lone `>` is not a blank line to the phone.
+      if (line.trim() === "") muddle = false;
       emptyMarker = false;
       underTable = false;
       afterBlank = true;
