@@ -422,7 +422,15 @@ const layerMcpAppRequestsProvided = McpAppRequests.layer.pipe(
 );
 
 const layerMcpSignInProvided = McpSignIn.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerProviderSessionManagerProvided,
+      layerEventSink,
+      ProjectionStore.layer,
+      IdAllocator.layer,
+    ),
+  ),
 );
 
 export const layer = Layer.mergeAll(

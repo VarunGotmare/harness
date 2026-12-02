@@ -544,6 +544,10 @@ export function createThreadEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId, input }, registry, result) =>
         Effect.sync(() => markMcpSignedIn(registry, environmentId, input, result.signedInAt)),
     }),
+    mcpSignInDismiss: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:mcp-sign-in-dismiss",
+      tag: WS_METHODS.providerMcpSignInDismiss,
+    }),
   };
   const commands = {
     ...sent,

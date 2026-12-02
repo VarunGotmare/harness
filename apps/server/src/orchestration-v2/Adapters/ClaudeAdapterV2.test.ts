@@ -11,6 +11,7 @@ import type {
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
+  McpServerStatus,
   SDKMessage,
   SDKResultMessage,
   SDKUserMessage,
@@ -4083,6 +4084,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly promptSuggestions?: boolean;
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
     readonly reportedModels?: ClaudeAdapterV2.ClaudeAdapterV2Options["reportedModels"];
+    readonly mcpSignInsFile?: string;
   }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4151,6 +4153,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         ...(options?.reportedModels ? { reportedModels: options.reportedModels } : {}),
+        ...(options?.mcpSignInsFile ? { mcpSignInsFile: options.mcpSignInsFile } : {}),
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -8095,6 +8098,141 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+  );
+
+  const HOSTINGER = "plugin:hostinger:hostinger";
+  const hostingerStatuses = (
+    connector: "connected" | "pending" | "failed",
+    url: string | undefined = "https://MCP.hostinger.com:443/",
+  ): Array<McpServerStatus> => [
+    {
+      name: HOSTINGER,
+      status: "needs-auth",
+      scope: "dynamic",
+      config: { type: "http", url: "https://mcp.hostinger.com" },
+    },
+    {
+      name: "claude.ai Hostinger Connector",
+      status: connector,
+      scope: "claudeai",
+      config: { type: "claudeai-proxy", url, id: "connector" },
+    },
+  ];
+  /** Runs one turn per status list and returns the notices on show after each. */
+  const signInNoticesAfterTurns = Effect.fnUntraced(function* (
+    turns: ReadonlyArray<ReadonlyArray<McpServerStatus>>,
+    options?: { readonly nativeSessionId?: string; readonly mcpSignInsFile?: string },
+  ) {
+    let statuses: ReadonlyArray<McpServerStatus> = [];
+    const harness = yield* makeWakeHarnessWithOptions({
+      ...options,
+      mcp: {
+        mcpServerStatus: Effect.sync(() => [...statuses]),
+        readMcpResource: () => Effect.die("unexpected MCP resource read"),
+        callMcpTool: () => Effect.die("unexpected MCP tool call"),
+      },
+    });
+    const shown: Array<ReadonlyArray<string>> = [];
+    for (const [index, turn] of turns.entries()) {
+      statuses = turn;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`mcp-twin-${index}`),
+          providerTurnOrdinal: index + 1,
+          nativeThreadHasTurns: index > 0,
+          text: "Plan the sprint",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "init",
+          uuid: `mcp-twin-init-${index}`,
+          session_id: options?.nativeSessionId ?? WAKE_NATIVE_SESSION,
+          mcp_servers: turn.map(({ name, status }) => ({ name, status })),
+        }),
+      );
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: `mcp-twin-result-${index}`, result: "Planned" }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const notices = new Map<string, string>();
+      for (const event of harness.events) {
+        if (event.type !== "turn_item.updated") continue;
+        const item = event.turnItem;
+        if (item.type !== "system_notice" || item.mcpSignIn === undefined) continue;
+        if (item.mcpSignIn.hidden === true) notices.delete(item.id);
+        else notices.set(item.id, item.mcpSignIn.label ?? item.mcpSignIn.server);
+      }
+      shown.push([...notices.values()]);
+    }
+    return shown;
+  });
+  const signInTestLayer = Layer.mergeAll(
+    IdAllocator.layer,
+    McpProviderSessions.layer,
+    NodeServices.layer,
+    NodeCrypto.layer,
+  );
+
+  it.effect("shows no sign-in notice while a server at the same address is connected", () =>
+    Effect.gen(function* () {
+      const label = ["Hostinger (plugin)"];
+      const turns = (...lists: ReadonlyArray<ReadonlyArray<McpServerStatus>>) =>
+        signInNoticesAfterTurns(lists).pipe(Effect.scoped);
+      assert.deepEqual(yield* turns(hostingerStatuses("connected")), [[]]);
+      assert.deepEqual(yield* turns(hostingerStatuses("connected").toReversed()), [[]]);
+      // A twin still connecting is waited for, whichever way it settles.
+      assert.deepEqual(yield* turns(hostingerStatuses("pending"), hostingerStatuses("connected")), [
+        [],
+        [],
+      ]);
+      assert.deepEqual(yield* turns(hostingerStatuses("pending"), hostingerStatuses("failed")), [
+        [],
+        label,
+      ]);
+      // A notice already shown goes away, and comes back if the twin is lost.
+      assert.deepEqual(
+        yield* turns(
+          hostingerStatuses("failed"),
+          hostingerStatuses("connected"),
+          hostingerStatuses("failed"),
+        ),
+        [label, [], label],
+      );
+      assert.deepEqual(
+        yield* turns(hostingerStatuses("connected", "https://mcp.hostinger.com/other")),
+        [label],
+      );
+      const unknown = hostingerStatuses("connected").map(({ config: _, ...status }) => status);
+      assert.deepEqual(yield* turns(unknown), [label]);
+    }).pipe(Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("asks to sign in to a server once across threads and restarts", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-sign-ins-" });
+      const mcpSignInsFile = path.join(dir, "sign-ins.json");
+      const lost = hostingerStatuses("failed");
+      const back = lost.map((status) => ({ ...status, status: "connected" as const }));
+      const turn = (nativeSessionId: string, statuses: ReadonlyArray<McpServerStatus>) =>
+        signInNoticesAfterTurns([statuses], { nativeSessionId, mcpSignInsFile }).pipe(
+          Effect.scoped,
+          Effect.map((shown) => shown[0]?.length),
+        );
+      assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a1", lost), 1);
+      assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a2", lost), 0);
+      const saved = yield* fileSystem.readFileString(mcpSignInsFile);
+      assert.notInclude(saved, "mcp.hostinger.com");
+      assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a3", back), 0);
+      assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a4", lost), 1);
+    }).pipe(Effect.scoped, Effect.provide(signInTestLayer)),
   );
 
   // regression: #38284 an MCP app's update-model-context note must reach Claude's next turn

@@ -13,6 +13,7 @@ import {
   ThreadId,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2RunStatus,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -39,6 +40,7 @@ import {
   presentRunStop,
   readSelectedEffortValue,
   threadRuntimeHasInterruptibleRun,
+  withoutHiddenSignInNotices,
 } from "./threadExecution.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
@@ -959,5 +961,17 @@ describe("presentPendingBackgroundWork", () => {
       },
     ]);
     expect(presentation?.items[0]?.label).toBe("mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF");
+  });
+});
+
+describe("withoutHiddenSignInNotices", () => {
+  type Row = OrchestrationV2ThreadProjection["visibleTurnItems"][number];
+  const row = (mcpSignIn?: { server: string; hidden?: boolean }) =>
+    ({ item: { type: "system_notice", mcpSignIn } }) as unknown as Row;
+
+  it("drops only hidden sign-in notices and keeps an untouched list as is", () => {
+    const kept = [row(), row({ server: "linear" })];
+    expect(withoutHiddenSignInNotices(kept)).toBe(kept);
+    expect(withoutHiddenSignInNotices([...kept, row({ server: "x", hidden: true })])).toEqual(kept);
   });
 });

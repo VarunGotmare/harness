@@ -45,7 +45,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 ## Skills and MCP sign-in
 
 - **Skills**: Loaded from `<CLAUDE_CONFIG_DIR>/skills`, the project's `.claude/skills` (config dir wins on name collisions), and enabled Claude plugins (e.g. `plugin:review`). Invoke via `$`. Send `disable-model-invocation` skills one per message.
-- **MCP OAuth**: When a Claude MCP server needs sign-in, click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into VZN (**Finish sign-in**). Connectors added on `claude.ai` authenticate there instead.
+- **MCP OAuth**: When a Claude MCP server needs sign-in, click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into VZN (**Finish sign-in**). If another copy of the same server, at the same address, is already connected, VZN shows no notice. To dismiss a notice, click **✕** (on mobile, tap it and choose **Dismiss notice**). VZN mentions each server once, until it connects and loses its sign-in again. Connectors added on `claude.ai` authenticate there instead.
 
 ## Claude in Chrome
 

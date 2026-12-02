@@ -628,6 +628,15 @@ export function deriveUsageLimitNoticeRows(
   return { itemIds, providerNoticeItemId: providerNotice?.id ?? null };
 }
 
+/** Leaves out sign-in notices the user dismissed or the agent took back. */
+export function withoutHiddenSignInNotices<
+  Row extends OrchestrationV2ThreadProjection["visibleTurnItems"][number],
+>(rows: ReadonlyArray<Row>): ReadonlyArray<Row> {
+  const hidden = ({ item }: Row) =>
+    item.type === "system_notice" && item.mcpSignIn?.hidden === true;
+  return rows.some(hidden) ? rows.filter((row) => !hidden(row)) : rows;
+}
+
 export function withoutUsageLimitNoticeRows<
   Row extends OrchestrationV2ThreadProjection["visibleTurnItems"][number],
 >(rows: ReadonlyArray<Row>, notice: UsageLimitNoticeRows | null): ReadonlyArray<Row> {

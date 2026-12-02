@@ -1814,7 +1814,13 @@ export type OrchestrationV2UserMessageInputIntent =
 const OrchestrationV2SystemNoticeLevel = Schema.Literals(["info", "warning", "error"]);
 
 /** A notice about an MCP server that a sign-in from the thread would fix. */
-const OrchestrationV2McpSignIn = Schema.Struct({ server: Schema.String });
+const OrchestrationV2McpSignIn = Schema.Struct({
+  server: Schema.String,
+  /** The server's name for people; `server` when absent. */
+  label: Schema.optional(Schema.String),
+  /** Dismissed by the user, or taken back by the agent; clients leave the notice out. */
+  hidden: Schema.optional(Schema.Boolean),
+});
 
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
