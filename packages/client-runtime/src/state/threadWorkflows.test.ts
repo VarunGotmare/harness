@@ -86,6 +86,20 @@ describe("thread workflows", () => {
     expect(metadataReads).toBe(0);
   });
 
+  it("leaves a card tap out of the queue list unless the queue is paused", () => {
+    const tap = {
+      id: "tap",
+      status: "queued",
+      userMessageId: "card-choice:0:0:n:reply",
+      ordinal: 1,
+    };
+    const queued = (run: object) =>
+      getUserQueuedThreadRuns({ runs: [run], messages: [] } as never).map((entry) => entry.id);
+    expect(queued(tap)).toEqual([]);
+    expect(queued({ ...tap, queueHeld: true })).toEqual(["tap"]);
+    expect(queued({ ...tap, userMessageId: "message:typed" })).toEqual(["tap"]);
+  });
+
   it("allows a completed thread to switch providers after its session detaches", () => {
     const projection = {
       thread: {

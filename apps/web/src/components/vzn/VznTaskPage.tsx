@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, OrchestrationV2TurnItem, ThreadId } from "@t3tools/contracts";
@@ -107,6 +108,7 @@ export function VznTaskPage({
     const base = { id: item.id, at, who: owner };
     switch (item.type) {
       case "user_message":
+        if (isCardTapMessageId(item.messageId)) break;
         events.push({ ...base, who: "you", text: firstLine(item.text) });
         break;
       case "subagent":

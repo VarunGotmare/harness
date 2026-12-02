@@ -85,7 +85,7 @@ import {
   sliceThoughtPreviewSource,
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
-import { actionCardFor } from "../vzn/actionCards";
+import { actionCardFor } from "@t3tools/shared/actionCards";
 import { VznSpaceUpdateCard } from "../vzn/VznSpaceUpdateCard";
 import { VznActionCardRow } from "../vzn/VznActionCard";
 import { ChoiceCard } from "./ChoiceCard";

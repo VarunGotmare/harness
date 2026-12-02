@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type MessageId, type RunId } from "@t3tools/contracts";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
@@ -258,7 +259,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     activeActivityRun !== null &&
     observedRun.runId !== activeActivityRun.runId
       ? serverProjection?.visibleTurnItems.find(
-          (row) => row.item.type === "user_message" && row.item.runId === activeActivityRun.runId,
+          (row) =>
+            row.item.type === "user_message" &&
+            row.item.runId === activeActivityRun.runId &&
+            !isCardTapMessageId(row.item.messageId),
         )
       : undefined;
   const runObservation = observeTimelineRun(observedRun, {
