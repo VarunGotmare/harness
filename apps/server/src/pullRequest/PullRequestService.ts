@@ -1152,7 +1152,7 @@ export const make = Effect.gen(function* () {
           // another project's checkout and settings of the same repository come second.
           const inFolders =
             own !== undefined
-              ? Effect.succeed(undefined)
+              ? Effect.undefined
               : listWorkspaceProjects({ projectId: ref.projectId, withFolders: true }).pipe(
                   Effect.map((folders) => exact(folders.supported)),
                 );
