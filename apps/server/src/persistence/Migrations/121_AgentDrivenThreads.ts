@@ -104,8 +104,9 @@ export default Effect.gen(function* () {
               ON child.thread_id = steered.thread_id
             WHERE ${parentOf("child")} IS NOT NULL
           )
-        SELECT steered.thread_id FROM steered
-        WHERE NOT EXISTS (
+        SELECT DISTINCT steered.thread_id FROM steered
+        WHERE steered.thread_id NOT IN (SELECT thread_id FROM agent_driven_threads)
+          AND NOT EXISTS (
           SELECT 1 FROM own
           WHERE own.sender = steered.sender AND own.thread_id = steered.thread_id
         )
@@ -126,9 +127,12 @@ export default Effect.gen(function* () {
         WHERE ${parentOf("child")} IS NOT NULL
       )
       SELECT thread_id FROM steered
+      WHERE thread_id NOT IN (SELECT thread_id FROM agent_driven_threads)
     )
   `;
 
+  // A trigger's OR IGNORE does not hold when an upsert fires it, as the upsert's own conflict rule
+  // replaces it. So each trigger picks only chats that are not saved yet.
   for (const [when, event] of [
     ["inserted", "INSERT"],
     ["updated", "UPDATE OF payload_json"],

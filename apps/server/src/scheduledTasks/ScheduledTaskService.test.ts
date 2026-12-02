@@ -1306,13 +1306,16 @@ it.effect("remembers a schedule an agent made or changed, and not the user's own
   return Effect.gen(function* () {
     const service = yield* ScheduledTaskService.ScheduledTaskService;
     const sql = yield* SqlClient.SqlClient;
-    const save = (id: string) =>
+    const save = (
+      id: string,
+      schedule: ScheduledTaskUpsertInput["schedule"] = { type: "interval", everyMs: 60_000 },
+    ) =>
       service.upsert({
         id: ScheduledTaskId.make(id),
         title: "Check",
         prompt: "Merge it",
         enabled: true,
-        schedule: { type: "interval", everyMs: 60_000 },
+        schedule,
         projectId: ProjectId.make("project:test"),
         workspaceStrategy: { type: "root" },
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
@@ -1348,6 +1351,13 @@ it.effect("remembers a schedule an agent made or changed, and not the user's own
       .pipe(byAgent);
     // Saved with the chat whose agent did it.
     yield* save("reminder").pipe(byChat);
+    // What a webhook sends comes from elsewhere, whoever made the schedule.
+    const webhook = { type: "webhook", signature: null } as const;
+    yield* save("webhook", webhook).pipe(byChat);
+    yield* save("switchedWebhook", webhook);
+    yield* service
+      .setEnabled({ id: ScheduledTaskId.make("switchedWebhook"), enabled: false })
+      .pipe(byChat);
     // The user's later edit does not clear it.
     yield* save("edited");
     assert.deepStrictEqual(
@@ -1358,6 +1368,8 @@ it.effect("remembers a schedule an agent made or changed, and not the user's own
         ["edited", ""],
         ["reminder", "thread:asking"],
         ["switched", ""],
+        ["switchedWebhook", ""],
+        ["webhook", ""],
       ],
     );
   }).pipe(Effect.provide(Layer.provideMerge(layer, SqlitePersistence.layerMemory)));

@@ -329,6 +329,83 @@ it.layer(layerTest)("chats an agent steers", (it) => {
     }),
   );
 
+  it.effect("leaves out only VZN's own wakes, not other messages a tool call sends", () =>
+    Effect.gen(function* () {
+      const { create, message, isAgentDriven } = yield* setUp;
+      const other = yield* create();
+      for (const [from, marked] of [
+        [{ createdBy: "agent", creationSource: "server" }, false],
+        [{ createdBy: "user", creationSource: "server" }, true],
+        [{ createdBy: "agent", creationSource: "provider" }, true],
+        [{ createdBy: "user", creationSource: "web" }, true],
+      ] as const) {
+        const chat = yield* create();
+        yield* message(chat, from).pipe(asAgent(other));
+        assert.strictEqual(yield* isAgentDriven(chat), marked, JSON.stringify(from));
+      }
+    }),
+  );
+
+  it.effect("keeps taking messages and transfers in a chat that is already marked", () =>
+    Effect.gen(function* () {
+      const { create, message, isAgentDriven } = yield* setUp;
+      const sql = yield* SqlClient.SqlClient;
+      const main = yield* create();
+      // Marked as it starts, then messaged, as an agent's launch does.
+      const launched = yield* create(agent);
+      const marked = yield* create();
+      for (const chat of [launched, marked]) {
+        for (let sent = 0; sent < 2; sent += 1) {
+          yield* message(chat, { ...agent, senderThreadId: main });
+          yield* message(chat, { createdBy: "system", creationSource: "server" });
+        }
+        assert.isTrue(yield* isAgentDriven(chat));
+      }
+      // The projection saves a message again by upsert, which overrides a trigger's own conflict
+      // rule. This one counts as sent by two others, so it reaches its chat twice.
+      const payload = JSON.stringify({
+        ...agent,
+        senderThreadId: main,
+        linkedSender: linkedThread,
+      });
+      const resaved = yield* create();
+      const save = (chat: ThreadId) => sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${`resaved:${chat}`}, ${chat}, 'user', 0, '', '', ${payload})
+        ON CONFLICT(message_id) DO UPDATE SET payload_json = excluded.payload_json
+      `;
+      for (const chat of [marked, resaved]) {
+        yield* save(chat);
+        yield* save(chat);
+        assert.isTrue(yield* isAgentDriven(chat));
+      }
+      // A saved message whose chat is not marked yet, as a resave that now reaches it twice.
+      const later = yield* create();
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${`resaved:${later}`}, ${later}, 'user', 0, '', '', ${JSON.stringify({ createdBy: "user", creationSource: "web" })})
+      `;
+      assert.isFalse(yield* isAgentDriven(later));
+      yield* save(later);
+      assert.isTrue(yield* isAgentDriven(later));
+      // Transfers are saved the same way.
+      for (const transferId of ["again-1", "again-1", "again-2"]) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_context_transfers
+            (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
+          VALUES (${transferId}, ${launched}, ${marked}, 'merge_back', 'pending', '2026-12-02', '{}')
+          ON CONFLICT(context_transfer_id) DO UPDATE SET status = excluded.status
+        `;
+      }
+      // A sender VZN has no row for is another agent's.
+      const orphaned = yield* create();
+      yield* message(orphaned, { ...agent, senderThreadId: ThreadId.make("thread:missing") });
+      assert.isTrue(yield* isAgentDriven(orphaned));
+    }),
+  );
+
   it.effect("remembers every chat an agent started", () =>
     Effect.gen(function* () {
       const { create, dispatch, isAgentDriven } = yield* setUp;
