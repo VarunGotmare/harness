@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, ProviderThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ProviderThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 import { ThreadId } from "./baseSchemas.ts";
 import {
   getProviderAttachmentLimitError,
@@ -68,6 +68,14 @@ export const ProviderMcpSignInCompleteResult = Schema.Struct({
   signedInAt: IsoDateTime,
 });
 export type ProviderMcpSignInCompleteResult = typeof ProviderMcpSignInCompleteResult.Type;
+
+/** Hides one sign-in notice for everyone; the server still needs its sign-in. */
+export const ProviderMcpSignInDismissInput = Schema.Struct({
+  threadId: ThreadId,
+  itemId: TurnItemId,
+  server: McpServerName,
+});
+export type ProviderMcpSignInDismissInput = typeof ProviderMcpSignInDismissInput.Type;
 
 /** Safe to show: never carries the callback URL, codes or tokens. */
 export class ProviderMcpSignInError extends Schema.TaggedError<ProviderMcpSignInError>()(

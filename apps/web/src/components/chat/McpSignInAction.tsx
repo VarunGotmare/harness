@@ -1,7 +1,7 @@
-import type { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderThreadId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -37,14 +37,19 @@ const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagati
 export function McpSignInAction({
   environmentId,
   threadId,
+  itemId,
   providerThreadId,
   server,
+  label,
   noticeAt,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly itemId: TurnItemId;
   readonly providerThreadId: ProviderThreadId;
   readonly server: string;
+  /** The server's name for people. */
+  readonly label: string;
   /** When the environment raised the notice, in epoch milliseconds. */
   readonly noticeAt: number;
 }) {
@@ -56,6 +61,7 @@ export function McpSignInAction({
   );
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
+  const dismiss = useAtomCommand(threadEnvironment.mcpSignInDismiss, { reportFailure: false });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [callbackUrl, setCallbackUrl] = useState("");
@@ -70,7 +76,7 @@ export function McpSignInAction({
   };
   const done = () => {
     close();
-    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server }) });
+    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server: label }) });
   };
   const begin = async () => {
     const current = ++attempt.current;
@@ -101,6 +107,12 @@ export function McpSignInAction({
       done();
     }
   };
+  const hide = async () => {
+    const result = await dismiss({ environmentId, input: { threadId, itemId, server } });
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: formatEnvironmentQueryError(result.cause) });
+    }
+  };
   const url = signIn !== null && signIn.phase !== "starting" ? signIn.url : null;
 
   return (
@@ -111,7 +123,7 @@ export function McpSignInAction({
         </span>
       ) : (
         <InlineButton
-          aria-label={gt("Sign in to {server}", { server })}
+          aria-label={gt("Sign in to {server}", { server: label })}
           onClick={(event) => {
             event.stopPropagation();
             void begin();
@@ -121,6 +133,18 @@ export function McpSignInAction({
           <T>Sign in</T>
         </InlineButton>
       )}
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={gt("Dismiss sign-in notice for {server}", { server: label })}
+        onClick={(event) => {
+          event.stopPropagation();
+          void hide();
+        }}
+        onKeyDown={stopRowToggle}
+      >
+        <XIcon aria-hidden />
+      </Button>
       <Dialog
         open={signIn !== null}
         onOpenChange={(open) => {
@@ -129,7 +153,7 @@ export function McpSignInAction({
       >
         <DialogPopup className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{gt("Sign in to {server}", { server })}</DialogTitle>
+            <DialogTitle>{gt("Sign in to {server}", { server: label })}</DialogTitle>
             <DialogDescription>
               <T>
                 Approve access in your browser. It then opens a page that may not load: copy that

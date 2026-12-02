@@ -1032,6 +1032,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           threadId: notice.threadId,
           providerThreadId: notice.providerThreadId,
           server: notice.mcpSignIn.server,
+          label: notice.mcpSignIn.label ?? notice.mcpSignIn.server,
+          itemId: notice.id,
         }
       : null;
   // Signed in, the notice is an ordinary row again.

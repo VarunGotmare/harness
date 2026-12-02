@@ -680,6 +680,40 @@ it("routes an earlier run's plan rows to this thread's active root turn only", (
   assert.isFalse(RunExecutionService.routeProviderEvent(plan, identity, ended)[0]);
 });
 
+it("routes a later run taking back an earlier run's sign-in notice, in its own thread only", () => {
+  const threadId = ThreadId.make("thread:sign-in-routing");
+  const identity: RunExecutionService.ProviderEventRouteIdentity = {
+    threadId,
+    runId: RunId.make("run:sign-in-routing:current"),
+    attemptId: RunAttemptId.make("attempt:sign-in-routing:current"),
+    providerThreadId: ProviderThreadId.make("provider-thread:sign-in-routing"),
+  };
+  const active = RunExecutionService.makeProviderEventRoutingState({
+    identity,
+    providerTurnId: ProviderTurnId.make("provider-turn:sign-in-routing:current"),
+  });
+  const accepts = (itemThreadId: ThreadId, hidden: boolean) =>
+    RunExecutionService.routeProviderEvent(
+      {
+        type: "turn_item.updated",
+        driver,
+        turnItem: {
+          id: TurnItemId.make("turn-item:sign-in-routing"),
+          threadId: itemThreadId,
+          runId: RunId.make("run:sign-in-routing:prior"),
+          type: "system_notice",
+          mcpSignIn: { server: "linear", hidden },
+        },
+      } as ProviderAdapter.ProviderAdapterV2Event,
+      identity,
+      active,
+    )[0];
+
+  assert.isTrue(accepts(threadId, true));
+  assert.isFalse(accepts(threadId, false));
+  assert.isFalse(accepts(ThreadId.make("thread:sign-in-routing:other"), true));
+});
+
 it("selects only live background items from non-completed settled prior runs", () => {
   const threadId = ThreadId.make("thread:inherited-background-selection");
   const otherThreadId = ThreadId.make("thread:inherited-background-selection:other");
