@@ -377,6 +377,12 @@ describe("repairs", () => {
     "$$\n~~~\n$$\n\n",
     "| a |\n| - |\n",
     "<p>\n\n<button>\n",
+    "Use <main> or <code> here.\n\n",
+    "The <form> and <b> broke.\n\n",
+    "> the <blockquote> tag\n\n",
+    "- Use <ul> or <li> here.\n\n",
+    "Text\n    -|-|\n",
+    "<video> broke.\n",
     "|a|\n|-|\n</pre>\n<span>b\n\n",
     "\u{feff}text\n",
     "text\n<a href='\n<button>\n<a href='\n[a]: b\n]]>\n",
@@ -385,6 +391,11 @@ describe("repairs", () => {
     "<a href='\n|a|\n|-|\n\t[^1]: n\n    <title>\n:::\n",
   ])("shows a card as words where parsers differ, after %j", (before) => {
     expect(leadReplyCards(before + fence(GOOD.done))).toEqual([]);
+  });
+
+  it("shows a card as words that is in a list which starts with what looks like a table", () => {
+    const nested = fence(GOOD.done).replaceAll(/^/gm, "   ");
+    expect(leadReplyCards(`1. -|-\ntext\n\n${nested}`)).toEqual([]);
   });
 
   it("shows a misnamed block as words", () => {
