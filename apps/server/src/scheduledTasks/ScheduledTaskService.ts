@@ -1468,13 +1468,17 @@ export const layer = Layer.effect(
     );
 
     // A schedule an agent made or changed counts as that agent's message to the chat it runs in.
+    // What a webhook sends comes from elsewhere, so no chat counts as having sent it.
     const recordAgentEdit = Effect.fn("ScheduledTaskService.recordAgentEdit")(function* (
       id: ScheduledTaskId,
+      schedule: ScheduledTask["schedule"],
     ) {
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       if (Option.isNone(scope)) return;
+      const editor = schedule.type === "webhook" ? "" : (scope.value.thread?.threadId ?? "");
       yield* sql`
-        INSERT OR IGNORE INTO agent_driven_scheduled_tasks (task_id) VALUES (${id})
+        INSERT OR IGNORE INTO agent_driven_scheduled_tasks (task_id, editor_thread_id)
+        VALUES (${id}, ${editor})
       `.pipe(
         Effect.mapError((cause) =>
           taskError("Could not save who changed the schedule task.", { taskId: id, cause }),
@@ -1642,7 +1646,7 @@ export const layer = Layer.effect(
         lastRunError: existingTask?.lastRunError ?? null,
         runCount: existingTask?.runCount ?? 0,
       };
-      yield* recordAgentEdit(id);
+      yield* recordAgentEdit(id, task.schedule);
       yield* saveTask(
         task,
         input.requireExisting === true,
@@ -1659,7 +1663,7 @@ export const layer = Layer.effect(
     )(function* (input) {
       const existing = yield* loadTask(input.id);
       if (existing.enabled === input.enabled) return { task: existing };
-      yield* recordAgentEdit(input.id);
+      yield* recordAgentEdit(input.id, existing.schedule);
       if (
         input.enabled &&
         existing.schedule.type === "webhook" &&

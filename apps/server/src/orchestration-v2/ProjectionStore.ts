@@ -10049,9 +10049,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         INSERT OR IGNORE INTO agent_driven_threads (thread_id)
         WITH RECURSIVE
           delegating(thread_id, parent_id) AS (
-            SELECT thread_id, json_extract(payload_json, '$.lineage.parentThreadId')
+            SELECT thread_id, CASE WHEN json_valid(payload_json)
+              THEN json_extract(payload_json, '$.lineage.parentThreadId') END
             FROM orchestration_v2_projection_threads
-            WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+            WHERE CASE WHEN json_valid(payload_json)
+              THEN json_extract(payload_json, '$.lineage.relationshipToParent') END = 'subagent'
           ),
           own(thread_id) AS (
             SELECT ${callerThreadId}
@@ -10060,9 +10062,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           ),
           steered(thread_id) AS (
             SELECT ${threadId}
+            WHERE ${threadId} NOT IN (SELECT thread_id FROM own WHERE thread_id IS NOT NULL)
             UNION
             SELECT parent_id FROM delegating JOIN steered USING (thread_id)
-            WHERE parent_id NOT IN (SELECT thread_id FROM own WHERE thread_id IS NOT NULL)
+            WHERE parent_id IS NOT NULL
+              AND parent_id NOT IN (SELECT thread_id FROM own WHERE thread_id IS NOT NULL)
           )
         SELECT thread_id FROM steered
       `.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));

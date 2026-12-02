@@ -21,13 +21,13 @@ export default Effect.gen(function* () {
   `;
   yield* sql`
     INSERT OR IGNORE INTO added_folder_identities (project_id, path, kind, status)
-    SELECT projects.project_id, json_extract(folder.value, '$.path'), 'folder', 'pending'
+    SELECT projects.project_id, CASE WHEN folder.type = 'object' THEN json_extract(folder.value, '$.path') END, 'folder', 'pending'
     FROM projection_projects AS projects,
       json_each(CASE WHEN json_valid(projects.tracked_folders_json)
         THEN projects.tracked_folders_json ELSE '[]' END) AS folder
     WHERE projects.deleted_at IS NULL
-      AND json_extract(folder.value, '$.path') IS NOT NULL
-      AND COALESCE(json_extract(folder.value, '$.discovered'), 0) = 0
+      AND CASE WHEN folder.type = 'object' THEN json_extract(folder.value, '$.path') END IS NOT NULL
+      AND CASE WHEN folder.type = 'object' THEN COALESCE(json_extract(folder.value, '$.discovered'), 0) = 0 END
   `;
   yield* sql`
     INSERT OR IGNORE INTO added_folder_identities (project_id, path, kind, status)
@@ -43,11 +43,11 @@ export default Effect.gen(function* () {
       WHERE project_id = NEW.project_id
         AND kind = 'folder'
         AND path NOT IN (
-          SELECT json_extract(value, '$.path')
+          SELECT CASE WHEN type = 'object' THEN json_extract(value, '$.path') END
           FROM json_each(CASE WHEN json_valid(NEW.tracked_folders_json)
             THEN NEW.tracked_folders_json ELSE '[]' END)
-          WHERE json_extract(value, '$.path') IS NOT NULL
-            AND COALESCE(json_extract(value, '$.discovered'), 0) = 0
+          WHERE CASE WHEN type = 'object' THEN json_extract(value, '$.path') END IS NOT NULL
+            AND CASE WHEN type = 'object' THEN COALESCE(json_extract(value, '$.discovered'), 0) = 0 END
         );
     END
   `;

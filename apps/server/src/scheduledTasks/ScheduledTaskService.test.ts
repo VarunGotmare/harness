@@ -1327,6 +1327,18 @@ it.effect("remembers a schedule an agent made or changed, and not the user's own
       capabilities: new Set(["orchestration" as const]),
       issuedAt: 0,
     });
+    const byChat = Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment"),
+      requestNamespace: "test",
+      thread: {
+        threadId: ThreadId.make("thread:asking"),
+        providerSessionId: "session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration" as const]),
+      issuedAt: 0,
+    });
     yield* save("own");
     yield* save("edited");
     yield* save("edited").pipe(byAgent);
@@ -1334,13 +1346,19 @@ it.effect("remembers a schedule an agent made or changed, and not the user's own
     yield* service
       .setEnabled({ id: ScheduledTaskId.make("switched"), enabled: false })
       .pipe(byAgent);
+    // Saved with the chat whose agent did it.
+    yield* save("reminder").pipe(byChat);
     // The user's later edit does not clear it.
     yield* save("edited");
     assert.deepStrictEqual(
-      (yield* sql`SELECT task_id FROM agent_driven_scheduled_tasks ORDER BY task_id`).map(
-        (row) => row["task_id"],
-      ),
-      ["edited", "switched"],
+      (yield* sql`
+        SELECT task_id, editor_thread_id FROM agent_driven_scheduled_tasks ORDER BY task_id
+      `).map((row) => [row["task_id"], row["editor_thread_id"]]),
+      [
+        ["edited", ""],
+        ["reminder", "thread:asking"],
+        ["switched", ""],
+      ],
     );
   }).pipe(Effect.provide(Layer.provideMerge(layer, SqlitePersistence.layerMemory)));
 });

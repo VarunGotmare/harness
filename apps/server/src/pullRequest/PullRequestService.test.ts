@@ -1676,6 +1676,7 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
   Effect.gen(function* () {
     const head = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
     const pinned: Array<string | undefined> = [];
+    const merges: Array<object> = [];
     const reviewed: Array<string | undefined> = [];
     const service = yield* makeService({
       projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
@@ -1683,7 +1684,11 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
           getChangeRequest: () => Effect.succeed({ ...hostedChangeRequest("Body"), headSha: head }),
           getChangeRequestSummary: () => Effect.succeed(changeRequest(1, "2026-09-03T00:00:00Z")),
-          runAction: (input) => Effect.sync(() => void pinned.push(input.expectedHeadSha)),
+          runAction: (input) =>
+            Effect.sync(() => {
+              pinned.push(input.expectedHeadSha);
+              merges.push(input);
+            }),
           submitReview: (input) => Effect.sync(() => void reviewed.push(input.expectedHeadSha)),
         }),
       ],
@@ -1712,6 +1717,8 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
     );
     assert.include(moved.message, "The base branch is now");
     assert.deepStrictEqual(pinned, [head, head]);
+    yield* service.runAction({ ...based, expectedBaseBranch: "main", mergeNow: true });
+    assert.deepInclude(merges.at(-1), { expectedBaseBranch: "main", mergeNow: true });
   }),
 );
 

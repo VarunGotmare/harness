@@ -302,7 +302,7 @@ Reads and writes the project's configured tracker (GitHub, GitLab, Linear, etc.)
 | `pullRequests.list({ project, state?, query?, limit? })`                      | `step` / `onEnd` | `PullRequest[]` (`state` defaults to `"open"`)                         |
 | `pullRequests.read(pr)`                                                       | `step` / `onEnd` | State, checks, reviews, mergeability                                   |
 | `pullRequests.comment(pr, body)`                                              | `step` / `onEnd` | `void`                                                                 |
-| `pullRequests.act(pr, action, { mergeMethod? })`                              | `step` / `onEnd` | `void` (`merge`, `close`, `ready`, `update-branch`, etc.)              |
+| `pullRequests.act(pr, action)`                                                | `step` / `onEnd` | `void` (`close`, `ready`, `update-branch`, etc.)                       |
 | `pullRequests.wait(name, pr, { until, timeout? })`                            | **Body**         | `Option<PullRequestStanding>` (`{ state, checks, mergeability, url }`) |
 
 Keep one comment or mutation per `step` so a retry does not post twice.
@@ -338,9 +338,15 @@ Effect.fn(function* () {
   if (Option.isNone(at) || at.value.state !== "open" || at.value.checks !== "passing") {
     return yield* stop("not ready to merge");
   }
-  yield* step("merge", { returns: Schema.Void }, pullRequests.act({ project, url }, "merge"));
+  yield* step(
+    "report",
+    { returns: Schema.Void },
+    pullRequests.comment({ project, url }, "Checks pass. Ready for you to merge."),
+  );
 });
 ```
+
+A workflow cannot merge a pull request or turn on auto-merge: `act` fails with `merge` and `enable-auto-merge`. Leave the merge to the user.
 
 ## Triggers
 

@@ -110,6 +110,11 @@ const setUp = Effect.gen(function* () {
   return { dispatch, isAgentDriven, create, message };
 });
 
+const linkedThread = {
+  environmentId: EnvironmentId.make("other"),
+  threadId: ThreadId.make("linked"),
+  title: "Elsewhere",
+};
 const agent = { createdBy: "agent", creationSource: "mcp" } as const;
 
 it.effect("upgrades chats that agents already steered, and their forks", () =>
@@ -135,6 +140,37 @@ it.effect("upgrades chats that agents already steered, and their forks", () =>
     yield* thread("started", agent);
     yield* thread("sent", {});
     yield* message("sent", { ...agent, senderThreadId: "started" });
+    yield* thread("remote", { delegatedFrom: linkedThread });
+    yield* thread("systemSent", {});
+    yield* message("systemSent", { createdBy: "system", creationSource: "server" });
+    yield* thread("mergedBack", {});
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_context_transfers
+        (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
+      VALUES ('transfer', 'sent', 'mergedBack', 'merge_back', 'completed', '', '{}')
+    `;
+    const childOf = (parentThreadId: string) => ({
+      ...agent,
+      lineage: { parentThreadId, relationshipToParent: "subagent" },
+    });
+    // Its own child's message is not another agent's; a message to the child is its parent's too.
+    yield* thread("parent", {});
+    yield* thread("child", childOf("parent"));
+    yield* message("parent", { ...agent, senderThreadId: "child" });
+    yield* thread("parentOfSteered", {});
+    yield* thread("steeredChild", childOf("parentOfSteered"));
+    yield* message("steeredChild", { ...agent, senderThreadId: "own" });
+    // A schedule an agent made before the upgrade: VZN cannot name that agent.
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+        created_at, updated_at, last_run_status, run_count
+      ) VALUES (
+        'old', 'Old', 'Merge', 1, '{}', 'project', '{}', '{}', 'full-access', 'default',
+        'agent', 'mcp', '', '', 'never', 0
+      )
+    `;
     yield* thread("forkOfFork", { forkedFrom: { threadId: "fork" } });
     yield* thread("fork", { forkedFrom: { threadId: "sent" } });
     yield* runMigrations();
@@ -142,9 +178,130 @@ it.effect("upgrades chats that agents already steered, and their forks", () =>
       (yield* sql`SELECT thread_id FROM agent_driven_threads ORDER BY thread_id`).map(
         (row) => row["thread_id"],
       ),
-      ["fork", "forkOfFork", "sent", "started"],
+      [
+        "child",
+        "fork",
+        "forkOfFork",
+        "mergedBack",
+        "parentOfSteered",
+        "remote",
+        "sent",
+        "started",
+        "steeredChild",
+        "systemSent",
+      ],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT task_id, editor_thread_id FROM agent_driven_scheduled_tasks`,
+      [{ task_id: "old", editor_thread_id: "" }],
     );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("upgrades and writes past malformed rows, and asks in their chats", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 119 });
+    // Older indexes and triggers refuse a message that is not JSON. Without them, only 121 can.
+    const older = yield* sql`
+      SELECT type, name FROM sqlite_master
+      WHERE type IN ('index', 'trigger') AND tbl_name = 'orchestration_v2_projection_messages'
+        AND sql LIKE '%payload_json%'
+    `;
+    for (const { type, name } of older) yield* sql.unsafe(`DROP ${String(type)} ${String(name)}`);
+    const own = JSON.stringify({ createdBy: "user", creationSource: "web" });
+    const thread = (threadId: string, payload: string) => sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, payload_json
+      ) VALUES (
+        ${threadId}, 'project', 'Chat', 'codex', 'full-access', 'default', '', '', ${payload}
+      )
+    `;
+    const message = (threadId: string, payload: string) => sql`
+      INSERT INTO orchestration_v2_projection_messages (
+        message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+      ) VALUES (${threadId}, ${threadId}, 'user', 0, '', '', ${payload})
+    `;
+    const bad = ["{broken", "", "null", "[]", "{}", '"text"', '{"createdBy":7}'];
+    const write = Effect.fnUntraced(function* (prefix: string) {
+      for (const [index, payload] of bad.entries()) {
+        yield* thread(`${prefix}-thread-${index}`, payload);
+        yield* thread(`${prefix}-message-${index}`, own);
+        yield* message(`${prefix}-message-${index}`, payload);
+      }
+      yield* thread(`${prefix}-own`, own);
+      yield* message(`${prefix}-own`, own);
+      for (const later of ["later-thread", "later-message"]) {
+        yield* thread(`${prefix}-${later}`, own);
+        yield* message(`${prefix}-${later}`, own);
+      }
+      // A fork of a chat whose own row cannot be read asks too.
+      yield* thread(
+        `${prefix}-fork`,
+        JSON.stringify({ ...JSON.parse(own), forkedFrom: { threadId: `${prefix}-thread-0` } }),
+      );
+      // Only a user's own messages are read.
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES (${`${prefix}-reply`}, ${`${prefix}-own`}, 'assistant', 0, '', '', '{broken')
+      `;
+    });
+    const folders = ['[{"path":"/r/web"},"plain text",7,null,[]]', '"text"', "{broken", "[{]"];
+    for (const [index, json] of folders.entries()) {
+      yield* sql`
+        INSERT INTO projection_projects
+          (project_id, title, workspace_root, scripts_json, tracked_folders_json, created_at, updated_at)
+        VALUES (${`project-${index}`}, 'Space', ${`/space-${index}`}, '[]', ${json}, '', '')
+      `;
+    }
+    yield* write("before");
+    yield* runMigrations();
+    yield* write("after");
+    // Later writes to a row go through as well, whatever it held or holds.
+    for (const prefix of ["before", "after"]) {
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = '{broken'
+        WHERE thread_id = ${`${prefix}-later-thread`}`;
+      yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = '{broken'
+        WHERE thread_id = ${`${prefix}-later-message`}`;
+    }
+    for (const json of folders) {
+      yield* sql`UPDATE projection_projects SET tracked_folders_json = ${json}
+        WHERE project_id = 'project-0'`;
+    }
+    const driven = new Set(
+      (yield* sql`SELECT thread_id FROM agent_driven_threads`).map((row) => row["thread_id"]),
+    );
+    for (const prefix of ["before", "after"]) {
+      for (const index of bad.keys()) {
+        assert.isTrue(driven.has(`${prefix}-thread-${index}`), `${prefix} thread ${index}`);
+        assert.isTrue(driven.has(`${prefix}-message-${index}`), `${prefix} message ${index}`);
+      }
+      for (const name of ["fork", "later-thread", "later-message"]) {
+        assert.isTrue(driven.has(`${prefix}-${name}`), `${prefix} ${name}`);
+      }
+      assert.isFalse(driven.has(`${prefix}-own`));
+    }
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* projections.recordAgentAction({
+      callerThreadId: ThreadId.make("before-thread-0"),
+      threadId: ThreadId.make("after-own"),
+    });
+    assert.isTrue(yield* projections.isAgentDriven(ThreadId.make("after-own")));
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_context_transfers
+        (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
+      VALUES ('transfer', 'before-thread-0', 'before-own', 'merge_back', 'pending', '', '{broken')
+    `;
+    assert.isTrue(yield* projections.isAgentDriven(ThreadId.make("before-own")));
+  }).pipe(
+    Effect.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+      ),
+    ),
+  ),
 );
 
 it.layer(layerTest)("chats an agent steers", (it) => {
@@ -154,6 +311,10 @@ it.layer(layerTest)("chats an agent steers", (it) => {
       const chat = yield* create();
       yield* message(chat);
       yield* message(chat, { createdBy: "agent", creationSource: "server" });
+      // A child's result, sent while the tool call that finished the child still runs.
+      yield* message(chat, { createdBy: "agent", creationSource: "server" }).pipe(
+        asAgent(yield* create()),
+      );
       yield* message(chat, {
         ...agent,
         // Its own agent continuing after a worktree handoff.
@@ -189,6 +350,17 @@ it.layer(layerTest)("chats an agent steers", (it) => {
         yield* create().pipe(asAgent(main)),
         yield* create().pipe(asAgent(undefined)),
         mainChat,
+        // Each on its own, as any of them alone says an agent or a linked machine began the chat.
+        yield* create({ creationSource: "mcp" }),
+        yield* create({
+          workflowRun: {
+            environmentId: EnvironmentId.make("e"),
+            runId: "run",
+            workflow: "review",
+            step: "fix",
+          } as never,
+        }),
+        yield* create({ linkOrigin: { sessionId: "session", label: "Other Mac" } as never }),
       ]) {
         assert.isTrue(yield* isAgentDriven(threadId));
       }
@@ -205,7 +377,11 @@ it.layer(layerTest)("chats an agent steers", (it) => {
       yield* message(viaTool).pipe(asAgent(main));
       const viaSender = yield* create();
       yield* message(viaSender, { ...agent, senderThreadId: main });
-      for (const chat of [viaTool, viaSender]) {
+      const viaLink = yield* create();
+      yield* message(viaLink, { linkedSender: linkedThread });
+      const viaSystem = yield* create();
+      yield* message(viaSystem, { createdBy: "system", creationSource: "server" });
+      for (const chat of [viaTool, viaSender, viaLink, viaSystem]) {
         yield* message(chat);
         yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id = ${chat}`;
         assert.isTrue(yield* isAgentDriven(chat));
@@ -234,6 +410,8 @@ it.layer(layerTest)("chats an agent steers", (it) => {
         { type: "queue.resume" },
         { type: "runtime-request.respond", requestId: "request" },
         { type: "thread.metadata.update", branch: "other" },
+        { type: "thread.metadata.update", worktreePath: "/other" },
+        { type: "thread.metadata.update", continuation: "other" },
         { type: "provider.switch" },
       ]) {
         assert.isTrue(yield* steer(command), command.type);
@@ -245,7 +423,12 @@ it.layer(layerTest)("chats an agent steers", (it) => {
       const own = yield* create();
       yield* message(own, { scheduledTaskId });
       assert.isFalse(yield* isAgentDriven(own));
-      yield* sql`INSERT INTO agent_driven_scheduled_tasks (task_id) VALUES ('task')`;
+      // Its own agent's reminder is not another agent's, even one the user never saw.
+      yield* sql`INSERT INTO agent_driven_scheduled_tasks VALUES ('task', ${own})`;
+      yield* message(own, { ...agent, scheduledTaskId });
+      assert.isFalse(yield* isAgentDriven(own));
+      // Another agent's edit counts, and its chat's own later edit does not clear it.
+      yield* sql`INSERT INTO agent_driven_scheduled_tasks VALUES ('task', ${main})`;
       yield* message(own, { scheduledTaskId });
       assert.isTrue(yield* isAgentDriven(own));
       const byAgent = yield* create();
@@ -282,8 +465,32 @@ it.layer(layerTest)("chats an agent steers", (it) => {
       const grandchild = yield* delegate(child);
       yield* message(grandchild).pipe(asAgent(child));
       assert.isFalse(yield* isAgentDriven(parent));
+      // Nor does what its own child says to it, or a reminder the child set for itself.
+      yield* message(parent, { ...agent, senderThreadId: grandchild }).pipe(asAgent(grandchild));
+      yield* sql`INSERT INTO agent_driven_scheduled_tasks VALUES ('reminder', ${child})`;
+      yield* message(child, { ...agent, scheduledTaskId: ScheduledTaskId.make("reminder") });
+      assert.isFalse(yield* isAgentDriven(parent));
       yield* message(grandchild).pipe(asAgent(main));
       assert.isTrue(yield* isAgentDriven(parent));
+
+      // Every other way into a child reaches the chats it reports to as well.
+      yield* sql`INSERT INTO agent_driven_scheduled_tasks VALUES ('edited', ${main})`;
+      yield* sql`INSERT INTO agent_driven_scheduled_tasks VALUES ('outside', '')`;
+      for (const into of [
+        { scheduledTaskId: ScheduledTaskId.make("edited") },
+        { scheduledTaskId: ScheduledTaskId.make("outside") },
+        { ...agent, scheduledTaskId: ScheduledTaskId.make("unrecorded") },
+        { ...agent, senderThreadId: main },
+        { createdBy: "system", creationSource: "server" },
+        { linkedSender: linkedThread },
+      ] as const) {
+        const top = yield* create();
+        const middle = yield* delegate(top);
+        const bottom = yield* delegate(middle);
+        assert.isFalse(yield* isAgentDriven(top));
+        yield* message(bottom, into);
+        assert.isTrue(yield* isAgentDriven(top), JSON.stringify(into));
+      }
 
       const source = yield* create();
       yield* message(source).pipe(asAgent(main));
@@ -303,6 +510,14 @@ it.layer(layerTest)("chats an agent steers", (it) => {
         VALUES ('transfer', ${source}, ${merged}, 'merge_back', 'pending', '2026-12-02', '{}')
       `;
       assert.isTrue(yield* isAgentDriven(merged));
+      const topOfMerged = yield* create();
+      const mergedChild = yield* delegate(topOfMerged);
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_context_transfers
+          (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
+        VALUES ('transfer-2', ${source}, ${mergedChild}, 'merge_back', 'pending', '2026-12-02', '{}')
+      `;
+      assert.isTrue(yield* isAgentDriven(topOfMerged));
       assert.isNotNull(yield* projections.getThreadShell(merged));
     }),
   );

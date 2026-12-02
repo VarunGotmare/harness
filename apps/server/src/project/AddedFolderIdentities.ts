@@ -119,8 +119,10 @@ export const make = Effect.gen(function* () {
               THEN projects.tracked_folders_json ELSE '[]' END) AS folder
           WHERE projects.project_id = ${projectId}
             AND projects.deleted_at IS NULL
-            AND json_extract(folder.value, '$.path') = ${folder}
-            AND COALESCE(json_extract(folder.value, '$.discovered'), 0) = 0
+            AND CASE WHEN folder.type = 'object'
+              THEN json_extract(folder.value, '$.path') END = ${folder}
+            AND CASE WHEN folder.type = 'object'
+              THEN COALESCE(json_extract(folder.value, '$.discovered'), 0) = 0 END
         )
       `;
   });
