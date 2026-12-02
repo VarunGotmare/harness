@@ -18,6 +18,10 @@ Ordinary sub-agents (searching the code, exploring a folder) still run inside th
 
 Name the agent and say "hand to": **"Hand the security audit to Thanos"** works better than **"Audit this"**. A bare "audit this" reads as work for the chat you are talking to, which then does it itself.
 
+## Model and tools
+
+A handed-off thread runs on the model in the agent's file (`model: sonnet`, for example) when the provider offers it, unless the handoff names another model. Otherwise it uses the model of the chat that handed it off. If the agent's file lists `tools`, the thread can use only those built-in tools, plus the ones VZN needs to show progress and load its own tools.
+
 ## One agent per checkout
 
 Two agents writing in the same folder overwrite each other's work. VZN lets only one handed-off task work in a checkout at a time: if another task is still working there, a new handoff to the same checkout is refused and names the task that holds it. The checkout frees up as soon as that task finishes or is stopped.

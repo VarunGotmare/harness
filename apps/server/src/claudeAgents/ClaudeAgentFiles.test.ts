@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { VznHomeDirectory } from "../vznHome.ts";
 import {
+  claudeAgentBuiltInTools,
+  claudeAgentForTitle,
   claudeAgentInstructions,
   parseClaudeAgentFile,
   parseCustomFace,
@@ -145,6 +147,18 @@ describe("Claude agent files", () => {
     expect(claudeAgentInstructions([], { title: "Fix the build" })).toBeUndefined();
   });
 
+  it("limits built-in tools to the agent file's list, keeping the ones VZN runs on", () => {
+    expect(claudeAgentBuiltInTools(undefined)).toBeUndefined();
+    expect(claudeAgentBuiltInTools({})).toBeUndefined();
+    expect(claudeAgentBuiltInTools({ tools: "*" })).toBeUndefined();
+    const tools = claudeAgentBuiltInTools({
+      tools: "Read, Grep, Glob, Bash(git:*), mcp__github__get_pr",
+    });
+    expect(tools).toEqual(expect.arrayContaining(["Read", "Grep", "Glob", "Bash", "ToolSearch"]));
+    expect(tools).not.toContain("Edit");
+    expect(tools?.some((tool) => tool.startsWith("mcp__"))).toBe(false);
+  });
+
   it("opens lead and crew-aware chats with the hard handoff rule and a handoff card", () => {
     const agents = [
       { name: "atlas", description: "Leads.", prompt: "Plan first.", lead: true, filePath: "a" },
@@ -217,6 +231,22 @@ describe("designed sidekicks", () => {
         onlyNewSidekicks: true,
       });
       expect(yield* fileSystem.readFileString(file)).not.toContain("Other");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  effectIt.effect("finds the agent a bracket title names, with its model", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fileSystem.makeDirectory(path.join(directory, "agents"), { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(directory, "agents", "night-owl.md"),
+        "---\nname: night-owl\ndescription: Reviews.\nmodel: sonnet\ntools: Read, Grep\n---\n\nReview.\n",
+      );
+      const agent = yield* claudeAgentForTitle("[Night Owl] Review PR 12");
+      expect(agent?.model).toBe("sonnet");
+      expect(agent?.tools).toBe("Read, Grep");
+      expect(yield* claudeAgentForTitle("Review PR 12")).toBeUndefined();
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

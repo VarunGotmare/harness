@@ -26,6 +26,11 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
 
+## Threads an agent hands work to
+
+- **Compaction**: Threads an agent hands work to compact at 200,000 tokens, like a Space's main chat, unless **Auto-compact after** is set lower.
+- **Delegated threads load**: By default (**Only what they need**) those threads start without your claude.ai connectors and the Artifact tool, which they rarely use and which add to every call. Choose **Everything** in the Claude instance settings if they need a connector. Connectors from your own Claude config and the project's `.mcp.json` still load.
+
 ## Steering, usage limits, and tasks
 
 - **Steering**: Steered messages wait until Claude finishes its active tool calls, then enter the same turn (or queue for the next turn if Claude exits or drops them).

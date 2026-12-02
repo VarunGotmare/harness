@@ -87,12 +87,15 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { claudeAgentForTitle } from "../claudeAgents/ClaudeAgentFiles.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -1450,6 +1453,18 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  /** The model the crew agent a "[Name]" title names asks for in its agent file. */
+  const crewAgentModel = (title: string | undefined) =>
+    title === undefined
+      ? Effect.undefined
+      : claudeAgentForTitle(title).pipe(
+          Effect.map((agent) => agent?.model),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1882,6 +1897,8 @@ const make = Effect.gen(function* () {
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
+    /** The crew agent file's model, used when the caller names none and the provider offers it. */
+    readonly agentModel?: string | undefined;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
@@ -1961,9 +1978,14 @@ const make = Effect.gen(function* () {
     const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
+    const agentModel =
+      requestedModel === undefined && input.agentModel !== undefined
+        ? advertisedModel(provider, input.agentModel)?.slug
+        : undefined;
     const model =
       antigravityTarget?.model ??
       requestedModel ??
+      agentModel ??
       (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
         : provider.models[0]?.slug);
@@ -3235,6 +3257,7 @@ const make = Effect.gen(function* () {
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
+        agentModel: yield* crewAgentModel(input.title),
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -4281,4 +4304,6 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | FileSystem.FileSystem
+  | Path.Path
 > = Layer.effect(OrchestratorMcpService, make);
