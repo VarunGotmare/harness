@@ -14,6 +14,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { environmentThreadDetails } from "../../state/threads";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { VznActionCardRow } from "./VznActionCard";
+import { VznDelegateResultGate } from "./VznDelegateResultCard";
 import { VznLeadCards } from "./VznLeadCards";
 import { VznLeadFallbackCards } from "./VznLeadFallbackCard";
 
@@ -148,8 +149,81 @@ it("shows the exact message sent, and offers a visible resend once its run faile
   await view.screen.getByRole("button", { name: "Send again" }).click();
   // No id, so it shows as an ordinary message.
   expect(send).toHaveBeenCalledExactlyOnceWith("The exact text");
+  // Locked until the saved thread shows the new run, so a second click cannot send it twice.
+  await expect.element(view.screen.getByRole("button", { name: "Send again" })).toBeDisabled();
   view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: null }], tap);
   await expect.element(view.screen.getByRole("button", { name: "Merge" })).toBeEnabled();
+});
+
+it("offers the resend again when it was not sent", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("Offline"));
+  await using view = await renderDecisions([question], send);
+  const tap = "card-choice:0:0:n:reply";
+  view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: "now" }], tap);
+  const again = view.screen.getByRole("button", { name: "Send again" });
+  await again.click();
+  await expect.element(again).toBeEnabled();
+});
+
+it("shows a delegate's offer as answered, and closes it when a newer one came", async () => {
+  const offer = (id: string) => ({
+    id,
+    role: "user",
+    runId: null,
+    text: `Delegated task ${id} [completed]:\nPick one.\n\n\`\`\`vzn-choices\n{"question":"Which way?","options":[{"label":"Left"},{"label":"Right"}]}\n\`\`\``,
+    delegatedCompletion: { taskIds: [id] },
+  });
+  const thread = Atom.make<unknown>(null);
+  const spies = [
+    vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(thread as never),
+    vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(thread as never),
+  ];
+  using _spies = { [Symbol.dispose]: () => spies.forEach((spy) => spy.mockRestore()) };
+  const registry = AtomRegistry.make();
+  const save = (...messages: ReadonlyArray<object>) =>
+    registry.set(thread, {
+      projection: { messages, runs: [], visibleTurnItems: [], subagents: [] },
+    });
+  save(offer("one"));
+  const send = vi.fn(async (_text: string, _messageId?: string) => undefined);
+  const ctx = { ...leadCtx(), onSendAppMessage: send };
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <TimelineRowCtx.Provider value={ctx}>
+        <VznDelegateResultGate
+          threadRef={ctx.threadRef!}
+          messageId="one"
+          text={offer("one").text}
+          createdAt="2026-12-02T10:00:00.000Z"
+          fallback={null}
+        />
+      </TimelineRowCtx.Provider>
+    </RegistryContext.Provider>,
+  );
+  const right = screen.getByRole("button", { name: /Right/ });
+  await right.click();
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/"Right" on your card "Which way\?"/),
+    expect.stringMatching(/^card-choice:0:1:[\w-]+:one$/),
+  );
+  save(offer("one"), {
+    id: send.mock.calls[0]![1]!,
+    role: "user",
+    runId: null,
+    text: send.mock.calls[0]![0],
+  });
+  await expect.element(screen.getByText("You chose: Right")).toBeVisible();
+  await screen.getByRole("button", { name: "Show message" }).click();
+  await expect.element(screen.getByText(/I tapped "Right"/)).toBeVisible();
+
+  save(offer("one"), offer("two"));
+  await vi.waitFor(() => {
+    const open = [
+      ...document.querySelectorAll<HTMLButtonElement>("[data-delegate-choices] button"),
+    ];
+    expect(open.filter((button) => !button.disabled)).toHaveLength(0);
+  });
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a pull request's choice after its buttons are gone", async () => {

@@ -64,7 +64,9 @@ const DoneCard = Schema.Struct({
   link: Schema.optional(GitHubLink),
 });
 
-const ExtraOption = PlainLine(240);
+export const MAX_EXTRA_OPTION = 240;
+
+const ExtraOption = PlainLine(MAX_EXTRA_OPTION);
 
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),

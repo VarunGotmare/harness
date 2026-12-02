@@ -3,6 +3,7 @@ import {
   MessageId,
   OrchestrationThreadSearchSource,
   OrchestrationV2AppThreadJson,
+  OrchestrationV2TurnItemJson,
   OrchestrationV2ThreadOpens,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
@@ -22,7 +23,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import { CARD_TAP_MESSAGE_ID_PREFIX } from "@t3tools/shared/cardTaps";
+import { parseCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { hiddenCardTapIds } from "@t3tools/shared/cardTapTargets";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   EXACT_PHRASE_GAP,
@@ -94,6 +96,12 @@ const SearchRow = Schema.Struct({
   text: Schema.String,
   messageCreatedAt: Schema.NullOr(IsoDateTime),
 });
+
+const TapList = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({ threadId: ThreadId, messageId: Schema.String, sourceId: Schema.String }),
+  ),
+);
 
 const ThreadOpensRow = Schema.Struct({
   threadId: ThreadId,
@@ -303,8 +311,6 @@ export const messageHitsQuery = (
       -- Answers to an agent's question show inside its question card, where
       -- neither find nor a jump can reach them.
       AND messages.message_id NOT LIKE 'async-answer:%'
-      -- A tap on a card's button shows only as the choice on that card.
-      AND messages.message_id NOT LIKE ${`${CARD_TAP_MESSAGE_ID_PREFIX}%`}
       -- Nor can they reach a rolled-back turn, or a message of a stopped turn
       -- that no shown item carries, such as a queued prompt that never ran.
       AND NOT EXISTS (
@@ -425,6 +431,54 @@ export const make = Effect.gen(function* () {
     Request: SearchRequest,
     Result: SearchRow,
     execute: (request) => messageHitsQuery(sql, request),
+  });
+
+  // The taps found and the replies they answer, which a fork may hold in the thread it came from.
+  const tapItems = SqlSchema.findAll({
+    Request: Schema.Struct({ taps: TapList }),
+    Result: Schema.Struct({
+      threadId: ThreadId,
+      item: Schema.fromJsonString(OrchestrationV2TurnItemJson),
+    }),
+    execute: ({ taps }) => sql`
+      WITH RECURSIVE source_threads(root, thread_id) AS (
+        SELECT DISTINCT json_extract(value, '$.threadId'), json_extract(value, '$.threadId')
+        FROM json_each(${taps})
+        UNION
+        SELECT source_threads.root, json_extract(threads.payload_json, '$.forkedFrom.threadId')
+        FROM orchestration_v2_projection_threads AS threads
+        JOIN source_threads ON source_threads.thread_id = threads.thread_id
+        WHERE json_extract(threads.payload_json, '$.forkedFrom.type') = 'run'
+      )
+      SELECT DISTINCT source_threads.root AS "threadId", items.payload_json AS item
+      FROM json_each(${taps}) AS tap
+      JOIN source_threads ON source_threads.root = json_extract(tap.value, '$.threadId')
+      JOIN orchestration_v2_projection_turn_items AS items
+        ON items.thread_id = source_threads.thread_id
+          AND items.type IN ('user_message', 'assistant_message')
+          AND json_valid(items.payload_json)
+          AND json_extract(items.payload_json, '$.messageId') IN (
+            json_extract(tap.value, '$.messageId'), json_extract(tap.value, '$.sourceId')
+          )
+    `,
+  });
+
+  /** Taps that show only as a choice on their card, on every client, so a result cannot open them. */
+  const hiddenTaps = Effect.fnUntraced(function* (rows: ReadonlyArray<typeof SearchRow.Type>) {
+    const taps = rows.flatMap(({ threadId, messageId }) => {
+      const tap = parseCardTapMessageId(messageId);
+      return tap === null ? [] : [{ threadId, messageId: `${messageId}`, sourceId: tap.sourceId }];
+    });
+    if (taps.length === 0) return new Set<string>();
+    const byThread = Map.groupBy(yield* tapItems({ taps }), (row) => row.threadId);
+    return new Set(
+      [...byThread.values()].flatMap((items) => [
+        ...hiddenCardTapIds(
+          items.map(({ item }) => ({ visibility: "local", item })),
+          "phone",
+        ),
+      ]),
+    );
   });
 
   const threadOpens = SqlSchema.findAll({
@@ -564,13 +618,14 @@ export const make = Effect.gen(function* () {
           SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
         `;
         const messageSearch = buildMessageSearch(input.query, index.length > 0);
-        return messageSearch === null
-          ? []
-          : yield* searchRows({
-              ...messageSearch,
-              projectId: input.projectId,
-              excludedThreadIds: [...(input.excludedThreadIds ?? [])],
-            });
+        if (messageSearch === null) return [];
+        const found = yield* searchRows({
+          ...messageSearch,
+          projectId: input.projectId,
+          excludedThreadIds: [...(input.excludedThreadIds ?? [])],
+        });
+        const hidden = yield* hiddenTaps(found);
+        return found.filter((row) => !hidden.has(row.messageId));
       }),
     );
     const best = new Map<ThreadId, Hit>();

@@ -6,6 +6,7 @@ import { cardTaps, type SavedCardTap } from "@t3tools/shared/cardTaps";
 import { Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
+import type { SentCardTap } from "./CardTapMessages";
 import { environmentThreadDetails } from "../../state/threads";
 
 const NO_THREAD_ATOM = Atom.make<EnvironmentThreadStructure | null>(null);
@@ -15,7 +16,7 @@ export function useLeadCardChoices(
   markdown: string,
   environmentId: EnvironmentId,
   source: { readonly threadId: ThreadId; readonly messageId: string } | undefined,
-): { readonly choices: ReadonlyMap<number, number>; readonly sent: ReadonlyArray<string> } {
+): { readonly choices: ReadonlyMap<number, number>; readonly sent: ReadonlyArray<SentCardTap> } {
   const tapsJson = useAtomValue(
     source === undefined || !/```[ \t]*vzn-card/.test(markdown)
       ? NO_THREAD_ATOM
@@ -32,7 +33,7 @@ export function useLeadCardChoices(
     const taps = JSON.parse(tapsJson) as ReadonlyArray<SavedCardTap>;
     return {
       choices: new Map(taps.map((tap) => [tap.cardIndex, tap.optionIndex])),
-      sent: taps.flatMap(({ text }) => (text === "" ? [] : [text])),
+      sent: taps.filter(({ text }) => text !== ""),
     };
   }, [tapsJson]);
 }

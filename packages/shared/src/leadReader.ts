@@ -1,5 +1,6 @@
 import {
   decodeLeadCard,
+  MAX_EXTRA_OPTION,
   LEAD_CARD_FIELDS,
   LEAD_CARD_LIMITS as L,
   type LeadCard,
@@ -283,11 +284,17 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
       if (options.length > L.needs_you.options) {
         repair.issue(`"options" takes at most ${L.needs_you.options}`);
       }
-      out.options = options.map((option) => (typeof option === "string" ? option.trim() : option));
-      // A tap sends the option, so a changed one would send words the agent never offered.
-      if (options.some((option) => typeof option !== "string" || line(option) !== option.trim())) {
+      // An option that cannot be shown as written gets no button; its words stay on the card.
+      const usable = (option: unknown): option is string =>
+        typeof option === "string" &&
+        line(option) === option.trim() &&
+        option.trim() !== "" &&
+        option.trim().length <= MAX_EXTRA_OPTION;
+      const kept = options.filter(usable).map((option) => option.trim());
+      out.options = kept;
+      if (kept.length < options.length) {
         repair.issue('"options" must be plain one-line texts');
-        return null;
+        for (const option of options) if (!usable(option)) repair.lost(option);
       }
       if (options.some((option) => String(option).length > L.needs_you.option)) {
         repair.issue(`an option is over ${L.needs_you.option} characters`);

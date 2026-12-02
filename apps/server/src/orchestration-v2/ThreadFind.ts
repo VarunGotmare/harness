@@ -7,7 +7,8 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { isCardTapMessageId, parseCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { hiddenCardTapIds } from "@t3tools/shared/cardTapTargets";
 import { searchableMessageSegments, searchablePlanSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
@@ -393,7 +394,29 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               emptyReplyRunIds.has(row.item.runId),
           ),
       );
-      return { payloads, toolPayloads, cwd, sequence, cacheKey, documentKey, sourceThreadIds };
+      // A tap can answer a card on a work item, which no search reads otherwise.
+      const tapSources = new Set(
+        payloads.flatMap((row) => parseCardTapMessageId(row.entryId)?.sourceId ?? []),
+      );
+      const tapSourcePayloads = yield* loadAll(
+        index
+          .map((row, position) => ({ ...row, position }))
+          .filter(
+            (row) =>
+              tapSources.has(row.sourceItemId) &&
+              ["command_execution", "dynamic_tool"].includes(row.item.type),
+          ),
+      );
+      return {
+        payloads,
+        toolPayloads,
+        tapSourcePayloads,
+        cwd,
+        sequence,
+        cacheKey,
+        documentKey,
+        sourceThreadIds,
+      };
     },
     (effect) => sql.withTransaction(effect).pipe(NodeSqliteClient.readOnly),
     (effect, input) =>
@@ -430,6 +453,27 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           if (item.type === "user_input_request" && item.questionAnswer)
             foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
         }
+        // Find runs in the web timeline, which shows most taps only as a choice on their card.
+        const isTap = (row: FindPayload) =>
+          row.type === "user_message" && isCardTapMessageId(row.entryId);
+        const tapSourceIds = new Set(
+          payloads.flatMap((row) =>
+            isTap(row) ? (parseCardTapMessageId(row.entryId)?.sourceId ?? []) : [],
+          ),
+        );
+        const hiddenTapIds =
+          tapSourceIds.size === 0
+            ? tapSourceIds
+            : hiddenCardTapIds(
+                yield* Effect.forEach(
+                  [
+                    ...payloads.filter((row) => isTap(row) || tapSourceIds.has(row.entryId)),
+                    ...(data.tapSourcePayloads ?? []),
+                  ],
+                  decode,
+                ),
+                "web",
+              );
         // The timeline hides an empty reply's fallback when its run shows an HTML render or MCP app.
         const embeddedResultRunIds = new Set<OrchestrationV2TurnItem["runId"]>();
         for (const payload of toolPayloads) {
@@ -446,7 +490,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           payloads.filter(
             (row) =>
               row.type !== "user_input_request" &&
-              !(row.type === "user_message" && isCardTapMessageId(row.entryId)) &&
+              !(row.type === "user_message" && hiddenTapIds.has(row.entryId)) &&
               !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();

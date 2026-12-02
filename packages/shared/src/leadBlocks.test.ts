@@ -109,14 +109,12 @@ describe("decision cards", () => {
       pr: "https://github.com/o/r/pull/5",
     }).replace("```vzn", "``` vzn");
     expect(
-      leadBlocksToMarkdown(
-        done,
-        undefined,
-        new Map([
+      leadBlocksToMarkdown(done, {
+        choices: new Map([
           [0, 0],
           [100, 0],
         ]),
-      ),
+      }),
     ).toMatch(/Fixed\..*\n✓ You chose: Review\n✓ You chose: Merge$/);
   });
 

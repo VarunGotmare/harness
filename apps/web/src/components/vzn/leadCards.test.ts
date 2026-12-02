@@ -1,4 +1,3 @@
-import { extractLeadCards } from "@t3tools/shared/leadCards";
 import { decodeLeadCard, gitHubLinkTarget } from "@t3tools/shared/leadCards";
 import { leadReplyText, readLeadReply } from "@t3tools/shared/leadReader";
 import { describe, expect, it } from "vite-plus/test";

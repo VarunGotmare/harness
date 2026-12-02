@@ -1,4 +1,4 @@
-import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
+import { hiddenCardTapIds } from "@t3tools/shared/cardTapTargets";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, OrchestrationV2TurnItem, ThreadId } from "@t3tools/contracts";
@@ -102,13 +102,14 @@ export function VznTaskPage({
     (item) => item.type === "assistant_message" && !item.streaming && item.text.trim() !== "",
   );
 
+  const hiddenTapIds = hiddenCardTapIds(projection?.visibleTurnItems ?? [], "web");
   const events: Event[] = [];
   for (const item of items) {
     const at = iso(item.startedAt ?? item.updatedAt);
     const base = { id: item.id, at, who: owner };
     switch (item.type) {
       case "user_message":
-        if (isCardTapMessageId(item.messageId)) break;
+        if (hiddenTapIds.has(item.messageId)) break;
         events.push({ ...base, who: "you", text: firstLine(item.text) });
         break;
       case "subagent":
