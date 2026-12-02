@@ -25,9 +25,14 @@ import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import { isSpaceOrchestrator } from "../../../orchestration-v2/spaceUpdates.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
-import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import {
+  type PullRequestTarget,
+  resolveTarget,
+  type ResolvedTarget,
+} from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
@@ -615,6 +620,63 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
+  /**
+   * The PR a Space's main chat names, in one of the repositories of the Space's folders. Those
+   * are all it reaches: another repository, however it is named, is refused.
+   */
+  const resolveInSpace = Effect.fn("PullRequestsToolkit.resolveInSpace")(function* (
+    named: PullRequestTarget,
+    project: OrchestrationProjectShell,
+  ) {
+    const repositories = yield* pullRequests
+      .folderRepositories(project.id)
+      .pipe(Effect.mapError(forgeFailure));
+    const names = repositories.map(
+      ({ repositoryIdentity: identity }) =>
+        sourceControlDefinitions.repositorySelector(identity) ?? identity?.canonicalKey ?? "",
+    );
+    const known = names.length === 0 ? "none" : names.join(", ");
+    const outside = () =>
+      new PullRequestForgeError({
+        detail: `This PR is not in one of this Space's repositories (${known}). Ask the user to act on it on its host.`,
+      });
+    if (named.url !== undefined) {
+      const target = yield* resolveTarget({ url: named.url }, project);
+      if (projectForPullRequest(repositories, target, undefined) === undefined) {
+        return yield* outside();
+      }
+      return target;
+    }
+    const wanted = named.repository?.toLowerCase();
+    const matches: Array<ResolvedTarget> = [];
+    for (const [index, repository] of repositories.entries()) {
+      const name = names[index]!.toLowerCase();
+      // A bare name is the last part of owner/repo.
+      const full =
+        wanted === undefined ||
+        (!wanted.includes("/") && name.slice(name.lastIndexOf("/") + 1) === wanted)
+          ? names[index]!
+          : named.repository!;
+      if (!full.includes("/") && full.toLowerCase() !== name) continue;
+      const target = yield* resolveTarget(
+        { repository: full, number: named.number },
+        repository,
+      ).pipe(Effect.option);
+      if (
+        Option.isSome(target) &&
+        projectForPullRequest([repository], target.value, undefined) !== undefined &&
+        !matches.some(({ url }) => url === target.value.url)
+      ) {
+        matches.push(target.value);
+      }
+    }
+    if (matches.length === 1) return matches[0]!;
+    if (matches.length === 0) return yield* outside();
+    return yield* new PullRequestForgeError({
+      detail: `Several of this Space's repositories match (${known}). Pass the PR's full url, or repository as owner/repo.`,
+    });
+  });
+
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
   const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
@@ -637,21 +699,51 @@ const make = Effect.gen(function* () {
       project.repositoryIdentity == null
         ? undefined
         : (sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined);
-    const named =
-      input.number !== undefined
-        ? { number: input.number, repository: input.repository ?? branchRepository }
-        : branchPullRequest === null
-          ? null
-          : { number: branchPullRequest.number, repository: branchPullRequest.repository };
+    const named: PullRequestTarget | null =
+      input.url !== undefined
+        ? { url: input.url }
+        : input.number !== undefined
+          ? { number: input.number, repository: input.repository ?? branchRepository }
+          : branchPullRequest === null
+            ? null
+            : { number: branchPullRequest.number, repository: branchPullRequest.repository };
     if (named === null) return yield* new PullRequestBranchHasNoneError();
-    const target = yield* resolveTarget(named, project);
+    const target = yield* Effect.gen(function* () {
+      // A Space's own folder is usually no repository, so nothing about it names a host.
+      if (project.repositoryIdentity == null && isSpaceOrchestrator(thread)) {
+        return yield* resolveInSpace(named, project);
+      }
+      const resolved = yield* resolveTarget(named, project);
+      // A URL reaches no further than repository and number do, unless it is in a folder of the
+      // Space this main chat leads.
+      if (
+        named.url !== undefined &&
+        projectForPullRequest([project], resolved, undefined) === undefined &&
+        (project.repositoryIdentity == null ||
+          sourceControlDefinitions.changeRequestHost(
+            project.repositoryIdentity,
+            project.repositoryIdentity.provider,
+          ) !== resolved.host)
+      ) {
+        if (isSpaceOrchestrator(thread)) return yield* resolveInSpace(named, project);
+        return yield* new PullRequestForgeError({
+          detail: "This PR is not on the host of this thread's project.",
+        });
+      }
+      return resolved;
+    });
     const ref: PullRequestRef = {
       projectId: project.id,
       host: target.host,
       repository: target.repository,
       number: target.number,
     };
-    if (input.number === undefined && opened !== undefined && opened.snapshot === null) {
+    if (
+      input.url === undefined &&
+      input.number === undefined &&
+      opened !== undefined &&
+      opened.snapshot === null
+    ) {
       // Not synced yet, so only the host knows which branch it was opened from.
       const summary = yield* pullRequests.summary(ref).pipe(Effect.mapError(forgeFailure));
       if (summary.headBranch !== thread.branch) return yield* new PullRequestBranchHasNoneError();
@@ -1114,6 +1206,7 @@ const make = Effect.gen(function* () {
         const listed = yield* pullRequests
           .list({
             projectId: thread.projectId,
+            ...(isSpaceOrchestrator(thread) ? { withFolders: true } : {}),
             state: input.state ?? "open",
             involvement: input.involvement ?? "all",
             limit: input.limit ?? 30,
@@ -1155,6 +1248,16 @@ const make = Effect.gen(function* () {
         const project = yield* projectOf(thread, PullRequestForgeError);
         if (project === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
+        }
+        if (
+          project.repositoryIdentity == null &&
+          thread.worktreePath === null &&
+          isSpaceOrchestrator(thread)
+        ) {
+          return yield* new PullRequestForgeError({
+            detail:
+              "This chat's own folder is not a repository. Have the thread that made the change open the PR.",
+          });
         }
         const cwd = thread.worktreePath ?? project.workspaceRoot;
         const create = (

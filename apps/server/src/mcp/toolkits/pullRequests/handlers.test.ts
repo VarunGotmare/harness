@@ -1132,6 +1132,158 @@ describe("source control tools", () => {
     }),
   );
 
+  const identityNamed = (
+    repository: string,
+  ): NonNullable<OrchestrationProjectShell["repositoryIdentity"]> => ({
+    canonicalKey: `github.com/${repository.toLowerCase()}`,
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: `https://github.com/${repository}.git`,
+    },
+    provider: SourceControlProviderKind.make("github"),
+    displayName: repository,
+    owner: repository.split("/")[0]!,
+    name: repository.split("/")[1]!,
+  });
+  const spaceMainChat = { ...makeThread([]), tags: ["vzn:coordinator"] };
+  const spaceHarness = (input: {
+    readonly thread: PullRequestTestThread;
+    readonly repositories?: ReadonlyArray<string>;
+    readonly actions?: Array<PullRequestActionInput>;
+    readonly detail?: PullRequestDetail;
+    readonly project?: OrchestrationProjectShell;
+  }) =>
+    makeHarness({
+      thread: input.thread,
+      project: input.project ?? makeProject(null),
+      pullRequests: {
+        folderRepositories: () =>
+          Effect.succeed(
+            (input.repositories ?? ["Acme/Web", "Acme/Api"]).map((name) => ({
+              ...makeProject(identityNamed(name)),
+              workspaceRoot: `/repos/${name}`,
+            })),
+          ),
+        detail: () =>
+          Effect.succeed(
+            input.detail ?? { ...detail, checks: detail.checks.filter((c) => c.name === "CI") },
+          ),
+        activity: () => Effect.succeed(activity),
+        runAction: (action) => Effect.sync(() => void input.actions?.push(action)),
+        summary: () => Effect.succeed({ state: "merged" } as never),
+      },
+    });
+
+  it.effect("merges and reads a PR in any repository of the Space from its main chat", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const harness = yield* spaceHarness({ thread: spaceMainChat, actions });
+      for (const named of [
+        { url: "https://github.com/Acme/Api/pull/7" },
+        { repository: "acme/api", number: 7 },
+        { repository: "API", number: 7 },
+      ]) {
+        const merged = yield* harness.call("pull_request_merge", {
+          ...named,
+          expectedHeadSha: "abc123",
+        });
+        expect(merged).toMatchObject({ repository: "acme/api", number: 7, state: "merged" });
+        expect(yield* harness.call("pull_request_read", named)).toMatchObject({
+          repository: "acme/api",
+          checks: { passed: 1 },
+        });
+      }
+      expect(actions).toHaveLength(3);
+      for (const action of actions) {
+        expect(action).toMatchObject({
+          projectId: PROJECT_ID,
+          host: "github.com",
+          repository: "acme/api",
+          number: 7,
+          action: "merge",
+          expectedHeadSha: "abc123",
+        });
+      }
+    }),
+  );
+
+  it.effect("keeps a Space main chat's merges inside the Space and behind finished checks", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const harness = yield* spaceHarness({ thread: spaceMainChat, actions });
+      for (const named of [
+        { url: "https://github.com/other/repo/pull/7" },
+        { url: "https://github.example.test/acme/api/pull/7" },
+        { repository: "other/api", number: 7 },
+        { repository: "repo", number: 7 },
+      ]) {
+        const error = yield* harness
+          .call("pull_request_merge", { ...named, expectedHeadSha: "abc123" })
+          .pipe(Effect.flip);
+        expect(error.message).toContain("not in one of this Space's repositories");
+      }
+      const unnamed = yield* harness
+        .call("pull_request_merge", { number: 7, expectedHeadSha: "abc123" })
+        .pipe(Effect.flip);
+      expect(unnamed.message).toContain("Several of this Space's repositories match");
+
+      const unchecked = yield* spaceHarness({ thread: spaceMainChat, actions, detail });
+      const pending = yield* unchecked
+        .call("pull_request_merge", {
+          url: "https://github.com/acme/api/pull/7",
+          expectedHeadSha: "abc123",
+        })
+        .pipe(Effect.flip);
+      expect(pending.message).toContain("checks have not finished");
+
+      const create = yield* harness
+        .call("pull_request_create", { title: "A", body: "B" })
+        .pipe(Effect.flip);
+      expect(create.message).toContain("not a repository");
+      expect(actions).toEqual([]);
+    }),
+  );
+
+  it.effect("gives a Space's other threads and children no way to merge by naming a PR", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const child = {
+        ...spaceMainChat,
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      for (const thread of [makeThread([]), child]) {
+        const harness = yield* spaceHarness({ thread, actions });
+        for (const named of [
+          { url: "https://github.com/acme/api/pull/7" },
+          { repository: "acme/api", number: 7 },
+        ]) {
+          yield* harness
+            .call("pull_request_merge", { ...named, expectedHeadSha: "abc123" })
+            .pipe(Effect.flip);
+        }
+      }
+      // A URL is no way past the project's host either.
+      const elsewhere = yield* spaceHarness({
+        thread: makeThread([]),
+        project: makeProject(),
+        actions,
+      });
+      const error = yield* elsewhere
+        .call("pull_request_merge", {
+          url: "https://gitlab.com/acme/api/-/merge_requests/7",
+          expectedHeadSha: "abc123",
+        })
+        .pipe(Effect.flip);
+      expect(error.message).toContain("not on the host");
+      expect(actions).toEqual([]);
+    }),
+  );
+
   it.effect("refuses to merge while checks run or after one failed", () =>
     Effect.gen(function* () {
       const actions: Array<PullRequestActionInput> = [];

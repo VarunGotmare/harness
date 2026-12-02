@@ -8,9 +8,11 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -80,6 +82,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import * as ProjectService from "../project/ProjectService.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
@@ -179,8 +182,9 @@ type CredentialRef = PullRequestRef & { readonly [credentialNamespace]?: string 
 export class PullRequestService extends Context.Service<
   PullRequestService,
   {
+    /** `withFolders` also lists the named project's folder repositories. */
     readonly list: (
-      input: PullRequestListInput,
+      input: PullRequestListInput & { readonly withFolders?: boolean },
     ) => Effect.Effect<PullRequestListResult, PullRequestError>;
     readonly listStats: (
       input: PullRequestListStatsInput,
@@ -262,6 +266,13 @@ export class PullRequestService extends Context.Service<
     readonly addressedProject: (
       projectId: ProjectId,
     ) => Effect.Effect<OrchestrationProjectShell | undefined, PullRequestError>;
+    /**
+     * The project as each repository it works in would address it: its own, then its folders'.
+     * A Space's own folder is usually no repository, and its folders are where the work is.
+     */
+    readonly folderRepositories: (
+      projectId: ProjectId,
+    ) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, PullRequestError>;
     readonly threadComments: (
       input: PullRequestThreadCommentsInput,
     ) => Effect.Effect<PullRequestThreadCommentsResult, PullRequestError>;
@@ -369,6 +380,11 @@ export interface SupportedProject {
   readonly remote: string;
   readonly repositoryKey: string | null;
 }
+
+type WorkspaceProjectsFilter = Pick<PullRequestListInput, "projectId" | "projectIds" | "host"> & {
+  /** Also the repositories in each project's folders. */
+  readonly withFolders?: boolean;
+};
 
 interface WorkspaceProjects {
   /** Every project read, with its repository identity resolved. */
@@ -789,6 +805,7 @@ export const make = Effect.gen(function* () {
   const filesViewedStore = yield* PullRequestFilesViewed.PullRequestFilesViewedRepository;
   const readCache = yield* PullRequestReadCache.PullRequestReadCache;
   const clock = yield* Clock.Clock;
+  const folderContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
 
   /**
    * Where each project's remote is served from, by the remote's recognised base URL: a remote no
@@ -917,11 +934,16 @@ export const make = Effect.gen(function* () {
   });
 
   const listWorkspaceProjects = (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: WorkspaceProjectsFilter,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     Effect.flatMap(sharedProjectReads, (shared) => {
       if (shared === null || !shared.open) return readWorkspaceProjects(filter);
-      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
+      const key = JSON.stringify([
+        filter.projectId,
+        filter.projectIds,
+        filter.host,
+        filter.withFolders ?? false,
+      ]);
       const existing = shared.reads.get(key);
       if (existing !== undefined) return existing;
       return Effect.cached(readWorkspaceProjects(filter)).pipe(
@@ -944,8 +966,25 @@ export const make = Effect.gen(function* () {
       );
     });
 
+  // Each folder is read as the project seen from that checkout.
+  const withFolderCheckouts = (project: OrchestrationProjectShell) =>
+    WorkspaceFolders.projectFolders({
+      workspaceRoot: project.workspaceRoot,
+      trackedFolders: project.trackedFolders ?? [],
+    }).pipe(
+      Effect.provide(folderContext),
+      Effect.map((folders): ReadonlyArray<OrchestrationProjectShell> => [
+        project,
+        ...folders.map(({ path }) => ({
+          ...project,
+          workspaceRoot: path,
+          repositoryIdentity: null,
+        })),
+      ]),
+    );
+
   const readWorkspaceProjects = (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: WorkspaceProjectsFilter,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     (filter.projectId === undefined
       ? projects.listShells(
@@ -960,6 +999,11 @@ export const make = Effect.gen(function* () {
             detail: "The project list could not be read.",
             cause: error,
           }),
+      ),
+      Effect.filterOrElse(
+        () => filter.withFolders !== true,
+        (projects) =>
+          Effect.forEach(projects, withFolderCheckouts).pipe(Effect.map((all) => all.flat())),
       ),
       Effect.flatMap((projects) =>
         Effect.forEach(
@@ -1079,18 +1123,30 @@ export const make = Effect.gen(function* () {
           sourceControlDefinitions.findByRepositoryKey(referenceKey) ? {} : { host },
         ).pipe(
           Effect.flatMap(({ supported }) => {
-            const onHost = supported.filter((candidate) => candidate.host === host);
-            const route =
-              supported.find(
+            const exact = (candidates: ReadonlyArray<SupportedProject>) =>
+              candidates.find(
                 (candidate) =>
                   candidate.repositoryKey !== null && candidate.repositoryKey === repositoryKey,
               ) ??
-              onHost.find(
+              candidates.find(
                 (candidate) =>
+                  candidate.host === host &&
                   candidate.repositoryKey === null &&
                   candidate.repository.toLowerCase() === repository.toLowerCase(),
-              ) ??
-              onHost.find((candidate) => candidate.repositoryKey === null);
+              );
+            const listed = exact(supported);
+            const anyOnHost = supported.find(
+              (candidate) => candidate.host === host && candidate.repositoryKey === null,
+            );
+            if (listed !== undefined || own !== undefined) {
+              return Effect.succeed({ route: listed ?? anyOnHost });
+            }
+            // A project that is no repository itself, such as a Space, works in its folders.
+            return listWorkspaceProjects({ projectId: ref.projectId, withFolders: true }).pipe(
+              Effect.map((folders) => ({ route: exact(folders.supported) ?? anyOnHost })),
+            );
+          }),
+          Effect.flatMap(({ route }) => {
             if (route === undefined) {
               return Effect.gen(function* () {
                 const publicHost = sourceControlDefinitions.findByPublicHost(host);
@@ -1185,6 +1241,20 @@ export const make = Effect.gen(function* () {
           ? own.project
           : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
       }),
+    );
+
+  const folderRepositories: PullRequestService["Service"]["folderRepositories"] = (projectId) =>
+    listWorkspaceProjects({ projectId, withFolders: true }).pipe(
+      Effect.map(({ supported }) =>
+        supported.map(({ project, kind }) =>
+          project.repositoryIdentity == null
+            ? project
+            : {
+                ...project,
+                repositoryIdentity: { ...project.repositoryIdentity, provider: kind },
+              },
+        ),
+      ),
     );
 
   const changes: PullRequestService["Service"]["changes"] = (input) =>
@@ -3288,6 +3358,7 @@ export const make = Effect.gen(function* () {
         limit,
         query,
         cursorEntries,
+        withFolders,
       ] = JSON.parse(key) as [
         number,
         string,
@@ -3299,6 +3370,7 @@ export const make = Effect.gen(function* () {
         number | null,
         string | null,
         ReadonlyArray<[string, string]> | null,
+        boolean,
       ];
       return listUncached({
         state,
@@ -3310,7 +3382,8 @@ export const make = Effect.gen(function* () {
         ...(limit === null ? {} : { limit }),
         ...(query === null ? {} : { query }),
         ...(cursorEntries === null ? {} : { cursors: Object.fromEntries(cursorEntries) }),
-      } as PullRequestListInput);
+        ...(withFolders ? { withFolders } : {}),
+      } as Parameters<PullRequestService["Service"]["list"]>[0]);
     },
     {
       capacity: LIST_CACHE_CAPACITY,
@@ -3340,6 +3413,7 @@ export const make = Effect.gen(function* () {
       input.cursors === undefined
         ? null
         : Object.entries(input.cursors).toSorted(([left], [right]) => left.localeCompare(right)),
+      input.withFolders ?? false,
     ]);
     // A replacement reader can join a lookup still finishing its previous reader's cancellation.
     return Cache.get(listCache, key).pipe(
@@ -4239,6 +4313,7 @@ export const make = Effect.gen(function* () {
     changes,
     servesProject,
     addressedProject,
+    folderRepositories,
     preview: credentialCached(preview),
     threadComments,
     diff: credentialCached(diff),

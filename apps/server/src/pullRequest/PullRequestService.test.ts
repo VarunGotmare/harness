@@ -365,6 +365,7 @@ function makeService(input: {
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
           resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
         }),
+        NodeServices.layer,
         SourceControlRateLimit.layer,
         PullRequestFilesViewed.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
         Layer.effect(PullRequestReadCache.PullRequestReadCache, PullRequestReadCache.make).pipe(
@@ -432,6 +433,75 @@ it.effect("lists GitHub Enterprise PRs for a stored unknown repository after hos
       yield* service.addressedProject("p1" as ProjectId),
     );
     assert.strictEqual(target.url, "https://code.example.test/team/project/pull/42");
+  }),
+);
+
+it.effect("reads and acts on a Space's folder repositories from their own checkouts", () =>
+  Effect.gen(function* () {
+    const provider = SourceControlProviderKind.make("github");
+    const repository = project({
+      id: "folder",
+      title: "folder",
+      workspaceRoot: "/repos/web",
+      repository: "team/web",
+      host: "code.example.test",
+    }).repositoryIdentity!;
+    const space = {
+      ...project({ id: "space", title: "Space", workspaceRoot: "/spaces/demo" }),
+      trackedFolders: [
+        { path: "/repos/web", name: "web" },
+        { path: "/repos/notes", name: "notes" },
+      ],
+    };
+    const actions: Array<{ cwd: string; repository: string; host: string }> = [];
+    const service = yield* makeService({
+      projects: [space],
+      providers: [
+        fakePullRequestProvider(provider, {
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [changeRequest(42, "2026-07-05T00:00:00Z")],
+              truncated: false,
+              continues: false,
+            }),
+          getChangeRequest: (input) =>
+            Effect.suspend(() => {
+              actions.push({ cwd: input.cwd, repository: input.repository, host: input.host });
+              return Effect.die("read");
+            }),
+        }),
+      ],
+      resolveRepositoryIdentity: (cwd) => Effect.succeed(cwd === "/repos/web" ? repository : null),
+    });
+    const projectId = "space" as ProjectId;
+    // Not a forge project: only its main chat is offered the folders' repositories.
+    assert.isFalse(yield* service.servesProject(projectId));
+    assert.deepStrictEqual(
+      (yield* service.folderRepositories(projectId)).map(({ id, workspaceRoot }) => [
+        id,
+        workspaceRoot,
+      ]),
+      [[projectId, "/repos/web"]],
+    );
+    yield* service
+      .detail({ projectId, host: "code.example.test", repository: "team/web", number: 42 })
+      .pipe(Effect.exit);
+    assert.deepStrictEqual(actions[0], {
+      cwd: "/repos/web",
+      repository: "team/web",
+      host: "code.example.test",
+    });
+    const unmatched = yield* service
+      .detail({ projectId, host: "code.example.test", repository: "team/other", number: 42 })
+      .pipe(Effect.flip);
+    assert.strictEqual(unmatched._tag, "PullRequestUnavailableError");
+
+    const listed = yield* service.list({ projectId, state: "open", withFolders: true });
+    assert.deepStrictEqual(
+      listed.entries.map(({ repository, number }) => [repository, number]),
+      [["team/web", 42]],
+    );
+    assert.deepStrictEqual((yield* service.list({ projectId, state: "open" })).entries, []);
   }),
 );
 

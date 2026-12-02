@@ -319,6 +319,8 @@ describe("Space main chat instructions", () => {
     for (const type of ["review", "release", "screenshots"]) {
       expect(LEAD_REPLY_INSTRUCTIONS).toContain(`{"type":"${type}"`);
     }
+    // A lead whose project has no repository is not offered the tool.
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain("ask the user to press Merge on GitHub");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("pr takes only a pull request URL");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain('"link":"https://github.com/');
   });
