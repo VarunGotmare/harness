@@ -16,10 +16,8 @@ import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
-import { weightedShardSequencer } from "../../scripts/lib/weighted-shard-sequencer";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
-import shardWeights from "./test/shardWeights.json" with { type: "json" };
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 
 const repoEnv = loadRepoEnv();
@@ -420,7 +418,6 @@ export default defineConfig(({ command }) => {
     },
     worker: { format: "es" },
     test: {
-      sequence: { sequencer: weightedShardSequencer(shardWeights) },
       projects: [defineProject(unitTestProject), defineProject(browserTestProject)],
     },
   };

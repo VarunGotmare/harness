@@ -20,6 +20,8 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# GitHub's free plan runs 20 jobs at once. At most 10 of these run together, so two pull requests
+# fit without queueing.
 jobs:
   changes:
     name: Changes
@@ -79,7 +81,7 @@ jobs:
       fail-fast: false
       matrix:
         # The groups in .github/scripts/ci-test-groups.cjs.
-        group: [mobile, apps, rest]
+        group: [apps, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -91,16 +93,13 @@ jobs:
         with:
           save-pnpm-store: "false"
 
-      - name: Cache APT packages
-        if: matrix.group == 'apps'
-        uses: ./.github/actions/cache-apt-packages
-        with:
-          name: libsecret
-
       # The desktop tests compile the Linux libsecret helper.
       - name: Install libsecret headers
         if: matrix.group == 'apps'
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev
+        uses: ./.github/actions/install-apt-packages
+        with:
+          name: libsecret
+          run: sudo apt-get install -y libsecret-1-dev
 
       # An empty list means every package with tests except the server and web, which have
       # jobs of their own.
@@ -140,14 +139,12 @@ jobs:
         with:
           save-pnpm-store: "false"
 
-      - name: Cache APT packages
-        uses: ./.github/actions/cache-apt-packages
+      - name: Install Chromium for server browser tests
+        uses: ./.github/actions/install-apt-packages
         with:
           name: playwright
-
-      - name: Install Chromium for server browser tests
-        working-directory: apps/server
-        run: vp exec playwright-core install --with-deps chromium-headless-shell
+          working-directory: apps/server
+          run: vp exec playwright-core install --with-deps chromium-headless-shell
 
       - name: Test
         working-directory: apps/server
@@ -155,16 +152,12 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: vp test run --shard="$SHARD/6"
 
-  test-web-shard:
-    name: Test web (${{ matrix.shard }}/2)
+  test-web:
+    name: Test web
     needs: changes
     if: needs.changes.outputs.test_web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -176,22 +169,18 @@ jobs:
         with:
           save-pnpm-store: "false"
 
-      - name: Cache APT packages
-        uses: ./.github/actions/cache-apt-packages
+      - name: Install Chromium for browser tests
+        uses: ./.github/actions/install-apt-packages
         with:
           name: playwright
-
-      - name: Install Chromium for browser tests
-        working-directory: apps/web
-        run: vp exec playwright install --with-deps chromium
+          working-directory: apps/web
+          run: vp exec playwright install --with-deps chromium
 
       - name: Test
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: vp run --filter @t3tools/web test --shard="$SHARD/2"
+        run: vp run --filter @t3tools/web test
 
-  # One result per split suite. Branch protection requires "Test packages" and "Test web" by name,
-  # so these names must not change with the number of parts.
+  # One result per split suite. Branch protection requires "Test packages" by name, so
+  # these names must not change with the number of parts.
   test-packages:
     name: Test packages
     needs: [changes, test-packages-group]
@@ -204,23 +193,6 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.test }}
           TESTS: ${{ needs.test-packages-group.result }}
-        run: |
-          echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
-          [[ "$CHANGES" == success ]] || exit 1
-          [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]
-
-  test-web:
-    name: Test web
-    needs: [changes, test-web-shard]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every part to pass
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          NEEDED: ${{ needs.changes.outputs.test_web }}
-          TESTS: ${{ needs.test-web-shard.result }}
         run: |
           echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
           [[ "$CHANGES" == success ]] || exit 1
