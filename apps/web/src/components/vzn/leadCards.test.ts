@@ -342,10 +342,38 @@ describe("review, release and screenshots cards", () => {
     }
   });
 
+  it("keeps a review with a field it does not know as text", () => {
+    for (const extra of [{ High: 2 }, { critical: 1 }, { toString: 1 }, { findings: [] }]) {
+      expect(read({ ...review, ...extra }), JSON.stringify(extra)).toEqual([]);
+    }
+  });
+
   it("refuses characters that hide or reorder text, but not joined emoji", () => {
     for (const hidden of ["\u202E", "\u2066", "\u200B", "\u200D", "\u2028", "\u0007", "\u0085"]) {
       expect(read({ ...review, summary: `One${hidden}issue` }), JSON.stringify(hidden)).toEqual([]);
       expect(read({ ...shots, items: [{ label: "A", path: `x${hidden}y.png` }] })).toEqual([]);
+    }
+    const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    for (const summary of [
+      // Tags that spell hidden text, off a flag, unfinished or for no real flag.
+      "ok\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}",
+      "\u{1F3F4}\u{E0068}\u{E0069}\u{E007F}",
+      `${england}\u{E0041}`,
+      // Joiners away from Persian letters, doubled, and bidi marks between them.
+      "a\u200Cb",
+      "می\u200C",
+      "\u200Cمی",
+      "می\u200C\u200Cخواهم",
+      "می\u200Ca",
+      "می\u061C\u200Cخواهم",
+      "می\u200F\u200Cخواهم",
+      "می\u202Eخواهم",
+    ]) {
+      expect(read({ ...review, summary }), JSON.stringify(summary)).toEqual([]);
+    }
+    for (const summary of ["می\u200Cخواهم", `For ${england} fans`]) {
+      expect(read({ ...review, summary })).toEqual([{ ...review, summary }]);
     }
     const joined = { ...review, summary: "By 👩‍💻 and 👩🏽‍🚀 ❤️‍🔥" };
     expect(read(joined)).toEqual([joined]);

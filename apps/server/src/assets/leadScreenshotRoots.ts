@@ -2,6 +2,7 @@ import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import { isSpaceOrchestrator, relaysToSpace } from "../orchestration-v2/spaceUpdates.ts";
@@ -42,49 +43,45 @@ const ancestry = Effect.fnUntraced(function* (threadId: ThreadId) {
 
 /**
  * The folders of the thread whose images a card may show. Without a named thread that is the card's
- * own. A named thread must be open, in the same project, and work delegated by the card's thread or
- * by the Space main chat it works under (whose threads include the Space's top-level ones). It must
- * also have its own worktree: the project folder's file of the same name is another image.
+ * own. A named thread must be open, in the same project, and work delegated by the card's thread, or
+ * work in a Space whose main chat the card is in. It must also have its own worktree: the project folder's file of the same name is another image.
  */
-const threadFolders = Effect.fnUntraced(
-  function* (threadId: ThreadId, sourceThreadId: ThreadId | undefined) {
-    const projects = yield* ProjectService.ProjectService;
-    const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
-    const cardChain = yield* ancestry(threadId);
-    const card = cardChain[0];
-    if (card === undefined) return null;
-    let source = card;
-    if (sourceThreadId !== undefined && sourceThreadId !== threadId) {
-      const sourceChain = yield* ancestry(sourceThreadId);
-      const [named] = sourceChain;
-      const top = sourceChain.at(-1);
-      if (named === undefined || top === undefined) return null;
-      if (named.archivedAt !== null || named.projectId !== card.projectId) return null;
-      if (named.worktreePath === null) return null;
-      const coordinator = cardChain.find(isSpaceOrchestrator);
-      const related =
-        sourceChain.slice(1).some((shell) => shell.id === card.id) ||
-        (coordinator !== undefined &&
-          (top.id === coordinator.id ||
-            (top.projectId === coordinator.projectId && relaysToSpace(top))));
-      if (!related) return null;
-      source = named;
-    }
-    const cwd =
-      source.worktreePath ??
-      Option.getOrUndefined(yield* projects.getById(source.projectId))?.workspaceRoot;
-    if (cwd === undefined) return null;
-    const { folders } = yield* workspaceFolders.forThread({
-      projectId: source.projectId,
-      worktreePath: source.worktreePath,
-    });
-    return {
-      cwd,
-      repositories: folders.map(({ name, path }) => ({ name, path })),
-    } satisfies ThreadFolders;
-  },
-  Effect.orElseSucceed((): ThreadFolders | null => null),
-);
+const threadFolders = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  sourceThreadId: ThreadId | undefined,
+) {
+  const projects = yield* ProjectService.ProjectService;
+  const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const card = yield* threads.getThreadShell(threadId);
+  if (card === null) return null;
+  let source = card;
+  if (sourceThreadId !== undefined && sourceThreadId !== threadId) {
+    const sourceChain = yield* ancestry(sourceThreadId);
+    const [named] = sourceChain;
+    const top = sourceChain.at(-1);
+    if (named === undefined || top === undefined) return null;
+    if (named.archivedAt !== null || named.projectId !== card.projectId) return null;
+    if (named.worktreePath === null) return null;
+    const related =
+      sourceChain.slice(1).some((shell) => shell.id === card.id) ||
+      (isSpaceOrchestrator(card) && top.projectId === card.projectId && relaysToSpace(top));
+    if (!related) return null;
+    source = named;
+  }
+  const cwd =
+    source.worktreePath ??
+    Option.getOrUndefined(yield* projects.getById(source.projectId))?.workspaceRoot;
+  if (cwd === undefined) return null;
+  const { folders } = yield* workspaceFolders.forThread({
+    projectId: source.projectId,
+    worktreePath: source.worktreePath,
+  });
+  return {
+    cwd,
+    repositories: folders.map(({ name, path }) => ({ name, path })),
+  } satisfies ThreadFolders;
+});
 
 /**
  * A path is inside the thread's working folder, unless it starts with the name of exactly one of
@@ -114,22 +111,26 @@ export const makeLeadScreenshotLookup = Effect.gen(function* () {
     | ProjectService.ProjectService
     | WorkspaceFolders.WorkspaceFolders
   >();
-  const cache = yield* Cache.make({
-    capacity: 64,
-    timeToLive: CACHE_TTL,
-    lookup: (key: string) => {
+  const cache = yield* Cache.makeWith(
+    (key: string) => {
       const [threadId, sourceThreadId] = key.split("\n");
       return threadFolders(
         ThreadId.make(threadId ?? ""),
         sourceThreadId ? ThreadId.make(sourceThreadId) : undefined,
       ).pipe(Effect.provide(context));
     },
-  });
+    {
+      capacity: 64,
+      // A thread that was not found or a failed read is looked up again for the next image.
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value !== null ? CACHE_TTL : Duration.zero,
+    },
+  );
   return Effect.fn("leadScreenshotLocation")(function* (resource: LeadScreenshot) {
     const folders = yield* Cache.get(
       cache,
       `${resource.threadId}\n${resource.sourceThreadId ?? ""}`,
-    );
+    ).pipe(Effect.orElseSucceed(() => null));
     return folders === null ? null : locateLeadScreenshot(folders, resource.path);
   });
 });

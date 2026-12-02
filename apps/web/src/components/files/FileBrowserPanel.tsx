@@ -45,6 +45,7 @@ import {
 } from "./fileTreeExpansion";
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
+import { isOsJunk } from "./osJunk";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useProjectPathSearch } from "~/state/queries";
 import { isMacPlatform } from "~/lib/utils";
@@ -143,6 +144,7 @@ function buildTreeEntries(
   const result = new Map(directoryEntries.map((entry) => [entry.path, entry]));
   if (query.trim() && !searchPending) {
     for (const entry of searchEntries) {
+      if (entry.kind === "file" && isOsJunk(entry.path)) continue;
       if (!result.has(entry.path)) result.set(entry.path, entry);
       const segments = entry.path.split("/");
       for (let index = 1; index < segments.length; index++) {

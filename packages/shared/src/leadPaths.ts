@@ -1,21 +1,23 @@
 /** The text and path rules of lead cards, shared by every client and the server. */
 
+// Characters that would be hidden but are part of how visible text is written: a joiner between two
+// emoji (a family, a profession), a single joiner between two Arabic-script letters (Persian), and
+// the tags of the three flags that use them (England, Scotland, Wales). Never a bidi control.
+const VISIBLE = [
+  String.raw`(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}️])‍(?=\p{Extended_Pictographic})`,
+  String.raw`(?<=(?=[\p{L}\p{M}])\p{Script_Extensions=Arabic})[‌‍](?=(?=\p{L})\p{Script_Extensions=Arabic})`,
+  String.raw`(?<=\u{1F3F4})\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}`,
+].join("|");
 // Control and format characters (which include the ones that reorder text) and line separators.
-const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
-// A joiner between two emoji, as in a family or a profession.
-const EMOJI_JOINER =
-  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+const HIDDEN = new RegExp(String.raw`(${VISIBLE})|[\p{Cc}\p{Cf}  ]`, "gu");
 
-/** Whether text holds a character that cannot be seen or that changes the order it shows in. */
-export function hasHiddenCharacters(text: string): boolean {
-  return text.replace(EMOJI_JOINER, "").search(HIDDEN) !== -1;
+/** Text without the characters that cannot be seen or that change the order it shows in. */
+export function stripHiddenCharacters(text: string): string {
+  return text.replace(HIDDEN, (_match, visible: string | undefined) => visible ?? "");
 }
 
-export function stripHiddenCharacters(text: string): string {
-  return text
-    .split(EMOJI_JOINER)
-    .map((part) => part.replace(HIDDEN, ""))
-    .join("\u200D");
+export function hasHiddenCharacters(text: string): boolean {
+  return stripHiddenCharacters(text) !== text;
 }
 
 /**

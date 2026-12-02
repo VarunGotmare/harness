@@ -28,6 +28,8 @@ import {
 } from "@t3tools/shared/filePreview";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
+  isGif,
+  readGifBounds,
   readImageDimensions,
   type ImageDimensions,
 } from "@t3tools/shared/imageDimensions";
@@ -624,6 +626,28 @@ export const LEAD_SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024;
 // A browser holds about four bytes a pixel, so a small file can otherwise fill its memory.
 const LEAD_SCREENSHOT_MAX_PIXELS = 40_000_000;
 
+/** The area every frame of a GIF needs, which may be more than its header says; else null. */
+const readGifFileBounds = (filePath: string, size: number) =>
+  openMediaFile(filePath).pipe(
+    Effect.flatMap((file) =>
+      file === null ? Effect.succeed(null) : readMediaFileHeader(filePath, file, size),
+    ),
+    Effect.map((bytes) => (bytes === null ? null : readGifBounds(bytes))),
+    Effect.scoped,
+    Effect.orElseSucceed((): ImageDimensions | null => null),
+  );
+
+const isGifFile = (filePath: string) =>
+  openMediaFile(filePath).pipe(
+    Effect.flatMap((file) =>
+      file === null ? Effect.succeed(null) : readMediaFileHeader(filePath, file, 4),
+    ),
+    Effect.map((bytes) => bytes !== null && isGif(bytes)),
+    Effect.scoped,
+    // Unreadable: the full read decides, and refuses.
+    Effect.orElseSucceed(() => true),
+  );
+
 const finalizeLeadScreenshot = Effect.fn("AssetAccess.finalizeLeadScreenshot")(function* (input: {
   readonly location: LeadScreenshotLocation | null;
   readonly resource: Extract<AssetResource, { readonly _tag: "lead-screenshot" }>;
@@ -652,11 +676,13 @@ const finalizeLeadScreenshot = Effect.fn("AssetAccess.finalizeLeadScreenshot")(f
   });
   // The bytes must be an image, whatever the name says.
   const { imageDimensions } = finalized;
-  if (
-    imageDimensions === null ||
-    imageDimensions.width * imageDimensions.height > LEAD_SCREENSHOT_MAX_PIXELS ||
-    finalized.size > LEAD_SCREENSHOT_MAX_BYTES
-  ) {
+  if (finalized.size > LEAD_SCREENSHOT_MAX_BYTES) {
+    return yield* new AssetPreviewTypeValidationError({ resource });
+  }
+  const bounds = (yield* isGifFile(canonicalFile))
+    ? yield* readGifFileBounds(canonicalFile, finalized.size)
+    : imageDimensions;
+  if (bounds === null || bounds.width * bounds.height > LEAD_SCREENSHOT_MAX_PIXELS) {
     return yield* new AssetPreviewTypeValidationError({ resource });
   }
   return { ...finalized, claims: { ...finalized.claims, maxBytes: LEAD_SCREENSHOT_MAX_BYTES } };

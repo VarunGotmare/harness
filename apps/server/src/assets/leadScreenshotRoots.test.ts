@@ -21,6 +21,7 @@ interface Thread {
 const threads: Record<string, Thread> = {
   main: { worktreePath: null, tags: ["vzn:coordinator"] },
   mainChild: { parent: "main" },
+  mainSibling: { parent: "main" },
   lead: {},
   child: { parent: "lead" },
   grandchild: { parent: "child" },
@@ -54,11 +55,18 @@ const shell = (id: string) => {
 };
 
 const reads = Ref.makeUnsafe(0);
+// How the next thread read goes wrong, if it does.
+const trouble = Ref.makeUnsafe<"fails" | "missing" | null>(null);
 
 const layer = Layer.mergeAll(
   Layer.mock(ThreadManagementService)({
     getThreadShell: (id) =>
-      Ref.update(reads, (count) => count + 1).pipe(Effect.as(shell(id) as never)),
+      Effect.gen(function* () {
+        yield* Ref.update(reads, (count) => count + 1);
+        const now = yield* Ref.getAndSet(trouble, null);
+        if (now === "fails") return yield* Effect.fail(new Error("unreadable") as never);
+        return (now === "missing" ? null : shell(id)) as never;
+      }),
   }),
   Layer.mock(ProjectService)({
     getById: (id) => Effect.succeedSome({ workspaceRoot: `/projects/${id}` } as never),
@@ -98,10 +106,9 @@ it.effect("looks in the card's own thread, or in the worktree of work it delegat
     expect(yield* root("lead", "child")).toBe("/worktrees/child");
     expect(yield* root("lead", "grandchild")).toBe("/worktrees/grandchild");
     expect(yield* root("main", "mainChild")).toBe("/worktrees/mainChild");
-    // A Space's main chat leads the Space's top-level threads, and work under it shares them.
+    // A Space's main chat leads the Space's top-level threads.
     expect(yield* root("main", "otherLead")).toBe("/worktrees/otherLead");
     expect(yield* root("main", "otherChild")).toBe("/worktrees/otherChild");
-    expect(yield* root("mainChild", "otherChild")).toBe("/worktrees/otherChild");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -123,6 +130,9 @@ it.effect("gives nothing for a thread the card has no claim to", () =>
     expect(yield* root("main", "stranger")).toBeNull();
     expect(yield* root("main", "underArchived")).toBeNull();
     expect(yield* root("child", "lead")).toBeNull();
+    // Work under a Space's main chat shows only its own.
+    expect(yield* root("mainChild", "otherChild")).toBeNull();
+    expect(yield* root("mainChild", "mainSibling")).toBeNull();
     expect(yield* root("gone", "child")).toBeNull();
   }).pipe(Effect.provide(layer)),
 );
@@ -135,6 +145,17 @@ it.effect("finds a thread's folders once for all the images of a card", () =>
     const first = yield* Ref.get(reads);
     expect((yield* lookup(resource("lead", "child", "b.png")))?.relativePath).toBe("b.png");
     expect(yield* Ref.get(reads)).toBe(first);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("looks again after a lookup that failed or found nothing", () =>
+  Effect.gen(function* () {
+    for (const now of ["fails", "missing"] as const) {
+      const lookup = yield* makeLeadScreenshotLookup;
+      yield* Ref.set(trouble, now);
+      expect(yield* lookup(resource("lead", "child"))).toBeNull();
+      expect((yield* lookup(resource("lead", "child")))?.workspaceRoot).toBe("/worktrees/child");
+    }
   }).pipe(Effect.provide(layer)),
 );
 

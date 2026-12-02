@@ -498,6 +498,7 @@ import {
   ClaudeAgentsListResult,
   ClaudeAgentsRemoveInput,
   ClaudeAgentsRemoveResult,
+  ClaudeProjectInstructionsResult,
   ClaudeProjectNotes,
   ClaudeProjectNotesGetInput,
   ClaudeProjectNotesSetInput,
@@ -528,6 +529,7 @@ import {
   VznArtifactsRemoveResult,
   VznArtifactsSaveInput,
   VznArtifactsSaveResult,
+  VznReportsListResult,
 } from "./vznArtifacts.ts";
 import {
   VznMcpStatusInput,
@@ -584,6 +586,7 @@ export const WS_METHODS = {
   claudeAgentsSave: "claudeAgents.save",
   claudeAgentsRemove: "claudeAgents.remove",
   claudeAgentsProjectNotesGet: "claudeAgents.projectNotesGet",
+  claudeAgentsProjectInstructions: "claudeAgents.projectInstructions",
   claudeAgentsProjectNotesSet: "claudeAgents.projectNotesSet",
   claudeAgentsProjectMemoryUpdate: "claudeAgents.projectMemoryUpdate",
   vznModsList: "vznMods.list",
@@ -591,6 +594,7 @@ export const WS_METHODS = {
   vznModsUpdate: "vznMods.update",
   vznModsRemove: "vznMods.remove",
   vznArtifactsList: "vznArtifacts.list",
+  vznReportsList: "vznArtifacts.reports",
   vznArtifactsRead: "vznArtifacts.read",
   vznArtifactsSave: "vznArtifacts.save",
   vznArtifactsRemove: "vznArtifacts.remove",
@@ -1905,6 +1909,12 @@ const WsClaudeAgentsProjectNotesGetRpc = Rpc.make(WS_METHODS.claudeAgentsProject
   error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
 });
 
+const WsClaudeAgentsProjectInstructionsRpc = Rpc.make(WS_METHODS.claudeAgentsProjectInstructions, {
+  payload: ClaudeProjectNotesGetInput,
+  success: ClaudeProjectInstructionsResult,
+  error: Schema.Union([ClaudeAgentsError, EnvironmentAuthorizationError]),
+});
+
 const WsClaudeAgentsProjectNotesSetRpc = Rpc.make(WS_METHODS.claudeAgentsProjectNotesSet, {
   payload: ClaudeProjectNotesSetInput,
   success: ClaudeProjectNotes,
@@ -1944,6 +1954,12 @@ const WsVznModsRemoveRpc = Rpc.make(WS_METHODS.vznModsRemove, {
 const WsVznArtifactsListRpc = Rpc.make(WS_METHODS.vznArtifactsList, {
   payload: VznArtifactsListInput,
   success: VznArtifactsListResult,
+  error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
+});
+
+const WsVznReportsListRpc = Rpc.make(WS_METHODS.vznReportsList, {
+  payload: VznArtifactsListInput,
+  success: VznReportsListResult,
   error: Schema.Union([VznArtifactsError, EnvironmentAuthorizationError]),
 });
 
@@ -2932,6 +2948,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsClaudeAgentsSaveRpc,
   WsClaudeAgentsRemoveRpc,
   WsClaudeAgentsProjectNotesGetRpc,
+  WsClaudeAgentsProjectInstructionsRpc,
   WsClaudeAgentsProjectNotesSetRpc,
   WsClaudeAgentsProjectMemoryUpdateRpc,
   WsVznModsListRpc,
@@ -2939,6 +2956,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVznModsUpdateRpc,
   WsVznModsRemoveRpc,
   WsVznArtifactsListRpc,
+  WsVznReportsListRpc,
   WsVznArtifactsReadRpc,
   WsVznArtifactsSaveRpc,
   WsVznArtifactsRemoveRpc,

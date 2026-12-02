@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef, VznArtifactType } from "@t3tools/contracts";
+import type { AssetResource, ScopedThreadRef, VznArtifactType } from "@t3tools/contracts";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -25,11 +25,13 @@ export type ArtifactViewerItem =
       readonly createdAt?: string | undefined;
     }
   | {
-      /** An HTML report in the thread's project or Space folder. */
+      /** A report in the thread's project or Space folder. Markdown opens in the files viewer. */
       readonly kind: "page";
       readonly threadRef: ScopedThreadRef;
-      /** Relative to the thread's workspace; the server signs nothing outside it. */
+      /** Relative to `root`, or else the thread's workspace; the server signs nothing outside it. */
       readonly path: string;
+      /** The Space's folder, when the page is there whatever folder the thread runs in. */
+      readonly root?: string | undefined;
       readonly name: string;
       readonly createdAt?: string | undefined;
     }
@@ -56,10 +58,21 @@ export function artifactViewerItemKey(item: ArtifactViewerItem): string {
     case "image":
       return `image:${thread}:${item.path}`;
     case "page":
-      return `page:${thread}:${item.path}`;
+      return item.root === undefined
+        ? `page:${thread}:${item.path}`
+        : `page:${item.threadRef.environmentId}:${item.root}:${item.path}`;
     case "artifact":
       return `artifact:${item.threadRef.environmentId}:${item.projectId}:${item.artifactId}`;
   }
+}
+
+/** The file a page is served from: in its `root` folder, or else the thread's workspace. */
+export function artifactPageResource(
+  item: Extract<ArtifactViewerItem, { readonly kind: "page" }>,
+): AssetResource {
+  return item.root === undefined
+    ? { _tag: "workspace-file", threadId: item.threadRef.threadId, path: item.path }
+    : { _tag: "draft-workspace-file", cwd: item.root, path: item.path };
 }
 
 export function artifactViewerItemName(item: ArtifactViewerItem): string {
@@ -87,8 +100,9 @@ const ARTIFACT_TYPE_BADGES: Record<VznArtifactType, string> = {
 export function artifactViewerBadge(item: ArtifactViewerItem): string {
   switch (item.kind) {
     case "html-render":
-    case "page":
       return "HTML";
+    case "page":
+      return /\.md$/i.test(item.path) ? "MD" : "HTML";
     case "image": {
       const extension = /\.([A-Za-z0-9]{1,5})$/.exec(item.path.split(/[?#]/, 1)[0] ?? "")?.[1];
       const upper = extension?.toUpperCase();
@@ -180,6 +194,8 @@ interface ArtifactViewerState {
   /** A tile showed `item`; a newer render of the open item replaces it in place. */
   readonly noteArtifact: (item: ArtifactViewerItem) => void;
   readonly togglePinned: (item: ArtifactViewerItem) => void;
+  /** Moves a pin saved under `oldKey` to the item it stands for, so it can be unpinned. */
+  readonly movePin: (oldKey: string, item: ArtifactViewerItem) => void;
 }
 
 export const useArtifactViewerStore = create<ArtifactViewerState>()(
@@ -232,6 +248,18 @@ export const useArtifactViewerStore = create<ArtifactViewerState>()(
                   ),
                 }
               : {}),
+          };
+        }),
+      movePin: (oldKey, item) =>
+        set((state) => {
+          const key = artifactViewerItemKey(item);
+          const old = state.pinned.find((entry) => entry.key === oldKey);
+          if (old === undefined || oldKey === key) return state;
+          const has = state.pinned.some((entry) => entry.key === key);
+          return {
+            pinned: state.pinned.flatMap((entry) =>
+              entry !== old ? [entry] : has ? [] : [{ ...old, key, item }],
+            ),
           };
         }),
       togglePinned: (item) =>

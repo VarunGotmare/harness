@@ -1,6 +1,9 @@
 import {
+  appendMemoryLine,
+  editMemoryLine,
   hasMemoryLine,
   memoryLineText,
+  type ClaudeProjectMemoryUpdateInput,
   type EnvironmentId,
   type ProjectId,
   type ScopedThreadRef,
@@ -14,9 +17,8 @@ import {
   PlusIcon,
   Trash2Icon,
   Undo2Icon,
-  XIcon,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -31,7 +33,36 @@ import { ToastVisual } from "../ui/toastVisual";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { setMemorySuggestionChoice, useMemorySuggestionChoice } from "./memorySuggestions";
 
-const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/;
+/** One line of memory.md, and where it was when it was read. */
+export interface MemoryEntry {
+  readonly line: string;
+  readonly index: number;
+}
+
+/** What the Memory settings have open for editing. */
+export type MemoryEditorState =
+  | ({ readonly kind: "line"; readonly text: string } & MemoryEntry)
+  | { readonly kind: "text"; readonly base: string; readonly text: string };
+
+const isHeading = (line: string) => line.trimStart().startsWith("#");
+
+/** A line as the editor shows it: without its list marker or heading marks. */
+const entryText = (line: string) => memoryLineText(line).replace(/^#+\s*/, "");
+
+export const memoryLineEditor = (entry: MemoryEntry): MemoryEditorState => ({
+  kind: "line",
+  ...entry,
+  text: entryText(entry.line),
+});
+
+export const isMemoryEditorDirty = (editor: MemoryEditorState | null) =>
+  editor !== null &&
+  (editor.kind === "line"
+    ? editor.text.trim() !== entryText(editor.line)
+    : editor.text !== editor.base);
+
+const scrollIntoView = (element: HTMLElement | null) =>
+  element?.scrollIntoView({ block: "nearest" });
 
 /** A project's memory.md with the edits the memory panel and the chat's Save cards make. */
 export function useProjectMemory(environmentId: EnvironmentId, projectId: ProjectId | null) {
@@ -41,9 +72,7 @@ export function useProjectMemory(environmentId: EnvironmentId, projectId: Projec
   );
   const update = useAtomCommand(claudeProjectMemoryUpdate);
   const [saving, setSaving] = useState(false);
-  const run = async (
-    edit: { kind: "append"; line: string } | { kind: "replace"; memory: string },
-  ) => {
+  const run = async (edit: ClaudeProjectMemoryUpdateInput["edit"]) => {
     if (projectId === null) return false;
     setSaving(true);
     const result = await update({ environmentId, input: { projectId, edit } });
@@ -58,191 +87,277 @@ export function useProjectMemory(environmentId: EnvironmentId, projectId: Projec
     loaded: notes.data !== null,
     saving,
     append: (line: string) => run({ kind: "append", line }),
-    replace: (memory: string) => run({ kind: "replace", memory }),
+    /** Refused when memory.md no longer reads `expected`. */
+    replace: (memory: string, expected: string) => run({ kind: "replace", memory, expected }),
+    /** Refused when memory.md no longer has the line. */
+    editLine: (entry: MemoryEntry, text: string) => run({ kind: "line", ...entry, text }),
+    forgetLine: (entry: MemoryEntry) => run({ kind: "line", ...entry, text: null }),
   };
 }
 
 type ProjectMemoryState = ReturnType<typeof useProjectMemory>;
 
-export const withoutLine = (memory: string, index: number) =>
-  memory
-    .split("\n")
-    .filter((_, at) => at !== index)
-    .join("\n");
-
-export const withLine = (memory: string, index: number, text: string) =>
-  memory
-    .split("\n")
-    .map((line, at) => {
-      if (at !== index) return line;
-      const marker = LIST_MARKER.exec(line)?.[0] ?? (line.trimStart().startsWith("#") ? "" : "- ");
-      return `${marker}${text.replace(/\s*\n\s*/g, " ").trim()}`;
-    })
-    .join("\n");
-
-export function MemoryRow({
-  line,
-  onSave,
-  onRemove,
+/** The row's Edit and Forget, shown on hover, on focus, on touch and while the row is selected. */
+function RowActions({
   disabled,
-  compact = false,
+  visible,
+  onEdit,
+  onForget,
 }: {
-  readonly line: string;
-  readonly onSave: (text: string) => void;
-  readonly onRemove: () => void;
   readonly disabled: boolean;
-  /** One line with a brain icon, for the Context panel's list. */
-  readonly compact?: boolean;
+  readonly visible?: boolean;
+  readonly onEdit: () => void;
+  readonly onForget: () => void;
 }) {
   const gt = useGT();
-  const text = memoryLineText(line);
-  const heading = line.trimStart().startsWith("#");
-  const [draft, setDraft] = useState<string | null>(null);
-  if (draft !== null) {
-    const submit = (event: FormEvent) => {
-      event.preventDefault();
-      if (draft.trim() !== "" && draft.trim() !== text) onSave(draft);
-      setDraft(null);
-    };
-    return (
-      <form className="flex items-center gap-1" onSubmit={submit}>
-        <Input
-          size="sm"
-          autoFocus
-          value={draft}
-          aria-label={gt("Memory line")}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setDraft(null);
-          }}
-        />
-        <Button type="submit" size="icon-xs" variant="ghost" aria-label={gt("Save")}>
-          <CheckIcon />
-        </Button>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost"
-          aria-label={gt("Cancel")}
-          onClick={() => setDraft(null)}
-        >
-          <XIcon />
-        </Button>
-      </form>
-    );
-  }
-  if (compact) {
-    return (
-      <li className="group flex h-8 items-center gap-2.5 rounded-md px-2 hover:bg-accent/60">
-        <BrainIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm">{text}</span>
-        <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            disabled={disabled}
-            aria-label={gt("Edit")}
-            onClick={() => setDraft(text)}
-          >
-            <PencilIcon />
-          </Button>
-          <Button
-            size="icon-micro"
-            variant="ghost-destructive"
-            disabled={disabled}
-            aria-label={gt("Forget")}
-            onClick={onRemove}
-          >
-            <Trash2Icon />
-          </Button>
-        </span>
-      </li>
-    );
-  }
   return (
-    <li
+    <span
       className={cn(
-        "group flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-accent/60",
-        heading && "pt-2",
+        "flex shrink-0 gap-0.5 transition-opacity",
+        !visible &&
+          "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100",
       )}
     >
-      {heading ? null : <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-memory" />}
-      <span
-        className={cn(
-          "min-w-0 flex-1 text-sm [overflow-wrap:anywhere]",
-          heading && "font-medium text-muted-foreground text-xs uppercase tracking-wide",
-        )}
+      <Button
+        size="icon-micro"
+        variant="ghost-muted"
+        disabled={disabled}
+        aria-label={gt("Edit")}
+        data-memory-edit
+        onClick={onEdit}
       >
-        {heading ? text.replace(/^#+\s*/, "") : text}
-      </span>
-      <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        <Button
-          size="icon-micro"
-          variant="ghost-muted"
-          disabled={disabled}
-          aria-label={gt("Edit")}
-          onClick={() => setDraft(heading ? text.replace(/^#+\s*/, "") : text)}
-        >
-          <PencilIcon />
-        </Button>
-        <Button
-          size="icon-micro"
-          variant="ghost-destructive"
-          disabled={disabled}
-          aria-label={gt("Forget")}
-          onClick={onRemove}
-        >
-          <Trash2Icon />
-        </Button>
-      </span>
+        <PencilIcon />
+      </Button>
+      <Button
+        size="icon-micro"
+        variant="ghost-destructive"
+        disabled={disabled}
+        aria-label={gt("Forget")}
+        onClick={onForget}
+      >
+        <Trash2Icon />
+      </Button>
+    </span>
+  );
+}
+
+/** One memory in the Context panel's list. The settings show all of it. */
+export function MemoryRow({
+  line,
+  disabled,
+  onOpen,
+  onEdit,
+  onForget,
+}: {
+  readonly line: string;
+  readonly disabled: boolean;
+  readonly onOpen: () => void;
+  readonly onEdit: () => void;
+  readonly onForget: () => void;
+}) {
+  return (
+    <li className="group flex h-8 items-center gap-2.5 rounded-md pe-2 hover:bg-accent/60">
+      <button
+        type="button"
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md ps-2 text-start text-sm"
+        onClick={onOpen}
+      >
+        <BrainIcon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{memoryLineText(line)}</span>
+      </button>
+      <RowActions disabled={disabled} onEdit={onEdit} onForget={onForget} />
     </li>
   );
 }
 
-/** Everything saved to a project's memory, one row per line, with edit, forget and add. */
-export function ProjectMemoryList({ state }: { readonly state: ProjectMemoryState }) {
-  const gt = useGT();
-  const [adding, setAdding] = useState("");
-  const [asText, setAsText] = useState<string | null>(null);
-  const lines = state.memory.split("\n");
-  const rows = lines.flatMap((line, index) => (line.trim() === "" ? [] : [{ line, index }]));
+function ConflictNote({
+  children,
+  action,
+}: {
+  readonly children: ReactNode;
+  readonly action: ReactNode;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-warning-foreground text-xs"
+    >
+      <span className="min-w-0 flex-1">{children}</span>
+      {action}
+    </div>
+  );
+}
 
-  if (asText !== null) {
-    return (
-      <div className="grid gap-2">
-        <VoiceTextarea
-          ownerKey="project-memory-text"
-          rows={8}
-          value={asText}
-          placeholder={gt("Empty so far.")}
-          onValueChange={setAsText}
-        />
-        <div className="flex justify-end gap-1.5">
-          <Button size="xs" variant="ghost" onClick={() => setAsText(null)}>
-            <T>Cancel</T>
-          </Button>
+/** The open memory as a full-size text field. A line that changed underneath is never overwritten. */
+function MemoryEditor({
+  state,
+  editor,
+  onChange,
+  onClose,
+  onCancel,
+}: {
+  readonly state: ProjectMemoryState;
+  readonly editor: MemoryEditorState;
+  readonly onChange: (editor: MemoryEditorState) => void;
+  readonly onClose: () => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const conflict =
+    editor.kind === "line"
+      ? editMemoryLine(state.memory, { ...editor, text: "-" }) === null
+      : state.memory !== editor.base;
+  const empty = editor.kind === "line" && editor.text.trim() === "";
+  const save = async (text: string) => {
+    if (state.saving || conflict || (editor.kind === "line" && text.trim() === "")) return;
+    if (!isMemoryEditorDirty({ ...editor, text })) return onClose();
+    const saved =
+      editor.kind === "line"
+        ? await state.editLine({ line: editor.line, index: editor.index }, text)
+        : await state.replace(text, editor.base);
+    if (saved) onClose();
+  };
+  return (
+    <div ref={scrollIntoView} className="grid scroll-my-4 gap-2" data-memory-editor>
+      {/* One line of the file can be a long paragraph, so it gets the room to be read whole. */}
+      <VoiceTextarea
+        ownerKey={editor.kind === "line" ? "project-memory-line" : "project-memory-text"}
+        autoFocus
+        rows={editor.kind === "line" ? 6 : 10}
+        className="[&_textarea]:max-h-[45vh]"
+        aria-label={editor.kind === "line" ? gt("Memory line") : gt("Project memory")}
+        value={editor.text}
+        placeholder={gt("Empty so far.")}
+        onFocus={(event) => {
+          const end = event.currentTarget.value.length;
+          event.currentTarget.setSelectionRange(end, end);
+        }}
+        onValueChange={(text) => onChange({ ...editor, text })}
+        onSend={(text) => void save(text)}
+      />
+      {conflict ? (
+        editor.kind === "line" ? (
+          <ConflictNote
+            action={
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={state.saving || empty}
+                onClick={async () => {
+                  const next = appendMemoryLine(state.memory, editor.text);
+                  if (await state.replace(next, state.memory)) onClose();
+                }}
+              >
+                <T>Save as new</T>
+              </Button>
+            }
+          >
+            <T>This memory was changed or removed while you were editing.</T>
+          </ConflictNote>
+        ) : (
+          <ConflictNote
+            action={
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => onChange({ kind: "text", base: state.memory, text: state.memory })}
+              >
+                <T>Load the latest</T>
+              </Button>
+            }
+          >
+            <T>The memory changed while you were editing. Copy your text before loading it.</T>
+          </ConflictNote>
+        )
+      ) : null}
+      <div className="flex items-center gap-1.5">
+        {editor.kind === "line" ? (
           <Button
             size="xs"
-            disabled={state.saving}
+            variant="destructive-outline"
+            disabled={state.saving || conflict}
             onClick={async () => {
-              if (await state.replace(asText)) setAsText(null);
+              if (await state.forgetLine({ line: editor.line, index: editor.index })) onClose();
             }}
           >
-            <T>Save</T>
+            <T>Forget</T>
           </Button>
-        </div>
+        ) : null}
+        <span className="flex-1" />
+        <Button size="xs" variant="ghost" onClick={onCancel}>
+          <T>Cancel</T>
+        </Button>
+        <Button
+          size="xs"
+          disabled={state.saving || conflict || empty}
+          onClick={() => void save(editor.text)}
+        >
+          <T>Save</T>
+        </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Everything saved to a project's memory, one row per line, with edit, forget and add. The open
+ * editor belongs to the settings dialog, which keeps it across tabs and asks before dropping it.
+ */
+export function ProjectMemoryList({
+  state,
+  editor,
+  selected,
+  adding,
+  onAddingChange,
+  onEditorChange,
+  onEditorOpen,
+  onEditorClose,
+  onEditorCancel,
+}: {
+  readonly state: ProjectMemoryState;
+  readonly editor: MemoryEditorState | null;
+  /** The entry the dialog opened on, shown whole and marked. */
+  readonly selected: MemoryEntry | null;
+  /** The new line being typed, kept by the dialog like the editor. */
+  readonly adding: string;
+  readonly onAddingChange: (text: string) => void;
+  readonly onEditorChange: (editor: MemoryEditorState) => void;
+  readonly onEditorOpen: (editor: MemoryEditorState) => void;
+  readonly onEditorClose: () => void;
+  readonly onEditorCancel: () => void;
+}) {
+  const gt = useGT();
+  const lines = state.memory.split("\n");
+  const rows = lines.flatMap((line, index) => (line.trim() === "" ? [] : [{ line, index }]));
+  const editing =
+    editor === null ? null : (
+      <MemoryEditor
+        key={editor.kind === "line" ? editor.index : "text"}
+        state={state}
+        editor={editor}
+        onChange={onEditorChange}
+        onClose={onEditorClose}
+        onCancel={onEditorCancel}
+      />
     );
-  }
+  if (editor?.kind === "text") return editing;
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (adding.trim() === "") return;
-    if (await state.append(adding)) setAdding("");
+    if (await state.append(adding)) onAddingChange("");
   };
+  // Where the edited line is now; a line that is gone keeps its editor above the list.
+  const editedAt =
+    editor === null
+      ? -1
+      : lines[editor.index] === editor.line
+        ? editor.index
+        : lines.indexOf(editor.line);
 
   return (
     <div className="grid gap-2">
+      {editor !== null && editedAt === -1 ? editing : null}
       {rows.length === 0 ? (
         <p className="rounded-md border border-dashed px-3 py-3 text-center text-muted-foreground text-xs">
           {state.loaded ? (
@@ -253,15 +368,47 @@ export function ProjectMemoryList({ state }: { readonly state: ProjectMemoryStat
         </p>
       ) : (
         <ul className="-mx-2 grid">
-          {rows.map(({ line, index }) => (
-            <MemoryRow
-              key={`${index}:${line}`}
-              line={line}
-              disabled={state.saving}
-              onSave={(text) => void state.replace(withLine(state.memory, index, text))}
-              onRemove={() => void state.replace(withoutLine(state.memory, index))}
-            />
-          ))}
+          {rows.map(({ line, index }) => {
+            if (index === editedAt) {
+              return (
+                <li key={index} className="px-2 py-1.5">
+                  {editing}
+                </li>
+              );
+            }
+            const heading = isHeading(line);
+            const marked = selected?.index === index && selected.line === line;
+            return (
+              <li
+                key={index}
+                ref={marked ? scrollIntoView : undefined}
+                data-memory-selected={marked || undefined}
+                className={cn(
+                  "group flex scroll-my-4 items-start gap-2 rounded-md px-2 py-1.5 hover:bg-accent/60",
+                  heading && "pt-2",
+                  marked && "bg-accent/60 ring-1 ring-memory/40",
+                )}
+              >
+                {heading ? null : (
+                  <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-memory" />
+                )}
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 text-sm [overflow-wrap:anywhere]",
+                    heading && "font-medium text-muted-foreground text-xs uppercase tracking-wide",
+                  )}
+                >
+                  {heading ? entryText(line) : memoryLineText(line)}
+                </span>
+                <RowActions
+                  disabled={state.saving}
+                  visible={marked}
+                  onEdit={() => onEditorOpen(memoryLineEditor({ line, index }))}
+                  onForget={() => void state.forgetLine({ line, index })}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       <form className="flex items-center gap-1.5" onSubmit={add}>
@@ -270,7 +417,7 @@ export function ProjectMemoryList({ state }: { readonly state: ProjectMemoryStat
           value={adding}
           placeholder={gt("Remember something…")}
           aria-label={gt("New memory")}
-          onChange={(event) => setAdding(event.target.value)}
+          onChange={(event) => onAddingChange(event.target.value)}
         />
         <Button
           type="submit"
@@ -286,7 +433,7 @@ export function ProjectMemoryList({ state }: { readonly state: ProjectMemoryStat
         size="xs"
         variant="ghost-muted"
         className="justify-self-start"
-        onClick={() => setAsText(state.memory)}
+        onClick={() => onEditorOpen({ kind: "text", base: state.memory, text: state.memory })}
       >
         <T>Edit as text</T>
       </Button>
@@ -325,7 +472,7 @@ export function VznMemorySuggestionCard({
       .split("\n")
       .filter((existing) => !hasMemoryLine(existing, savedLine))
       .join("\n");
-    void memory.replace(kept);
+    void memory.replace(kept, memory.memory);
     setMemorySuggestionChoice(id, null);
   };
   const openMemory = () => useRightPanelStore.getState().open(threadRef, "project-context");

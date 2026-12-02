@@ -528,6 +528,43 @@ describe("AssetAccess", () => {
         new DataView(bomb.buffer).setUint32(16, 30_000);
         new DataView(bomb.buffer).setUint32(20, 30_000);
         yield* fs.writeFile(path.join(root, "bomb.png"), bomb);
+        // A 1x1 GIF whose only frame is 30000x30000, past the part read for a header.
+        const gif = (...size: ReadonlyArray<number>) =>
+          Uint8Array.from([
+            ...new TextEncoder().encode("GIF89a"),
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            ...Array.from({ length: 2000 }, () => [
+              0x21,
+              0xfe,
+              255,
+              ...Array.from({ length: 255 }, () => 65),
+              0,
+            ]).flat(),
+            0x2c,
+            0,
+            0,
+            0,
+            0,
+            ...size,
+            0,
+            2,
+            1,
+            0,
+            0,
+            0x3b,
+          ]);
+        for (const name of ["frames.gif", "frames.png"]) {
+          yield* fs.writeFile(path.join(root, name), gif(0x30, 0x75, 0x30, 0x75));
+        }
+        yield* fs.writeFile(path.join(root, "small.gif"), gif(1, 0, 1, 0));
+        const smallGif = yield* issue("small.gif");
+        expect(yield* open(smallGif.relativeUrl)).toMatchObject({ kind: "file" });
 
         for (const file of [
           path.join(root, "reports/x.png"),
@@ -540,6 +577,8 @@ describe("AssetAccess", () => {
           "drawing.svg",
           "big.png",
           "bomb.png",
+          "frames.gif",
+          "frames.png",
           "secret.txt",
           "missing.png",
           "https://example.com/x.png",

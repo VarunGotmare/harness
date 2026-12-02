@@ -218,6 +218,10 @@ function dropInvalidOptionalFields(value: unknown): unknown {
 
 /** The card in one block's JSON, without its bad optional fields, or null when it is not a card. */
 export function decodeLeadCard(value: unknown): LeadCard | null {
+  // A finding under another name (`High`, `critical`) would not show, so the review would look safer.
+  if (isRecord(value) && value.type === "review") {
+    if (Object.keys(value).some((key) => !Object.hasOwn(ReviewCard.fields, key))) return null;
+  }
   return Option.getOrNull(decodeCard(dropInvalidOptionalFields(value)));
 }
 

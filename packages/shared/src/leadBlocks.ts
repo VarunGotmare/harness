@@ -20,10 +20,13 @@ const isObject = (value: unknown): value is Json =>
 /** One plain line: no markup, no newlines, Markdown punctuation escaped. */
 function plain(value: unknown, max = 240): string | null {
   if (typeof value !== "string") return null;
-  const line = stripHiddenCharacters(value.replace(/[\t\r\n\u2028\u2029]+/g, " "))
-    .replace(/[<>]/g, "")
-    .trim()
-    .slice(0, max);
+  // Stripped again after the cut, which may split an emoji that hides its parts.
+  const line = stripHiddenCharacters(
+    stripHiddenCharacters(value.replace(/[\t\r\n\u2028\u2029]+/g, " "))
+      .replace(/[<>]/g, "")
+      .trim()
+      .slice(0, max),
+  );
   return line === "" ? null : line.replace(/([\\`*_[\]#|~])/g, "\\$1");
 }
 
@@ -193,5 +196,23 @@ export function leadBlocksToMarkdown(
     }
     if (!isObject(parsed)) return block;
     return (fence === "vzn-status" ? statusMarkdown(parsed) : cardMarkdown(parsed)) ?? block;
+  });
+}
+
+/** The report files a reply's cards open, with their titles. */
+export function reportCards(
+  text: string,
+): ReadonlyArray<{ readonly title: string; readonly path: string }> {
+  if (!text.includes("```vzn-card") && !text.includes("``` vzn-card")) return [];
+  return [...text.matchAll(LEAD_BLOCK)].flatMap(([, fence, body]) => {
+    if (fence !== "vzn-card") return [];
+    try {
+      const card: unknown = JSON.parse(body ?? "");
+      if (!isObject(card) || card.type !== "report" || !isSafeReportPath(card.path)) return [];
+      const title = typeof card.title === "string" ? card.title.trim().slice(0, 120) : "";
+      return title === "" ? [] : [{ title, path: card.path }];
+    } catch {
+      return [];
+    }
   });
 }

@@ -1,4 +1,5 @@
 import type {
+  ClaudeProjectInstructionsResult,
   ClaudeProjectNotes,
   EnvironmentId,
   ProjectEntry,
@@ -7,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import {
+  BookOpenIcon,
   BrainIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -19,6 +21,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  TargetIcon,
   XIcon,
 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -26,7 +29,11 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
-import { claudeProjectNotes, claudeProjectNotesSave } from "../../state/claudeAgents";
+import {
+  claudeProjectInstructions,
+  claudeProjectNotes,
+  claudeProjectNotesSave,
+} from "../../state/claudeAgents";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,14 +42,28 @@ import { AddRepositoryDialog } from "../settings/AddRepositoryDialog";
 import { AddTrackedFolderDialog, useProjectFolders } from "../settings/ProjectRepositoriesSettings";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
-import { MemoryRow, useProjectMemory, withLine, withoutLine } from "./ProjectMemory";
+import { type MemoryEntry, MemoryRow, useProjectMemory } from "./ProjectMemory";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { RepositorySyncActions, RepositorySyncLabel } from "./RepositorySyncControls";
 import { VoiceTextarea } from "./VoiceTextarea";
-import { SpaceArtifactRows, useSpaceOutputsForThread } from "./SpaceArtifactsStrip";
+import { isOsJunk } from "../files/osJunk";
+import {
+  ListCutShort,
+  SpaceArtifactRows,
+  spaceFilePath,
+  useSpaceOutputsForThread,
+} from "./SpaceArtifactsStrip";
 
 const MEMORY_PREVIEW = 5;
 const FOLDER_PREVIEW = 40;
@@ -64,11 +85,13 @@ const extensionOf = (name: string) => {
 };
 
 /** A folder's own entries: a listing can hold deeper paths too. */
-const childrenOf = (entries: ReadonlyArray<ProjectEntry>, directoryPath: string) =>
+/** @public */
+export const childrenOf = (entries: ReadonlyArray<ProjectEntry>, directoryPath: string) =>
   entries
     .filter(
       (entry) =>
         !entry.ignored &&
+        !isOsJunk(entry.path) &&
         entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))) === directoryPath,
     )
     .sort((a, b) =>
@@ -119,16 +142,74 @@ function Empty({ children }: { readonly children: ReactNode }) {
   return <p className="px-2 py-1.5 text-muted-foreground text-xs">{children}</p>;
 }
 
+/** The text VZN adds to the Space's threads, to read. */
+function VznRulesDialog({
+  sections,
+  onClose,
+}: {
+  readonly sections: ClaudeProjectInstructionsResult["sections"];
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const titles: Record<string, string> = {
+    crew: gt("Your crew"),
+    space: gt("Space main chat"),
+    lead: gt("Lead replies and cards"),
+    mods: gt("Mods"),
+    artifacts: gt("Artifacts"),
+  };
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogPopup className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            <T>VZN rules</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              VZN adds this text to Claude threads here, with the Space's instructions, goal and
+              memory. An agent's own prompt and short notes about its tools come on top.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          {sections.map((section) => (
+            <section key={section.key} className="grid gap-1.5">
+              <h3 className="flex items-baseline gap-2 font-medium text-sm">
+                {titles[section.key] ?? section.title}
+                {section.mainChatOnly ? (
+                  <span className="font-normal text-muted-foreground text-xs">
+                    <T>Main chat and lead agents only</T>
+                  </span>
+                ) : null}
+              </h3>
+              <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
+                {section.text}
+              </p>
+            </section>
+          ))}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 function InstructionsSection({
   environmentId,
   projectId,
   query,
   editing,
   onEditingChange,
+  hasLinkedFolders,
+  onOpenSettings,
+  threadRef,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly query: string;
+  readonly hasLinkedFolders: boolean;
+  readonly onOpenSettings: () => void;
+  readonly threadRef: ScopedThreadRef | null;
   readonly editing: boolean;
   readonly onEditingChange: (editing: boolean) => void;
 }) {
@@ -140,7 +221,27 @@ function InstructionsSection({
   const memory = useProjectMemory(environmentId, projectId);
   const saved: ClaudeProjectNotes = { ...EMPTY_NOTES, ...notes.data, memory: memory.memory };
   const instructions = saved.instructions.trim();
-  if (!editing && !matches(`${gt("Instructions")} ${instructions}`, query)) return null;
+  const goal = saved.goal.trim();
+  const loaded = useEnvironmentQuery(
+    claudeProjectInstructions({ environmentId, input: { projectId } }),
+  ).data;
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const sections = loaded?.sections ?? [];
+  const files = loaded?.files ?? [];
+  const label = gt("Instructions");
+  const rulesLabel = gt("VZN rules");
+  const show = {
+    own: editing || matches(`${label} ${instructions}`, query),
+    goal: goal !== "" && matches(`${gt("Goal")} ${goal}`, query),
+    rules: sections.length > 0 && matches(`${label} ${rulesLabel}`, query),
+    files: files.filter((file) => matches(file.relativePath ?? file.path, query)),
+  };
+  if (!show.own && !show.goal && !show.rules && show.files.length === 0) return null;
+  const count =
+    (instructions === "" ? 0 : 1) +
+    (goal === "" ? 0 : 1) +
+    (sections.length === 0 ? 0 : 1) +
+    files.length;
 
   const close = () => {
     setDraft(null);
@@ -151,7 +252,7 @@ function InstructionsSection({
     setSaving(true);
     const result = await save({
       environmentId,
-      input: { projectId, ...saved, instructions: draft },
+      input: { projectId, ...saved, instructions: draft, keepMemory: true },
     });
     setSaving(false);
     notes.refresh();
@@ -160,7 +261,7 @@ function InstructionsSection({
   };
 
   return (
-    <ContextSection title={<T>Instructions</T>} count={instructions === "" ? 0 : 1}>
+    <ContextSection title={<T>Instructions</T>} count={count}>
       {editing ? (
         <div className="grid gap-2 px-2 py-1.5">
           <p className="text-muted-foreground text-xs">
@@ -184,7 +285,7 @@ function InstructionsSection({
             </Button>
           </div>
         </div>
-      ) : (
+      ) : show.own ? (
         <button type="button" className={ROW} onClick={() => onEditingChange(true)}>
           <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
           <span className="shrink-0">
@@ -194,7 +295,68 @@ function InstructionsSection({
             {instructions === "" ? <T>None yet</T> : instructions.split("\n")[0]}
           </span>
         </button>
-      )}
+      ) : null}
+      {show.goal ? (
+        <button type="button" className={ROW} onClick={onOpenSettings}>
+          <TargetIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0">
+            <T>Goal</T>
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {goal.split("\n")[0]}
+          </span>
+        </button>
+      ) : null}
+      {show.files.map((file) => {
+        const name = file.relativePath ?? file.path;
+        return (
+          <button
+            key={file.path}
+            type="button"
+            className={cn(ROW, threadRef === null && "cursor-default")}
+            onClick={() => {
+              if (threadRef === null) return;
+              useRightPanelStore
+                .getState()
+                .openFile(
+                  threadRef,
+                  file.relativePath === null
+                    ? file.path
+                    : spaceFilePath(threadRef, file.relativePath),
+                );
+            }}
+          >
+            <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+          </button>
+        );
+      })}
+      {show.rules ? (
+        <button type="button" className={ROW} onClick={() => setRulesOpen(true)}>
+          <BookOpenIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0">{rulesLabel}</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            <T>Added to every thread</T>
+          </span>
+        </button>
+      ) : null}
+      {loaded?.truncated === true && query === "" ? <ListCutShort /> : null}
+      {show.files.length > 0 && query === "" ? (
+        <Empty>
+          <T>
+            Files Claude reads in the Space folder with the default account. A thread in a worktree
+            or on another account may read others.
+          </T>
+        </Empty>
+      ) : null}
+      {hasLinkedFolders && query === "" && loaded !== null ? (
+        <Empty>
+          <T>CLAUDE.md and AGENTS.md in linked repos are not read automatically.</T>
+        </Empty>
+      ) : null}
+      {rulesOpen ? (
+        <VznRulesDialog sections={sections} onClose={() => setRulesOpen(false)} />
+      ) : null}
     </ContextSection>
   );
 }
@@ -205,12 +367,14 @@ function MemorySection({
   query,
   adding,
   onAddingChange,
+  onOpenEntry,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly query: string;
   readonly adding: boolean;
   readonly onAddingChange: (adding: boolean) => void;
+  readonly onOpenEntry: (entry: MemoryEntry & { readonly edit: boolean }) => void;
 }) {
   const gt = useGT();
   const state = useProjectMemory(environmentId, projectId);
@@ -263,12 +427,12 @@ function MemorySection({
         <ul className="grid grid-cols-1">
           {visible.map(({ line, index }) => (
             <MemoryRow
-              key={`${index}:${line}`}
-              compact
+              key={index}
               line={line}
               disabled={state.saving}
-              onSave={(text) => void state.replace(withLine(state.memory, index, text))}
-              onRemove={() => void state.replace(withoutLine(state.memory, index))}
+              onOpen={() => onOpenEntry({ line, index, edit: false })}
+              onEdit={() => onOpenEntry({ line, index, edit: true })}
+              onForget={() => void state.forgetLine({ line, index })}
             />
           ))}
         </ul>
@@ -584,10 +748,11 @@ function FilesSection({
 
 function ArtifactsSection({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   // The same source as the Threads tab's strip, so the two never disagree.
-  const { outputs } = useSpaceOutputsForThread(threadRef);
+  const { outputs, truncated } = useSpaceOutputsForThread(threadRef);
   return (
     <ContextSection title={<T>Artifacts</T>} count={outputs.length}>
-      <SpaceArtifactRows outputs={outputs} limit={8} />
+      <SpaceArtifactRows outputs={outputs} threadRef={threadRef} limit={8} />
+      {truncated ? <ListCutShort /> : null}
     </ContextSection>
   );
 }
@@ -630,7 +795,9 @@ function ContextBody({
 }) {
   const gt = useGT();
   const [query, setQuery] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<
+    "general" | (MemoryEntry & { readonly edit: boolean }) | null
+  >(null);
   const [editingInstructions, setEditingInstructions] = useState(false);
   const [addingMemory, setAddingMemory] = useState(false);
   const [dialog, setDialog] = useState<"repo" | "folder" | null>(null);
@@ -681,7 +848,7 @@ function ContextBody({
           size="icon-xs"
           variant="ghost-muted"
           aria-label={gt("Space settings")}
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => setSettings("general")}
         >
           <SettingsIcon />
         </Button>
@@ -699,6 +866,11 @@ function ContextBody({
         query={search}
         editing={editingInstructions}
         onEditingChange={setEditingInstructions}
+        hasLinkedFolders={
+          member?.trackedFolders?.some((folder) => folder.discovered !== true) ?? false
+        }
+        onOpenSettings={() => setSettings("general")}
+        threadRef={threadRef}
       />
       <MemorySection
         environmentId={environmentId}
@@ -706,6 +878,7 @@ function ContextBody({
         query={search}
         adding={addingMemory}
         onAddingChange={setAddingMemory}
+        onOpenEntry={setSettings}
       />
       {member ? (
         <MemberFiles
@@ -723,11 +896,12 @@ function ContextBody({
         </ContextSection>
       )}
       {threadRef ? <ArtifactsSection threadRef={threadRef} /> : null}
-      {settingsOpen ? (
+      {settings !== null ? (
         <ProjectSettingsDialog
           environmentId={environmentId}
           projectId={projectId}
-          onClose={() => setSettingsOpen(false)}
+          {...(settings === "general" ? {} : { memoryEntry: settings })}
+          onClose={() => setSettings(null)}
         />
       ) : null}
     </div>

@@ -6,12 +6,14 @@ import {
   type ArtifactPin,
   type ArtifactViewerItem,
   artifactViewerBadge,
+  artifactPageResource,
   artifactViewerItemKey,
+  artifactViewerItemName,
   rememberRecentArtifact,
   resolvePins,
   useArtifactViewerStore,
 } from "./artifactViewerStore";
-import { mergeSpaceOutputs } from "./components/vzn/spaceOutputs";
+import { mergeSpaceOutputs, reportOutput } from "./components/vzn/spaceOutputs";
 
 const threadRef = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("thread-1"));
 const render = (attachmentId: string, createdAt: string): ArtifactViewerItem => ({
@@ -42,6 +44,25 @@ describe("artifactViewerItemKey", () => {
   it("keeps one identity for every render of a page in a thread", () => {
     expect(artifactViewerItemKey(render("a", "1"))).toBe(artifactViewerItemKey(render("b", "2")));
     expect(artifactViewerItemKey(render("a", "1"))).not.toBe(artifactViewerItemKey(image));
+  });
+});
+
+describe("a Space report page", () => {
+  it("opens from the Space's folder, apart from a worktree's copy", () => {
+    const { item } = reportOutput(
+      { path: "reports/a.html", title: "a.html", updatedAt: "2026-12-01T00:00:00.000Z" },
+      threadRef,
+      "/space",
+    );
+    if (item.kind !== "page") throw new Error("expected a page");
+    expect(artifactPageResource(item)).toEqual({
+      _tag: "draft-workspace-file",
+      cwd: "/space",
+      path: "reports/a.html",
+    });
+    const copy = { ...item, root: undefined };
+    expect(artifactPageResource(copy)).toMatchObject({ _tag: "workspace-file" });
+    expect(artifactViewerItemKey(copy)).not.toBe(artifactViewerItemKey(item));
   });
 });
 
@@ -121,6 +142,41 @@ describe("useArtifactViewerStore", () => {
 });
 
 describe("mergeSpaceOutputs", () => {
+  it("takes an old pin of a page in the Space's folder as the Space's own file", () => {
+    const old = { kind: "page" as const, threadRef, path: "reports/a.html", name: "a.html" };
+    const oldKey = artifactViewerItemKey(old);
+    const pinned = [{ key: oldKey, item: old, seenAt: 5 }];
+    const report = reportOutput(
+      { path: "reports/a.html", title: "a.html", updatedAt: "1970-01-01T00:00:01.000Z" },
+      threadRef,
+      "/space",
+    );
+    const merge = (inFolder: ReadonlyArray<string>) =>
+      mergeSpaceOutputs({
+        artifacts: [],
+        reports: [report],
+        recent: [],
+        pinned,
+        threadIds: new Set(["thread-1"]),
+        folder: { root: "/space", threadIds: new Set(inFolder) },
+      });
+    const outputs = merge(["thread-1"]);
+    expect(outputs).toMatchObject([
+      { key: report.key, item: { root: "/space" }, oldPinKey: oldKey },
+    ]);
+    // A thread in a worktree pinned its own copy, a different file.
+    expect(merge([])).toHaveLength(2);
+
+    // Opening it moves the pin, so the viewer can unpin it.
+    useArtifactViewerStore.setState({ pinned });
+    useArtifactViewerStore.getState().movePin(oldKey, outputs[0]!.item);
+    expect(useArtifactViewerStore.getState().pinned.map((entry) => entry.key)).toEqual([
+      report.key,
+    ]);
+    useArtifactViewerStore.getState().togglePinned(outputs[0]!.item);
+    expect(useArtifactViewerStore.getState().pinned).toEqual([]);
+  });
+
   it("lists the Space's outputs newest first, once each", () => {
     const outside = {
       ...image,
@@ -142,5 +198,66 @@ describe("mergeSpaceOutputs", () => {
     });
     // The pinned image leads; the rest follow newest first.
     expect(outputs.map((output) => output.item.kind)).toEqual(["image", "html-render"]);
+  });
+
+  it("keeps a saved artifact's title when the chat only knows its id", () => {
+    const saved = {
+      kind: "artifact" as const,
+      threadRef,
+      projectId: "p",
+      artifactId: "plan",
+      title: "Plan",
+      type: "markdown" as const,
+    };
+    const key = artifactViewerItemKey(saved);
+    const outputs = mergeSpaceOutputs({
+      artifacts: [{ key, item: saved, at: 5, threadId: "thread-1" }],
+      recent: [{ key, item: { ...saved, title: "Artifact" }, seenAt: 10 }],
+      pinned: [],
+      threadIds: new Set(["thread-1"]),
+    });
+    expect(outputs.map((output) => output.item.kind === "artifact" && output.item.title)).toEqual([
+      "Plan",
+    ]);
+    expect(outputs[0]?.at).toBe(10);
+  });
+
+  it("keeps the project's artifacts from any thread and lists each report file once", () => {
+    const at = (seconds: number) => `1970-01-01T00:00:${String(seconds).padStart(2, "0")}.000Z`;
+    const report = (path: string, seconds: number) =>
+      reportOutput({ path, title: path, updatedAt: at(seconds) }, threadRef, "/space");
+    const archived = scopeThreadRef(threadRef.environmentId, ThreadId.make("archived"));
+    const saved = {
+      kind: "artifact" as const,
+      threadRef: archived,
+      projectId: "p",
+      artifactId: "plan",
+      title: "Plan",
+      type: "markdown" as const,
+    };
+    const otherThread = scopeThreadRef(threadRef.environmentId, ThreadId.make("thread-2"));
+    const pinnedPage = {
+      kind: "page" as const,
+      threadRef: otherThread,
+      path: "reports/a.html",
+      root: "/space",
+      name: "a.html",
+      createdAt: at(1),
+    };
+    const outputs = mergeSpaceOutputs({
+      artifacts: [
+        { key: artifactViewerItemKey(saved), item: saved, at: 5_000, threadId: "archived" },
+      ],
+      reports: [report("reports/b.md", 9), report("reports/a.html", 3)],
+      recent: [],
+      pinned: [{ key: artifactViewerItemKey(pinnedPage), item: pinnedPage, seenAt: 1 }],
+      threadIds: new Set(["thread-1", "thread-2"]),
+    });
+    expect(outputs.map((output) => artifactViewerItemName(output.item))).toEqual([
+      "reports/a.html",
+      "reports/b.md",
+      "Plan",
+    ]);
+    expect(outputs.map((output) => artifactViewerBadge(output.item))).toEqual(["HTML", "MD", "MD"]);
   });
 });

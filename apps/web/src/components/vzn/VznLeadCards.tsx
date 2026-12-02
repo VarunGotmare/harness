@@ -304,7 +304,11 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
   const open = () => {
     if (reportViewer(relative) === "page") {
       const name = relative.split("/").at(-1) ?? title;
-      useArtifactViewerStore.getState().open({ kind: "page", threadRef, path: relative, name });
+      // The Space's own file is the same page its Artifacts list opens.
+      const own = shell?.worktreePath == null && root !== null ? { root } : {};
+      useArtifactViewerStore
+        .getState()
+        .open({ kind: "page", threadRef, path: relative, name, ...own });
     } else {
       useRightPanelStore.getState().openFile(threadRef, relative);
     }

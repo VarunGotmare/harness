@@ -9,7 +9,7 @@ import {
   artifactViewerItemKey,
   useArtifactViewerStore,
 } from "../../artifactViewerStore";
-import { SpaceArtifactRows, SpaceArtifactsStrip } from "./SpaceArtifactsStrip";
+import { ListCutShort, SpaceArtifactRows, SpaceArtifactsStrip } from "./SpaceArtifactsStrip";
 import { mergeSpaceOutputs, type SpaceOutput } from "./spaceOutputs";
 
 const environmentId = EnvironmentId.make("env");
@@ -78,4 +78,9 @@ it("lists the same outputs, newest first, in the Threads strip and the Context l
     .getByRole("button", { name: "Open choice-resolved-dark.png" })
     .click();
   expect(useArtifactViewerStore.getState().item).toEqual(image);
+});
+
+it("says when a limit left a list short", async () => {
+  await using screen = await render(<ListCutShort />);
+  await expect.element(screen.getByText(/^List cut short/)).toBeVisible();
 });

@@ -56,6 +56,21 @@ export type VznArtifactsListInput = typeof VznArtifactsListInput.Type;
 export const VznArtifactsListResult = Schema.Struct({ artifacts: Schema.Array(VznArtifact) });
 export type VznArtifactsListResult = typeof VznArtifactsListResult.Type;
 
+/** Report files in the project's folder: agents write them there instead of calling `artifact`. */
+export const VznReportsListResult = Schema.Struct({
+  reports: Schema.Array(
+    Schema.Struct({
+      /** From the project's folder, with `/`. */
+      path: Schema.String,
+      title: Schema.String,
+      updatedAt: Schema.String,
+    }),
+  ),
+  /** A limit hit, so some reports may be missing. */
+  truncated: Schema.optional(Schema.Boolean),
+});
+export type VznReportsListResult = typeof VznReportsListResult.Type;
+
 export const VznArtifactsReadInput = Schema.Struct({
   projectId: VznArtifactProjectId,
   id: VznArtifactId,

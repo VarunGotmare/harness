@@ -171,6 +171,13 @@ describe("review, release and screenshots cards", () => {
       read({ ...review, threadId: "<b>", pr: "https://github.com/o/../pull/7" }),
     ).not.toContain("github.com");
     expect(read({ type: "done", result: "a\u202Eb\u200Bc" })).toBe("✓ abc");
+    const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    const result = `می\u200Cخواهم ${flag}`;
+    expect(read({ type: "done", result })).toBe(`✓ ${result}`);
+    // Cut inside the flag: none of its hidden parts stay.
+    expect(read({ type: "done", result: `${"a".repeat(236)}${flag}` })).toBe(
+      `✓ ${"a".repeat(236)}\u{1F3F4}`,
+    );
   });
 
   it("leave out links to anywhere but github.com, and keep unsafe cards as they were", () => {
@@ -190,6 +197,8 @@ describe("review, release and screenshots cards", () => {
     for (const bad of [
       { ...review, verdict: "toString" },
       { ...review, high: -1 },
+      { ...review, High: 2 },
+      { ...review, critical: 1 },
       { ...review, summary: "a\u202Eb" },
       { type: "release", version: "latest", state: "draft", summary: "x" },
       { type: "screenshots", items: [{ label: "A", path: "../x.png" }] },

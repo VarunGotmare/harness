@@ -62,7 +62,7 @@ export function ChecklistSteps({
 }) {
   const states = taskChecklistStates(steps, active);
   return (
-    <ol className="grid gap-0.5">
+    <ol className="grid grid-cols-1 gap-0.5">
       {steps.map((step, index) => {
         const state = states[index] ?? "pending";
         return (
