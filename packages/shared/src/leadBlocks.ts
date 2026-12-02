@@ -4,6 +4,9 @@
  * A block that is not valid JSON of a known shape stays as it was.
  */
 
+import { decodeLeadCard, gitHubLinkTarget } from "./leadCards.ts";
+import { isSafeReportPath, stripHiddenCharacters } from "./leadPaths.ts";
+
 const LEAD_BLOCK =
   /^[ \t]*```[ \t]*(vzn-status|vzn-card)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/gm;
 
@@ -17,30 +20,18 @@ const isObject = (value: unknown): value is Json =>
 /** One plain line: no markup, no newlines, Markdown punctuation escaped. */
 function plain(value: unknown, max = 240): string | null {
   if (typeof value !== "string") return null;
-  const line = value
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[<>]/g, "")
-    .trim()
-    .slice(0, max);
+  // Stripped again after the cut, which may split an emoji that hides its parts.
+  const line = stripHiddenCharacters(
+    stripHiddenCharacters(value.replace(/[\t\r\n\u2028\u2029]+/g, " "))
+      .replace(/[<>]/g, "")
+      .trim()
+      .slice(0, max),
+  );
   return line === "" ? null : line.replace(/([\\`*_[\]#|~])/g, "\\$1");
 }
 
 const list = (value: unknown): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value.slice(0, MAX_ITEMS) : [];
-
-/**
- * A report card's file: a .md or .html path, relative to the project or Space folder or absolute
- * inside it. No `..` segment, no scheme (`file:`, `javascript:`), no `~`, backslash or backtick.
- * Whether an absolute path is inside the folder is checked where the folder is known.
- */
-export function isSafeReportPath(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 400) return false;
-  if (value !== value.trim() || /[\\`<>~]/.test(value)) return false;
-  if ([...value].some((char) => char.charCodeAt(0) < 0x20)) return false;
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) || value.startsWith("//")) return false;
-  if (value.split("/").some((segment) => segment === "..")) return false;
-  return /\.(?:md|html?)$/i.test(value);
-}
 
 /** A report path relative to `root`, or null when it points outside it. */
 export function reportPathWithin(path: string, root: string | null | undefined): string | null {
@@ -53,6 +44,17 @@ export function reportPathWithin(path: string, root: string | null | undefined):
   const base = root.replace(/\/+$/, "");
   return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
 }
+
+const REVIEW_VERDICTS = {
+  approve: "Looks good",
+  changes: "Needs changes",
+  blocked: "Blocked",
+} as const;
+const RELEASE_STATES = {
+  draft: "Draft",
+  published: "Published",
+  failed: "Failed",
+} as const;
 
 const PR_URL = /^https:\/\/[^\s/()<>]+\/([^\s()<>]+)\/pull\/(\d+)\/?$/;
 
@@ -76,6 +78,48 @@ function statusMarkdown(block: Json): string | null {
     for (const row of rows) lines.push(`- ${plain(row.note) ?? "A thread"}`);
   }
   return lines.join("\n");
+}
+
+const text = (value: string) => plain(value, value.length) ?? "";
+
+function strictCardMarkdown(value: Json): string | null {
+  const card = decodeLeadCard(value);
+  switch (card?.type) {
+    case "review": {
+      const pr = card.pr === undefined ? null : gitHubLinkTarget(card.pr);
+      const facts = [
+        ...(card.high === undefined ? [] : [`${card.high} high`]),
+        ...(card.medium === undefined ? [] : [`${card.medium} medium`]),
+        ...(card.low === undefined ? [] : [`${card.low} low`]),
+        ...(pr === null ? [] : [`[${text(pr.repo)}#${pr.name}](${card.pr})`]),
+      ].join(" · ");
+      return [
+        "Agent review, not a GitHub approval",
+        `**${text(card.reviewer)}: ${REVIEW_VERDICTS[card.verdict]}**`,
+        text(card.summary),
+        ...(facts === "" ? [] : [facts]),
+      ].join("\n");
+    }
+    case "release": {
+      const link = card.link === undefined ? null : gitHubLinkTarget(card.link);
+      return [
+        "Reported by the agent",
+        `**Release ${text(card.version)}: ${RELEASE_STATES[card.state]}**`,
+        text(card.summary),
+        ...(card.changes ?? []).map((change) => `- ${text(change)}`),
+        ...(link === null
+          ? []
+          : ["", `[${link.kind === "release" ? "Open release" : text(link.repo)}](${card.link})`]),
+      ].join("\n");
+    }
+    case "screenshots":
+      return [
+        `**${card.title === undefined ? "Screenshots" : text(card.title)}**`,
+        ...card.items.map((item) => `- ${text(item.label)}: \`${item.path}\``),
+      ].join("\n");
+    default:
+      return null;
+  }
 }
 
 function cardMarkdown(card: Json): string | null {
@@ -122,15 +166,28 @@ function cardMarkdown(card: Json): string | null {
       if (!title || !summary || !isSafeReportPath(card.path)) return null;
       return `**📄 ${title}:** ${summary}\n\`${card.path}\``;
     }
+    // These three follow the web card's own rules, so a block reads as a card here only when it is
+    // one there.
+    case "review":
+    case "release":
+    case "screenshots":
+      return strictCardMarkdown(card);
     default:
       return null;
   }
 }
 
-/** The reply with each lead block swapped for its readable Markdown. */
-export function leadBlocksToMarkdown(text: string): string {
+/**
+ * The reply with each lead block swapped for its readable Markdown. `isCard` limits that to the
+ * blocks a client drew, so its copy button leaves the ones it showed as text alone.
+ */
+export function leadBlocksToMarkdown(
+  text: string,
+  isCard: (block: string) => boolean = () => true,
+): string {
   if (!text.includes("```vzn-")) return text;
   return text.replace(LEAD_BLOCK, (block, fence: string, body: string) => {
+    if (!isCard(block)) return block;
     let parsed: unknown;
     try {
       parsed = JSON.parse(body);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { readImageDimensions } from "./imageDimensions.ts";
+import { readGifBounds, readImageDimensions } from "./imageDimensions.ts";
 
 function bytes(...parts: ReadonlyArray<number | string | ReadonlyArray<number>>): Uint8Array {
   const out: number[] = [];
@@ -130,5 +130,46 @@ describe("readImageDimensions", () => {
     expect(readImageDimensions(bytes("GIF89a", u16le(0), u16le(240)))).toBeNull();
     expect(readImageDimensions(bytes([0xff, 0xd8], [0xff, 0xd9]))).toBeNull();
     expect(readImageDimensions(new Uint8Array())).toBeNull();
+  });
+});
+
+describe("readGifBounds", () => {
+  const screen = (flags = 0) =>
+    bytes("GIF89a", u16le(10), u16le(10), [flags, 0, 0], flags ? Array(6).fill(0) : []);
+  const frame = (x: number, y: number, width: number, height: number, flags = 0) =>
+    bytes(
+      [0x2c],
+      u16le(x),
+      u16le(y),
+      u16le(width),
+      u16le(height),
+      [flags],
+      flags ? Array(6).fill(0) : [],
+      // Code size, one sub-block whose bytes look like block markers, and the end of the data.
+      [2, 2, 0x3b, 0x2c, 0],
+    );
+  const control = bytes([0x21, 0xf9, 4, 0, 0, 0, 0, 0]);
+  const read = (...parts: ReadonlyArray<Uint8Array>) =>
+    readGifBounds(bytes(...parts.map((part) => [...part])));
+
+  it("covers the screen and every frame, also one after many others", () => {
+    const end = Uint8Array.of(0x3b);
+    expect(read(screen(), frame(0, 0, 10, 10), end)).toEqual({ width: 10, height: 10 });
+    expect(
+      read(screen(), control, frame(0, 0, 5, 5), control, frame(2, 3, 60_000, 50), end),
+    ).toEqual({ width: 60_002, height: 53 });
+    expect(read(screen(0x80), frame(0, 0, 5, 5, 0x80), frame(0, 0, 20, 30), end)).toEqual({
+      width: 20,
+      height: 30,
+    });
+    // Without its end marker.
+    expect(read(screen(), frame(0, 0, 20, 30))).toEqual({ width: 20, height: 30 });
+  });
+
+  it("gives nothing for blocks it cannot follow", () => {
+    expect(read(screen(), Uint8Array.of(0x00), frame(0, 0, 60_000, 60_000))).toBeNull();
+    expect(read(screen(), frame(0, 0, 20, 30).slice(0, 8))).toBeNull();
+    expect(read(screen().slice(0, 11))).toBeNull();
+    expect(read(bytes("not a gif, only text"))).toBeNull();
   });
 });

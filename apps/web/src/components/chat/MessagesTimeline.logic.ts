@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { actionCardFor } from "../vzn/actionCards";
+import { leadReplyForCopy } from "../vzn/leadCards";
 import { replyThreadIds } from "../vzn/replyThreads";
 import { testRunCard } from "../vzn/testRuns";
 import { msg } from "gt-react";
@@ -751,15 +752,24 @@ export function resolveAssistantMessageCopyState({
   text,
   showCopyButton,
   streaming,
+  cardsDrawn,
 }: {
   text: string | null;
   showCopyButton: boolean;
   streaming: boolean;
+  /** The row drew the reply's lead blocks as cards, so they copy as the words on them. */
+  cardsDrawn: boolean;
 }) {
   const hasText = text !== null && text.trim().length > 0;
   const visible = showCopyButton && hasText && !streaming;
   return {
-    text: hasText ? (visible ? renderCodexDirectivesForCopy(text) : text) : null,
+    text: hasText
+      ? visible
+        ? cardsDrawn
+          ? leadReplyForCopy(renderCodexDirectivesForCopy(text))
+          : renderCodexDirectivesForCopy(text)
+        : text
+      : null,
     visible,
   };
 }

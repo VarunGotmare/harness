@@ -175,6 +175,14 @@
       "types": "./src/leadBlocks.ts",
       "import": "./src/leadBlocks.ts"
     },
+    "./leadCards": {
+      "types": "./src/leadCards.ts",
+      "import": "./src/leadCards.ts"
+    },
+    "./leadPaths": {
+      "types": "./src/leadPaths.ts",
+      "import": "./src/leadPaths.ts"
+    },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isSafeReportPath, leadBlocksToMarkdown, reportPathWithin } from "./leadBlocks.ts";
+import { leadBlocksToMarkdown, reportPathWithin } from "./leadBlocks.ts";
+import { isSafeReportPath } from "./leadPaths.ts";
 
 const fence = (name: string, body: unknown) =>
   `\`\`\`${name}\n${typeof body === "string" ? body : JSON.stringify(body)}\n\`\`\``;
@@ -119,5 +120,90 @@ describe("report cards", () => {
     expect(reportPathWithin("/work/spaceship/a.md", "/work/space")).toBeNull();
     expect(reportPathWithin("/elsewhere/a.md", "/work/space")).toBeNull();
     expect(reportPathWithin("/work/space/a.md", null)).toBeNull();
+  });
+});
+
+describe("review, release and screenshots cards", () => {
+  const read = (card: unknown) => leadBlocksToMarkdown(fence("vzn-card", card));
+
+  it("read as plain lines with their links", () => {
+    expect(
+      read({
+        type: "review",
+        reviewer: "thanos",
+        verdict: "approve",
+        summary: "Safe to ship.",
+        high: 0,
+        medium: 1,
+        low: 3,
+        pr: "https://github.com/o/r/pull/7",
+      }),
+    ).toBe(
+      "Agent review, not a GitHub approval\n**thanos: Looks good**\nSafe to ship.\n0 high · 1 medium · 3 low · [o/r#7](https://github.com/o/r/pull/7)",
+    );
+    expect(
+      read({
+        type: "release",
+        version: "0.5.12",
+        state: "published",
+        summary: "It is out.",
+        changes: ["Faster", "*Bold*"],
+        link: "https://github.com/o/r/releases/tag/v0.5.12",
+      }),
+    ).toBe(
+      "Reported by the agent\n**Release 0.5.12: Published**\nIt is out.\n- Faster\n- \\*Bold\\*\n\n[Open release](https://github.com/o/r/releases/tag/v0.5.12)",
+    );
+    expect(
+      read({
+        type: "screenshots",
+        title: "Home page",
+        items: [
+          { label: "Before", path: "reports/x.png" },
+          { label: "After", path: "reports/y.png" },
+        ],
+      }),
+    ).toBe("**Home page**\n- Before: `reports/x.png`\n- After: `reports/y.png`");
+  });
+
+  it("follow the web card's link rules and strip hidden characters", () => {
+    const review = { type: "review", reviewer: "a", verdict: "approve", summary: "Ok." };
+    expect(
+      read({ ...review, threadId: "<b>", pr: "https://github.com/o/../pull/7" }),
+    ).not.toContain("github.com");
+    expect(read({ type: "done", result: "a\u202Eb\u200Bc" })).toBe("✓ abc");
+    const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    const result = `می\u200Cخواهم ${flag}`;
+    expect(read({ type: "done", result })).toBe(`✓ ${result}`);
+    // Cut inside the flag: none of its hidden parts stay.
+    expect(read({ type: "done", result: `${"a".repeat(236)}${flag}` })).toBe(
+      `✓ ${"a".repeat(236)}\u{1F3F4}`,
+    );
+  });
+
+  it("leave out links to anywhere but github.com, and keep unsafe cards as they were", () => {
+    const review = { type: "review", reviewer: "a", verdict: "blocked", summary: "No." };
+    expect(read({ ...review, pr: "https://evil.example/o/r/pull/7" })).toBe(
+      "Agent review, not a GitHub approval\n**a: Blocked**\nNo.",
+    );
+    expect(
+      read({
+        type: "release",
+        version: "1",
+        state: "failed",
+        summary: "No.",
+        link: "https://github.com.evil.example/o/r/releases/tag/v1",
+      }),
+    ).toBe("Reported by the agent\n**Release 1: Failed**\nNo.");
+    for (const bad of [
+      { ...review, verdict: "toString" },
+      { ...review, high: -1 },
+      { ...review, High: 2 },
+      { ...review, critical: 1 },
+      { ...review, summary: "a\u202Eb" },
+      { type: "release", version: "latest", state: "draft", summary: "x" },
+      { type: "screenshots", items: [{ label: "A", path: "../x.png" }] },
+    ]) {
+      expect(read(bad)).toBe(fence("vzn-card", bad));
+    }
   });
 });

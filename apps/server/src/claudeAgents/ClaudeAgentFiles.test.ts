@@ -286,6 +286,9 @@ describe("Space main chat instructions", () => {
     );
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain('{"type":"report"');
+    for (const type of ["review", "release", "screenshots"]) {
+      expect(LEAD_REPLY_INSTRUCTIONS).toContain(`{"type":"${type}"`);
+    }
     expect(LEAD_REPLY_INSTRUCTIONS).toContain("pr takes only a pull request URL");
     expect(LEAD_REPLY_INSTRUCTIONS).toContain('"link":"https://github.com/');
   });

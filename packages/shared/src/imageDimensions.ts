@@ -32,8 +32,7 @@ function readPng(bytes: Uint8Array): ImageDimensions | null {
 }
 
 function readGif(bytes: Uint8Array): ImageDimensions | null {
-  if (bytes.length < 10) return null;
-  if (bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46 || bytes[3] !== 0x38) return null;
+  if (bytes.length < 10 || !isGif(bytes)) return null;
   const data = view(bytes);
   return { width: data.getUint16(6, true), height: data.getUint16(8, true) };
 }
@@ -132,4 +131,49 @@ function exifOrientationSwapsAxes(bytes: Uint8Array, start: number, end: number)
     }
   }
   return false;
+}
+
+export function isGif(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+}
+
+/**
+ * The area a whole GIF's screen and every frame need, since a decoder can grow the screen to fit a
+ * frame larger than the header says. Null when its blocks cannot be followed to their end.
+ */
+export function readGifBounds(bytes: Uint8Array): ImageDimensions | null {
+  const screen = readGif(bytes);
+  if (screen === null || bytes.length < 13) return null;
+  const data = view(bytes);
+  let { width, height } = screen;
+  const colorTable = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  let offset = 13 + colorTable(bytes[10]!);
+  const skipSubBlocks = () => {
+    while (offset < bytes.length) {
+      const size = bytes[offset]!;
+      offset += 1 + size;
+      if (size === 0) return;
+    }
+  };
+  while (offset < bytes.length) {
+    const block = bytes[offset]!;
+    if (block === 0x3b) return { width, height };
+    if (block === 0x21) {
+      offset += 2;
+    } else if (block === 0x2c) {
+      if (offset + 10 > bytes.length) return null;
+      width = Math.max(width, data.getUint16(offset + 1, true) + data.getUint16(offset + 5, true));
+      height = Math.max(
+        height,
+        data.getUint16(offset + 3, true) + data.getUint16(offset + 7, true),
+      );
+      // The descriptor, its color table and the code size before the image data.
+      offset += 10 + colorTable(bytes[offset + 9]!) + 1;
+    } else {
+      return null;
+    }
+    skipSubBlocks();
+  }
+  // A file cut short: no frame starts after what was read.
+  return { width, height };
 }

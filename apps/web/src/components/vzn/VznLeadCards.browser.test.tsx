@@ -1,14 +1,21 @@
 import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { LeadCard } from "@t3tools/shared/leadCards";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
-import type { LeadCard } from "./leadCards";
 import { VznLeadCards } from "./VznLeadCards";
+
+vi.mock("../../assets/assetUrls", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../assets/assetUrls")>()),
+  useAssetUrlState: (_environmentId: unknown, resource: { readonly path?: string } | null) => ({
+    _tag: resource?.path?.startsWith("slow") ? "Loading" : "Failure",
+  }),
+}));
 
 const cards: ReadonlyArray<LeadCard> = [
   {
@@ -161,4 +168,124 @@ it("shows a done card's GitHub link by name and opens it through the shell", asy
   } finally {
     opened.mockRestore();
   }
+});
+
+it("shows an agent's review as its own word, with no merge button", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <div className="max-w-xl p-4">
+        <VznLeadCards
+          cards={[
+            {
+              type: "review",
+              threadId: "not-in-this-project",
+              reviewer: "thanos",
+              verdict: "approve",
+              summary: "Safe to ship.",
+              high: 0,
+              medium: 1,
+              low: 3,
+              pr: "https://github.com/o/r/pull/7",
+            },
+          ]}
+        />
+      </div>
+    </TimelineRowCtx.Provider>,
+  );
+  const card = document.querySelector('[data-lead-card="review"]');
+  expect(card?.textContent).toContain("Agent review, not a GitHub approval");
+  expect(card?.textContent).toContain("Looks good");
+  expect(card?.textContent).toContain("0 high · 1 medium · 3 low");
+  await expect.element(screen.getByRole("link", { name: /Pull request #7/ })).toBeVisible();
+  // Neither a merge or review action, nor a link to a thread outside this project.
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
+});
+
+it("never shows a review with a high finding in green", async () => {
+  const review = { type: "review", reviewer: "a", summary: "s", verdict: "approve" } as const;
+  await using _screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          { ...review, high: 1 },
+          { ...review, high: 0 },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  const badges = [...document.querySelectorAll('[data-lead-card="review"] [data-slot="badge"]')];
+  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([false, true]);
+});
+
+it("folds a release's changes", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          {
+            type: "release",
+            version: "0.5.12",
+            state: "draft",
+            summary: "Ready to check.",
+            changes: ["One", "Two", "Three", "Four"],
+            link: "https://github.com/o/r/releases/tag/v0.5.12",
+          },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByText("Draft")).toBeVisible();
+  await expect.element(screen.getByText("Reported by the agent")).toBeVisible();
+  expect(document.querySelectorAll('[data-lead-card="release"] li')).toHaveLength(2);
+  await screen.getByRole("button", { name: "Show all 4 changes" }).click();
+  await expect.element(screen.getByText("Four")).toBeVisible();
+  await screen.getByRole("button", { name: "Show fewer changes" }).click();
+  expect(document.querySelectorAll('[data-lead-card="release"] li')).toHaveLength(2);
+});
+
+it("tells a screenshot still loading from one that is not available", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          {
+            type: "screenshots",
+            items: [
+              { label: "Home", path: "slow.png" },
+              { label: "Settings", path: "gone.png" },
+            ],
+          },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByRole("img", { name: "Loading Home" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("img", { name: "Settings is not available" }))
+    .toBeVisible();
+  expect(document.querySelectorAll("[data-screenshot-missing]")).toHaveLength(1);
+});
+
+it("shows a quiet placeholder for screenshots the server will not serve", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          {
+            type: "screenshots",
+            items: [
+              { label: "After", path: "y.png" },
+              { label: "Before", path: "x.png" },
+            ],
+          },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByRole("img", { name: "Before is not available" })).toBeVisible();
+  expect(document.querySelector("[data-screenshots-compare]")).not.toBeNull();
+  expect(
+    [...document.querySelectorAll("figcaption")].map((caption) => caption.textContent),
+  ).toEqual(["Before", "After"]);
+  expect(document.querySelectorAll("img")).toHaveLength(0);
 });

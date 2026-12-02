@@ -8308,6 +8308,129 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  // The lead block is hashed from its text, so any new card reaches open chats on their next turn.
+  it.effect.each([
+    { name: "a Space main chat", title: "Acme", tags: ["vzn:coordinator"], leads: true },
+    {
+      name: "a Space main chat titled for a custom agent",
+      title: "[Nobody] Coordinator",
+      tags: ["vzn:coordinator"],
+      leads: true,
+    },
+    { name: "a custom lead's chat", title: "Plan it", tags: ["agent:nova"], leads: true },
+    { name: "an ordinary chat", title: "Fix it", tags: [], leads: false },
+  ])("gives $name the lead cards it has not been given, once", ({ title, tags, leads }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const configDir = yield* fs.makeTempDirectoryScoped({ prefix: "vzn-lead-agents-" });
+      yield* fs.makeDirectory(`${configDir}/agents`);
+      yield* fs.writeFileString(
+        `${configDir}/agents/nova.md`,
+        "---\nname: nova\ndescription: Leads.\nlead: true\n---\nPlan first.\n",
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubEnv("CLAUDE_CONFIG_DIR", configDir)),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      const make = () =>
+        makeWakeHarnessWithOptions({
+          close: (sdkMessages) => Queue.shutdown(sdkMessages),
+          freshQueueOnReopen: true,
+        });
+      type Harness = Effect.Success<ReturnType<typeof make>>;
+      const turn = Effect.fnUntraced(function* (
+        harness: Harness,
+        providerThread: OrchestrationV2ProviderThread,
+        ordinal: number,
+      ) {
+        const input = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`lead-cards-${ordinal}`),
+          providerTurnOrdinal: ordinal,
+          text: "Where are we?",
+          attachments: [],
+          title,
+        });
+        yield* harness.runtime.startTurn({ ...input, appThread: { ...input.appThread, tags } });
+        const content = harness.offeredMessages.at(-1)?.message.content;
+        return typeof content === "string"
+          ? content
+          : (content ?? []).map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      });
+      const finish = Effect.fnUntraced(function* (harness: Harness, ordinal: number) {
+        yield* harness.offerAndWait(
+          makeResultFrame({ uuid: `lead-cards-result-${ordinal}`, result: "Done." }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        return harness.events.filter((event) => event.type === "provider_thread.updated").at(-1)!
+          .providerThread;
+      });
+      const withLead = (
+        providerThread: OrchestrationV2ProviderThread,
+        lead: string | undefined,
+      ) => {
+        const { lead: _lead, ...digests } =
+          providerThread.nativeMetadata?.claudeInstructionDigests ?? {};
+        return {
+          ...providerThread,
+          nativeMetadata: {
+            ...providerThread.nativeMetadata,
+            claudeInstructionDigests: lead === undefined ? digests : { ...digests, lead },
+          },
+        };
+      };
+
+      const before = yield* make();
+      assert.notInclude(yield* turn(before, before.providerThread, 0), "vzn_instructions");
+      const opened = yield* finish(before, 0);
+      const current = opened.nativeMetadata?.claudeInstructionDigests?.lead;
+      assert.equal(current !== undefined, leads);
+
+      // The server restarts on the new build and resumes the session.
+      const updated = yield* make();
+      const first = yield* turn(
+        updated,
+        withLead(opened, leads ? "digest-of-0.5.12" : undefined),
+        2,
+      );
+      for (const type of ["review", "release", "screenshots"]) {
+        assert.equal(first.includes(`{"type":"${type}"`), leads, type);
+      }
+      const recorded = yield* finish(updated, 2);
+      assert.equal(recorded.nativeMetadata?.claudeInstructionDigests?.lead, current);
+      assert.notInclude(yield* turn(updated, recorded, 3), "vzn_instructions");
+
+      // Compaction drops the note, but the resumed process's system prompt holds the same text.
+      yield* updated.offerAndWait({
+        type: "system",
+        subtype: "compact_boundary",
+        compact_metadata: { trigger: "auto", pre_tokens: 1500, post_tokens: 400 },
+        session_id: "native-thread",
+        uuid: "00000000-0000-4000-8000-0000000000c1",
+      } as never);
+      const compacted = yield* finish(updated, 3);
+      assert.equal(compacted.nativeMetadata?.claudeInstructionDigests?.lead, current);
+      assert.notInclude(yield* turn(updated, compacted, 4), "vzn_instructions");
+      const last = yield* finish(updated, 4);
+
+      // Another restart on the same build has nothing to say.
+      const again = yield* make();
+      assert.notInclude(yield* turn(again, last, 5), "vzn_instructions");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("sends the model id Claude Code reported for the selected catalog model", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -35,7 +35,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  LEAD_SCREENSHOT_MAX_BYTES,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -469,6 +475,132 @@ describe("AssetAccess", () => {
           expect(error._tag).toBe("AssetPreviewTypeValidationError");
         }
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "serves a lead's screenshot only from inside the thread's checkout, as an image",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-lead-screenshot-" });
+        const root = path.join(directory, "checkout");
+        const folder = path.join(directory, "folder");
+        yield* fs.makeDirectory(path.join(root, "reports"), { recursive: true });
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFile(path.join(root, "reports/x.png"), screenshotPng);
+        yield* fs.writeFile(path.join(folder, "y.png"), screenshotPng);
+        yield* fs.writeFile(path.join(directory, "outside.png"), screenshotPng);
+        yield* fs.writeFileString(path.join(root, "secret.txt"), "private bytes");
+        yield* fs.writeFileString(path.join(root, "text.png"), "private bytes");
+        yield* fs.writeFileString(path.join(root, "drawing.svg"), "<svg></svg>");
+        const big = new Uint8Array(LEAD_SCREENSHOT_MAX_BYTES + 1);
+        big.set(screenshotPng);
+        yield* fs.writeFile(path.join(root, "big.png"), big);
+        yield* fs.symlink(path.join(directory, "outside.png"), path.join(root, "escape.png"));
+        yield* fs.symlink(directory, path.join(root, "up"));
+        yield* fs.symlink(path.join(root, "secret.txt"), path.join(root, "disguised.png"));
+        const issue = (file: string, workspaceRoot: string | null = root) =>
+          issueAssetUrl({
+            resource: {
+              _tag: "lead-screenshot",
+              threadId: ThreadId.make("lead"),
+              path: file,
+            },
+            leadScreenshot: workspaceRoot === null ? null : { workspaceRoot, relativePath: file },
+          });
+        const open = (relativeUrl: string) => {
+          const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const separator = suffix.indexOf("/");
+          return resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+        };
+
+        const issued = yield* issue("reports/x.png");
+        expect(yield* open(issued.relativeUrl)).toMatchObject({
+          kind: "file",
+          path: yield* fs.realPath(path.join(root, "reports/x.png")),
+          mimeType: "image/png",
+        });
+        const inFolder = yield* issue("y.png", folder);
+        expect(yield* open(inFolder.relativeUrl)).toMatchObject({ kind: "file" });
+        // Small on disk, far too many pixels: the width and height in the PNG's header.
+        const bomb = Uint8Array.from(screenshotPng);
+        new DataView(bomb.buffer).setUint32(16, 30_000);
+        new DataView(bomb.buffer).setUint32(20, 30_000);
+        yield* fs.writeFile(path.join(root, "bomb.png"), bomb);
+        // A 1x1 GIF whose only frame is 30000x30000, past the part read for a header.
+        const gif = (...size: ReadonlyArray<number>) =>
+          Uint8Array.from([
+            ...new TextEncoder().encode("GIF89a"),
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            ...Array.from({ length: 2000 }, () => [
+              0x21,
+              0xfe,
+              255,
+              ...Array.from({ length: 255 }, () => 65),
+              0,
+            ]).flat(),
+            0x2c,
+            0,
+            0,
+            0,
+            0,
+            ...size,
+            0,
+            2,
+            1,
+            0,
+            0,
+            0x3b,
+          ]);
+        for (const name of ["frames.gif", "frames.png"]) {
+          yield* fs.writeFile(path.join(root, name), gif(0x30, 0x75, 0x30, 0x75));
+        }
+        yield* fs.writeFile(path.join(root, "small.gif"), gif(1, 0, 1, 0));
+        const smallGif = yield* issue("small.gif");
+        expect(yield* open(smallGif.relativeUrl)).toMatchObject({ kind: "file" });
+
+        for (const file of [
+          path.join(root, "reports/x.png"),
+          "../outside.png",
+          "reports/../../outside.png",
+          "escape.png",
+          "up/outside.png",
+          "disguised.png",
+          "text.png",
+          "drawing.svg",
+          "big.png",
+          "bomb.png",
+          "frames.gif",
+          "frames.png",
+          "secret.txt",
+          "missing.png",
+          "https://example.com/x.png",
+        ]) {
+          const error = yield* issue(file).pipe(Effect.flip);
+          expect(
+            ["AssetWorkspaceAssetNotFoundError", "AssetPreviewTypeValidationError"],
+            file,
+          ).toContain(error._tag);
+        }
+        // A thread outside the project has no location.
+        const none = yield* issue("reports/x.png", null).pipe(Effect.flip);
+        expect(none._tag).toBe("AssetWorkspaceAssetNotFoundError");
+
+        // The URL stops working when its file is replaced by a link or grows past the cap.
+        const target = path.join(root, "reports/x.png");
+        yield* fs.writeFile(target, big);
+        expect(yield* open(issued.relativeUrl)).toBeNull();
+        yield* fs.remove(target);
+        yield* fs.symlink(path.join(directory, "outside.png"), target);
+        expect(yield* open(issued.relativeUrl)).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect.skipIf(!symlinksSupported)(

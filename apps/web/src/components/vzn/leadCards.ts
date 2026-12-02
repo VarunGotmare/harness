@@ -1,149 +1,11 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { isSafeReportPath } from "@t3tools/shared/leadBlocks";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
 
-/**
- * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
- * finished, a decision that needs the user, a few numbers, or a report file to open. Anything
- * malformed stays text.
- */
+import { extractStatusBlock } from "./statusList";
 
 /** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
 const CARD_FENCE = "vzn-card";
 const MAX_CARDS = 6;
-
-// Plain text only: one line, no angle brackets, so the lead's words never read as markup.
-const PlainLine = (max: number) =>
-  Schema.String.check(
-    Schema.isTrimmed(),
-    Schema.isMinLength(1),
-    Schema.isMaxLength(max),
-    Schema.isPattern(/^[^\r\n<>]*$/),
-  );
-
-const PullRequestUrl = PlainLine(400).check(
-  Schema.isPattern(/^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+\/?$/),
-);
-
-// An https page on github.com itself, in one of a few shapes; see parseGitHubLink.
-const GitHubLink = PlainLine(400).check(
-  Schema.makeFilter((value) => parseGitHubLink(value) !== null || "a github.com link"),
-);
-
-const ThreadIdField = PlainLine(200);
-
-const HandoffCard = Schema.Struct({
-  type: Schema.Literal("handoff"),
-  items: Schema.Array(
-    Schema.Struct({
-      agent: PlainLine(60),
-      task: PlainLine(160),
-      threadId: Schema.optional(ThreadIdField),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
-});
-
-const DoneCard = Schema.Struct({
-  type: Schema.Literal("done"),
-  threadId: Schema.optional(ThreadIdField),
-  result: PlainLine(240),
-  pr: Schema.optional(PullRequestUrl),
-  link: Schema.optional(GitHubLink),
-});
-
-const NeedsYouCard = Schema.Struct({
-  type: Schema.Literal("needs_you"),
-  threadId: Schema.optional(ThreadIdField),
-  question: PlainLine(240),
-  options: Schema.Array(PlainLine(60)).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
-  link: Schema.optional(GitHubLink),
-});
-
-const StatCard = Schema.Struct({
-  type: Schema.Literal("stat"),
-  title: Schema.optional(PlainLine(80)),
-  items: Schema.Array(Schema.Struct({ label: PlainLine(40), value: PlainLine(24) })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(6),
-  ),
-});
-
-// A .md or .html file in the project or Space folder; see isSafeReportPath.
-const ReportPath = Schema.String.check(
-  Schema.makeFilter((value) => isSafeReportPath(value) || "a report path inside the project"),
-);
-
-const ReportCard = Schema.Struct({
-  type: Schema.Literal("report"),
-  title: PlainLine(80),
-  summary: PlainLine(240),
-  path: ReportPath,
-});
-
-const LeadCardSchema = Schema.Union([HandoffCard, DoneCard, NeedsYouCard, StatCard, ReportCard]);
-export type LeadCard = typeof LeadCardSchema.Type;
-
-const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
-
-const isThreadId = Schema.is(ThreadIdField);
-const isPullRequestUrl = Schema.is(PullRequestUrl);
-const isGitHubLink = Schema.is(GitHubLink);
-const isStatTitle = Schema.is(PlainLine(80));
-
-/** Each card type's optional fields and the check each must pass to stay on the card. */
-const OPTIONAL_FIELDS: Readonly<
-  Record<string, Readonly<Record<string, (value: unknown) => boolean>>>
-> = {
-  done: { threadId: isThreadId, pr: isPullRequestUrl, link: isGitHubLink },
-  needs_you: { threadId: isThreadId, link: isGitHubLink },
-  stat: { title: isStatTitle },
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function withoutInvalid(
-  value: Record<string, unknown>,
-  fields: Readonly<Record<string, (value: unknown) => boolean>>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(value)) {
-    const check = fields[key];
-    if (check === undefined || check(field)) out[key] = field;
-  }
-  return out;
-}
-
-/**
- * Drops optional fields that fail their own check, so one bad `pr` or `threadId` never turns the
- * whole card back into code; a missing or bad required field still does. A GitHub page the lead
- * put in `pr` (a release, say) moves to `link` when that is free.
- */
-export function dropInvalidOptionalFields(value: unknown): unknown {
-  if (!isRecord(value) || typeof value.type !== "string") return value;
-  if (value.type === "handoff") {
-    return Array.isArray(value.items)
-      ? {
-          ...value,
-          items: value.items.map((item) =>
-            isRecord(item) ? withoutInvalid(item, { threadId: isThreadId }) : item,
-          ),
-        }
-      : value;
-  }
-  const fields = OPTIONAL_FIELDS[value.type];
-  if (fields === undefined) return value;
-  const out = withoutInvalid(value, fields);
-  if (
-    value.type === "done" &&
-    out.pr === undefined &&
-    out.link === undefined &&
-    isGitHubLink(value.pr)
-  ) {
-    out.link = value.pr;
-  }
-  return out;
-}
 
 const CARD_BLOCKS = new RegExp(
   "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
@@ -164,17 +26,30 @@ export function extractLeadCards(text: string): {
     } catch {
       return block;
     }
-    return Option.match(decodeCard(dropInvalidOptionalFields(parsed)), {
-      onNone: () => block,
-      onSome: (card) => {
-        cards.push(card);
-        return "";
-      },
-    });
+    const card = decodeLeadCard(parsed);
+    if (card === null) return block;
+    cards.push(card);
+    return "";
   });
   return cards.length === 0
     ? { cards, text }
     : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
+}
+
+/**
+ * What the copy button gives for a reply whose blocks were drawn: readable lines for each block
+ * shown as a card, and every other block as it was written.
+ */
+export function leadReplyForCopy(text: string): string {
+  const { status, text: withoutStatus } = extractStatusBlock(text);
+  let statusLeft = status === null ? 0 : 1;
+  let cardsLeft = extractLeadCards(withoutStatus).cards.length;
+  return leadBlocksToMarkdown(text, (block) => {
+    if (/^[ \t]*```[ \t]*vzn-status/.test(block)) return statusLeft-- > 0;
+    if (cardsLeft === 0 || extractLeadCards(block).cards.length === 0) return false;
+    cardsLeft -= 1;
+    return true;
+  });
 }
 
 /** "owner/repo#57" for a pull request link, so the card always says which repository it means. */
@@ -183,198 +58,23 @@ export function pullRequestLabel(url: string): string | null {
   return match === null ? null : `${match[1]}#${match[2]}`;
 }
 
-export type GitHubLinkKind =
-  | "release"
-  | "releases"
-  | "tree"
-  | "tags"
-  | "commit"
-  | "commits"
-  | "run"
-  | "pull"
-  | "issue"
-  | "compare"
-  | "repo";
-
-export interface GitHubLinkTarget {
-  readonly kind: GitHubLinkKind;
-  /** Plain `[A-Za-z0-9._/-]` text for the label, or null when the URL's own text is not. */
-  readonly name: string | null;
-  readonly repo: string;
-}
-
-// GitHub's own top-level pages, never a repository owner.
-const RESERVED_OWNERS = new Set([
-  "about",
-  "account",
-  "api",
-  "apps",
-  "auth",
-  "blog",
-  "codespaces",
-  "collections",
-  "contact",
-  "copilot",
-  "customer-stories",
-  "dashboard",
-  "discussions",
-  "downloads",
-  "edu",
-  "enterprise",
-  "events",
-  "explore",
-  "features",
-  "github-copilot",
-  "home",
-  "issues",
-  "join",
-  "login",
-  "logout",
-  "marketplace",
-  "mobile",
-  "new",
-  "nonprofit",
-  "notifications",
-  "oauth",
-  "open-source",
-  "orgs",
-  "organizations",
-  "packages",
-  "pricing",
-  "pulls",
-  "readme",
-  "resources",
-  "search",
-  "security",
-  "sessions",
-  "session",
-  "settings",
-  "shop",
-  "signup",
-  "site",
-  "solutions",
-  "sponsors",
-  "stars",
-  "status",
-  "team",
-  "teams",
-  "topics",
-  "trending",
-  "users",
-  "watching",
-]);
-
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-const REPO = /^[A-Za-z0-9._-]{1,100}$/;
-// A path segment in a ref, tag or range: unreserved characters and %XX escapes only.
-const SEGMENT = /^(?:[A-Za-z0-9._~+-]|%[0-9A-Fa-f]{2})+$/;
-const LABEL_TEXT = /^[A-Za-z0-9._/-]+$/;
-
-/**
- * A github.com link in one of these shapes, else null: owner/repo, releases, releases/tag/X,
- * tags, tree/X, commit/SHA, commits/X, actions/runs/N, pull/N, issues/N, compare/X. The URL must
- * already be in canonical form (no `.`/`..` segments, encoded or not, no query or fragment, no
- * credentials or port), so what the label says is where the link goes.
- */
-function parseGitHubLink(url: string): GitHubLinkTarget | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  if (
-    parsed.href !== url ||
-    parsed.protocol !== "https:" ||
-    parsed.host !== "github.com" ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    url.includes("?") ||
-    url.includes("#")
-  ) {
-    return null;
-  }
-  const parts = parsed.pathname.slice(1).replace(/\/$/, "").split("/");
-  for (const part of parts) {
-    if (!SEGMENT.test(part)) return null;
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(part);
-    } catch {
-      return null;
-    }
-    if (decoded === "." || decoded === ".." || /[/\\\p{C}]/u.test(decoded)) return null;
-  }
-  const [owner, repoName, kind, ...rest] = parts;
-  if (owner === undefined || repoName === undefined) return null;
-  if (!OWNER.test(owner) || RESERVED_OWNERS.has(owner.toLowerCase()) || !REPO.test(repoName)) {
-    return null;
-  }
-  const repo = `${owner}/${repoName}`;
-  const labelText = (segments: ReadonlyArray<string>) => {
-    const text = segments.join("/");
-    return LABEL_TEXT.test(text) ? text : null;
-  };
-  const target = (k: GitHubLinkKind, name: string | null): GitHubLinkTarget => ({
-    kind: k,
-    name,
-    repo,
-  });
-  const [first, second] = rest;
-  switch (kind) {
-    case undefined:
-      return target("repo", repo);
-    case "releases":
-      if (rest.length === 0) return target("releases", null);
-      return first === "tag" && rest.length > 1
-        ? target("release", labelText(rest.slice(1)))
-        : null;
-    case "tags":
-      return rest.length === 0 ? target("tags", null) : null;
-    case "tree":
-      return rest.length > 0 ? target("tree", labelText(rest)) : null;
-    case "commit":
-      return rest.length === 1 && first !== undefined && /^[0-9a-f]{7,40}$/i.test(first)
-        ? target("commit", first.slice(0, 7))
-        : null;
-    case "commits":
-      return rest.length > 0 ? target("commits", labelText(rest)) : null;
-    case "actions":
-      return rest.length === 2 &&
-        first === "runs" &&
-        second !== undefined &&
-        /^\d{1,20}$/.test(second)
-        ? target("run", second)
-        : null;
-    case "pull":
-      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
-        ? target("pull", first)
-        : null;
-    case "issues":
-      return rest.length === 1 && first !== undefined && /^\d{1,10}$/.test(first)
-        ? target("issue", first)
-        : null;
-    case "compare":
-      return rest.length > 0 ? target("compare", labelText(rest)) : null;
-    default:
-      return null;
-  }
-}
-
-/**
- * What a GitHub link points at, for a short name such as "Release v0.5.11", "Commit abc1234" or
- * "Run 4671…". Null for anything not an allowed GitHub link.
- */
-export function gitHubLinkTarget(url: string): GitHubLinkTarget | null {
-  return isGitHubLink(url) ? parseGitHubLink(url) : null;
-}
-
 /**
  * Merge and Review act on a pull request only when the card's thread has it linked and open; a
  * URL the lead merely wrote, from any host or repository, gets no buttons.
  */
 export function pullRequestActionable(linkedState: string | null): boolean {
   return linkedState === "open";
+}
+
+/** A before and after pair, in that order, or null when the images are not exactly that. */
+export function beforeAfterPair<T extends { readonly label: string }>(
+  items: ReadonlyArray<T>,
+): readonly [T, T] | null {
+  if (items.length !== 2) return null;
+  const labelled = (label: string) => items.find((item) => item.label.toLowerCase() === label);
+  const before = labelled("before");
+  const after = labelled("after");
+  return before === undefined || after === undefined ? null : [before, after];
 }
 
 /** The message a Done card's Merge or Review button sends to the lead. */
