@@ -10,6 +10,9 @@ const INERT = [
   /^\.(agents|cursor|vscode|devcontainer|macroscope|repos)\//,
   /^[^/]+\.md$/,
   /^LICENSE$/,
+  // GitHub's issue forms, PR template, readme images and triage lists; no job reads them.
+  /^\.github\/(ISSUE_TEMPLATE|readme)\//,
+  /^\.github\/[^/]+\.(md|td)$/,
 ];
 
 // Shared test setup and vendored mobile dependencies affect every package.
