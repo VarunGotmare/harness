@@ -381,7 +381,6 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
 }
 
 const VERDICT_BADGE = {
-  approve: "success",
   changes: "warning",
   blocked: "error",
   none: "secondary",
@@ -406,9 +405,15 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
     blocked: gt("Blocked", { $context: "an agent's review verdict" }),
   };
   const verdictLabel = verdict === undefined ? gt("No clear verdict") : verdictLabels[verdict];
-  // Never green over a serious finding, whatever the verdict says.
+  // Green only when the agent counted no serious finding, whatever the verdict says.
   const tone =
-    verdict === "approve" && (high ?? 0) > 0 ? "warning" : VERDICT_BADGE[verdict ?? "none"];
+    verdict !== "approve"
+      ? VERDICT_BADGE[verdict ?? "none"]
+      : (high ?? 0) > 0 || (medium ?? 0) > 0
+        ? "warning"
+        : high === 0 && medium === 0
+          ? "success"
+          : "secondary";
   const counts = [
     high === undefined ? null : { key: "high", text: gt("{count} high", { count: high }) },
     medium === undefined ? null : { key: "medium", text: gt("{count} medium", { count: medium }) },

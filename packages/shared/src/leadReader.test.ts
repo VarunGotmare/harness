@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { leadBlocksToMarkdown } from "./leadBlocks.ts";
 import { LEAD_CARD_FIELDS, LEAD_CARD_LIMITS as L, decodeLeadCard } from "./leadCards.ts";
-import { leadReplyText, readLeadReply } from "./leadReader.ts";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
+import { leadReplyCards, leadReplyText, readLeadReply } from "./leadReader.ts";
 import { REAL_LEAD_BLOCKS } from "./leadReader.fixture.ts";
+import { OperationCounter } from "./operationCounter.ts";
 import { stopIfStuck } from "./stopIfStuck.ts";
 
 const fence = (body: unknown, name = "vzn-card") =>
@@ -223,8 +229,8 @@ describe("repairs", () => {
   it("finds a block however its fence is written", () => {
     const body = JSON.stringify(GOOD.done);
     for (const text of [
-      `\`\`\`vzn-card ${body}\`\`\``,
       `\`\`\`vzn-card\n${body}\`\`\``,
+      `\`\`\`vzn-card ${body}\n\`\`\``,
       `~~~vzn-card\n${body}\n~~~`,
       `\`\`\`\`vzn-card\n${body}\n\`\`\`\``,
       `\`\`\`vzn-card\r\n${body}\r\n\`\`\`\r\n`,
@@ -280,6 +286,118 @@ describe("repairs", () => {
     }
   });
 
+  it.each([
+    ["an HTML comment", "<!--\n", "\n-->"],
+    ["an HTML comment with blank lines", "<!--\n\n", "\n\n-->"],
+    ["<pre>", "<pre>\n", "\n</pre>"],
+    ["<pre><code>", "<pre><code>\n\n", "\n\n</code></pre>"],
+    ["<details>", "<details>\n<summary>Old</summary>\n\n", "\n\n</details>"],
+    ["<details> in a line", "Old: <details>\n\n", "\n\n</details>"],
+    ["<blockquote>", "<blockquote>\n\n", "\n\n</blockquote>"],
+    ["<script>", "<script>\n", "\n</script>"],
+    ["an open code block", "```\ncode\n\n", ""],
+    ["a code block with an indented close", "~~~\ncode\n    ~~~\n", ""],
+    ["display math", "$$\n", "\n$$"],
+  ])("shows a card in %s as words", (_, before, after) => {
+    const text = `${before}${fence(GOOD.needs_you).replaceAll("```", after === "" && before.startsWith("```") ? "~~~" : "```")}${after}`;
+    const shown = JSON.stringify(readLeadReply(text).parts);
+    expect(leadReplyCards(text)).toEqual([]);
+    expect(shown).toContain("Merge?");
+    expect(shown).not.toMatch(/vzn-card|\\"options/);
+  });
+
+  it("shows a card that is indented like code, or in a footnote, as words", () => {
+    for (const indent of ["    ", "\t", "  \t"]) {
+      for (const first of ["", "Text\n\n", "[^1]: Note\n\n"]) {
+        const text = `${first}${fence(GOOD.needs_you)
+          .split("\n")
+          .map((row) => indent + row)
+          .join("\n")}`;
+        const shown = JSON.stringify(readLeadReply(text).parts);
+        expect(leadReplyCards(text), text).toEqual([]);
+        expect(shown, text).toContain("Merge?");
+        expect(shown, text).not.toMatch(/vzn-card|\\"options/);
+      }
+    }
+  });
+
+  it("keeps its own cards after HTML that ended and after ordinary code", () => {
+    for (const before of [
+      "<!-- note -->\n\n",
+      "<details>\nOld\n\n</details>\n\n",
+      "Use `<details>` here.\n\n",
+      "```sh\nls\n```\n",
+      "1. One\n   ```sh\n   ls\n   ```\n2. Two\n\n",
+      "> Quote\n",
+      "| a | b |\n| - | - |\n| 1 | 2 |\n",
+      "$$\nx\n$$\n",
+    ]) {
+      expect(leadReplyCards(before + fence(GOOD.done)), before).toEqual([GOOD.done]);
+    }
+  });
+
+  it("shows a live card only where Markdown has a fenced block of its own", () => {
+    const pieces = [
+      "> ",
+      "- ",
+      "1. ",
+      "2) ",
+      "  ",
+      "    ",
+      "\t",
+      "\n",
+      "\n\n",
+      "text\n",
+      "[^1]: n\n",
+      "---\n",
+      "<!--\n",
+      "-->\n",
+      "<pre>\n",
+      "</pre>\n",
+      "<b>\n",
+      "<details>\n",
+      "</details>\n",
+      "```\n",
+      "````md\n",
+      "~~~\n",
+      "    ```\n",
+      "``` a`b\n",
+      "$$\n",
+      "\\[\n",
+      "\r\n",
+      "\r",
+      `${fence(GOOD.needs_you)}\n`,
+      `${fence(GOOD.done, "vzn-card")}`,
+      "```vzn-card\n",
+      `${JSON.stringify(GOOD.done)}\n`,
+    ];
+    const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+    let seed = 7;
+    const random = (max: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % max;
+    };
+    for (let run = 0; run < 3_000; run += 1) {
+      const text = Array.from({ length: 2 + random(9) }, () => pieces[random(pieces.length)]).join(
+        "",
+      );
+      let root;
+      try {
+        root = markdown.parse(text);
+      } catch {
+        // The math extension fails on some cut-off blocks.
+        continue;
+      }
+      const own = root.children.filter((node) => node.type === "code" && node.lang === "vzn-card");
+      const { parts } = readLeadReply(text);
+      const live = parts.filter((part) => part.kind === "card");
+      expect(live.length, JSON.stringify(text)).toBeLessThanOrEqual(own.length);
+      const said = own.map((node) => ("value" in node ? node.value : "")).join("\n");
+      for (const part of live)
+        expect(said, JSON.stringify(text)).toContain(JSON.stringify(part.card));
+    }
+  });
+
   it("shows a misnamed block as words", () => {
     const body = JSON.stringify(GOOD.done);
     for (const name of [
@@ -291,9 +409,14 @@ describe("repairs", () => {
       "json vzn-card",
       "{vzn-card}",
       ".vzn-card",
-      "json",
-      "JSON",
-      "",
+      "vzn:card",
+      "vzn.card",
+      "vzn",
+      "vzn-done",
+      "vzn-card-done",
+      "lang-vzn-card",
+      "card",
+      "done",
     ]) {
       const { parts, issues } = readLeadReply(`Hi\n\n${fence(body, name)}\n\nBye`);
       expect(
@@ -305,10 +428,10 @@ describe("repairs", () => {
       expect(issues.length, name).toBeGreaterThan(0);
     }
     for (const text of [
-      `Here: ${fence(body)}`,
+      `\`\`\`vzn-card ${body}\`\`\``,
+      `vzn-card: ${body}`,
+      `vzn-card ${body}`,
       `Here it is: \`\`\`vzn-card ${body}\`\`\``,
-      body,
-      JSON.stringify(GOOD.done, null, 2),
     ]) {
       const { parts } = readLeadReply(text);
       expect(JSON.stringify(parts.at(-1)), text).toContain("Fixed.");
@@ -319,6 +442,14 @@ describe("repairs", () => {
 
   it("leaves JSON and code the user asked for alone", () => {
     for (const text of [
+      ...["json", "JSON", "", "js"].map((name) => fence(GOOD.done, name)),
+      fence({ type: "stat", items: [{ label: "a", value: "1" }] }, "json"),
+      JSON.stringify(GOOD.done),
+      JSON.stringify(GOOD.done, null, 2),
+      '{"type":"done","result":"ok"}',
+      fence("type: done", "card"),
+      fence("a -> b", "vzn"),
+      fence({ name: "x" }, "status"),
       fence({ type: "done" }, "json"),
       fence({ type: "button", label: "Save" }, "json"),
       fence({ type: "done", result: "ok", id: 7 }, "json"),
@@ -332,6 +463,13 @@ describe("repairs", () => {
     ]) {
       expect(readLeadReply(text).parts, text).toEqual([{ kind: "text", text }]);
     }
+  });
+
+  it("strips quotes and braces around the words", () => {
+    expect(readLeadReply(fence(`" ${JSON.stringify(GOOD.done)}`)).parts).toEqual([
+      { kind: "card", card: GOOD.done, more: [] },
+    ]);
+    expect(only({ ...GOOD.done, "Res{ult": "Yes" })).toMatchObject({ more: ["Res ult: Yes"] });
   });
 
   it("strips what is left of JSON it had to guess", () => {
@@ -429,51 +567,114 @@ describe("streaming", () => {
 describe("speed", () => {
   const body = JSON.stringify(GOOD.needs_you);
   const tick = "```";
-  const CASES: Readonly<Record<string, string>> = {
-    "list markers": "- ".repeat(30_000),
-    "quote markers": "> ".repeat(30_000),
-    "mixed markers": "> - 1. ".repeat(10_000),
-    "tight quotes": ">".repeat(60_000),
-    tabs: "-\t".repeat(30_000),
-    spaces: `${" ".repeat(60_000)}x`,
-    "spaces in JSON": `${tick}vzn-card\n{"type":${" ".repeat(60_000)}`,
-    backticks: "`".repeat(60_000),
-    "backtick lines": `${tick}\n`.repeat(15_000),
-    "backtick runs": "``` ".repeat(15_000),
-    "growing fences": Array.from({ length: 300 }, (_, n) => "`".repeat(n + 3)).join("\n"),
-    "shrinking fences": Array.from({ length: 300 }, (_, n) => `${"~".repeat(303 - n)}a`).join("\n"),
-    "quoted unclosed": `> ${tick}js\n`.repeat(6_000),
-    "alternating quotes": `> ${tick}js\n>> ${tick}js\n`.repeat(3_000),
-    "unclosed cards": `${tick}vzn-card\n{"type":"done"\n`.repeat(2_500),
-    "unclosed names": `${tick}vzn-card\n`.repeat(6_000),
-    "cards on one line": `${tick}vzn-card {} `.repeat(4_000),
-    "closed cards": `${tick}vzn-card\n${body}\n${tick}\n`.repeat(700),
-    "inline cards": `x ${tick}vzn-card {}\n`.repeat(4_000),
-    "bare braces": "{\n".repeat(30_000),
-    "bare types": '{"type":"done",\n'.repeat(4_000),
-    "open braces": `${tick}vzn-card\n${"{[".repeat(30_000)}`,
-    quotes: `${tick}vzn-card\n{${'"'.repeat(60_000)}`,
-    escapes: `${tick}vzn-card\n{"a":"${"\\".repeat(60_000)}`,
-    commas: `${tick}vzn-card\n[${",".repeat(60_000)}`,
-    colons: `${tick}vzn-card\n{${": ".repeat(30_000)}`,
-    "closing braces": `${tick}vzn-card ${`}${tick}`.repeat(15_000)}x`,
-    newlines: `${tick}vzn-card\n${"\n ".repeat(30_000)}x`,
-    values: `${tick}vzn-card\n${"{}".repeat(30_000)}`,
-    "many vzn": "vzn-card ".repeat(7_000),
-    "long link": `${tick}vzn-card\n{"type":"done","result":"a","pr":"https://${"a/pull/1".repeat(7_000)}x"}\n${tick}`,
-    joiners: `${tick}vzn-card\n{"type":"done","result":"${"\u200d".repeat(50_000)}"}\n${tick}`,
+  const CASES: Readonly<Record<string, (size: number) => string>> = {
+    "list markers": (n) => "- ".repeat(n / 2),
+    "quote markers": (n) => "> ".repeat(n / 2),
+    "mixed markers": (n) => "> - 1. ".repeat(n / 7),
+    "tight quotes": (n) => ">".repeat(n),
+    "nested lists": (n) =>
+      Array.from({ length: n ** 0.5 }, (_, i) => `${" ".repeat(i)}- a`).join("\n"),
+    "deep quoted lines": (n) => `${"> ".repeat(19)}a\n`.repeat(n / 40),
+    "blank lines in lists": (n) => `${"- ".repeat(19)}a\n${"\n".repeat(n)}`,
+    lists: (n) => "- a\n".repeat(n / 4),
+    tables: (n) => `${"|a".repeat(n / 4)}\n${"|-".repeat(n / 4)}\n`,
+    "table rows": (n) => "a|b\n-|-\n".repeat(n / 8),
+    links: (n) => "[a](".repeat(n / 4),
+    tags: (n) => "<a ".repeat(n / 3),
+    "tag lines": (n) => `<a${" b=c".repeat(240)}\n`.repeat(n / 963),
+    "open quotes in tags": (n) => `<a${" b='".repeat(240)}\n`.repeat(n / 963),
+    "spaces in tags": (n) => `<a${" ".repeat(960)}\n`.repeat(n / 963),
+    comments: (n) => "x <!-- ".repeat(n / 7),
+    "HTML blocks": (n) => "<div>\n\n".repeat(n / 7),
+    emphasis: (n) => "*a _b ".repeat(n / 6),
+    dollars: (n) => "$$ a ".repeat(n / 5),
+    "math blocks": (n) => "$$\n".repeat(n / 3),
+    brackets: (n) => "\\[ \\( ".repeat(n / 6),
+    footnotes: (n) => "[^a]: x\n".repeat(n / 8),
+    tabs: (n) => "-\t".repeat(n / 2),
+    spaces: (n) => `${" ".repeat(n)}x`,
+    "spaces in JSON": (n) => `${tick}vzn-card\n{"type":${" ".repeat(n)}`,
+    backticks: (n) => "`".repeat(n),
+    "backtick lines": (n) => `${tick}\n`.repeat(n / 4),
+    "backtick runs": (n) => "``` ".repeat(n / 4),
+    "growing fences": (n) =>
+      Array.from({ length: n ** 0.5 }, (_, i) => "`".repeat(i + 3)).join("\n"),
+    "shrinking fences": (n) =>
+      Array.from({ length: n ** 0.5 }, (_, i) => `${"~".repeat(n ** 0.5 + 3 - i)}a`).join("\n"),
+    "quoted unclosed": (n) => `> ${tick}js\n`.repeat(n / 8),
+    "quoted fences with a backtick": (n) => `> ${tick}a\`\n`.repeat(n / 8),
+    "alternating quotes": (n) => `> ${tick}js\n>> ${tick}js\n`.repeat(n / 18),
+    "unclosed cards": (n) => `${tick}vzn-card\n{"type":"done"\n`.repeat(n / 26),
+    "unclosed names": (n) => `${tick}vzn-card\n`.repeat(n / 12),
+    "cards on one line": (n) => `${tick}vzn-card {} `.repeat(n / 15),
+    "closed cards": (n) => `${tick}vzn-card\n${body}\n${tick}\n`.repeat(n / 90),
+    "inline cards": (n) => `x ${tick}vzn-card {}\n`.repeat(n / 17),
+    "unclosed inline cards": (n) => `a ${tick}vzn-card {\n\n`.repeat(n / 18),
+    "named braces": (n) => "vzn-card {".repeat(n / 10),
+    "bare braces": (n) => "{\n".repeat(n / 2),
+    "bare types": (n) => '{"type":"done",\n'.repeat(n / 16),
+    "open braces": (n) => `${tick}vzn-card\n${"{[".repeat(n / 2)}`,
+    quotes: (n) => `${tick}vzn-card\n{${'"'.repeat(n)}`,
+    escapes: (n) => `${tick}vzn-card\n{"a":"${"\\".repeat(n)}`,
+    commas: (n) => `${tick}vzn-card\n[${",".repeat(n)}`,
+    "commas in text": (n) => `${tick}vzn-card\n{"type":"done","result":"a${",".repeat(n)}b`,
+    "colons in text": (n) => `${tick}vzn-card\n{"type":"done","result":"a${":".repeat(n)}b`,
+    colons: (n) => `${tick}vzn-card\n{${": ".repeat(n / 2)}`,
+    "closing braces": (n) => `${tick}vzn-card ${`}${tick}`.repeat(n / 4)}x`,
+    newlines: (n) => `${tick}vzn-card\n${"\n ".repeat(n / 2)}x`,
+    values: (n) => `${tick}vzn-card\n${"{}".repeat(n / 2)}`,
+    lists_in_card: (n) => `${tick}vzn-card\n[${'{"type":"done"},'.repeat(n / 16)}`,
+    "many vzn": (n) => "vzn-card ".repeat(n / 9),
+    "long link": (n) =>
+      `${tick}vzn-card\n{"type":"done","result":"a","pr":"https://${"a/pull/1".repeat(n / 8)}x"}\n${tick}`,
+    joiners: (n) => `${tick}vzn-card\n{"type":"done","result":"${"\u200d".repeat(n)}"}\n${tick}`,
   };
+  // Some shapes only show next to a block that turns the reader on.
+  const withCard = (text: string) => [
+    `${fence(GOOD.done)}\n${text}`,
+    `${text}\n${fence(GOOD.done)}`,
+  ];
 
-  it.each(Object.entries(CASES))(
-    "reads a reply with %s in time that grows with its length",
-    (_, text) => {
-      for (const whole of [text, `${fence(GOOD.done)}\n${text}`, `${text}\n${fence(GOOD.done)}`]) {
-        for (const streaming of [false, true])
-          stopIfStuck(() => readLeadReply(whole, { streaming }));
-        stopIfStuck(() => leadBlocksToMarkdown(whole));
+  it("does twice the work for twice the text", async () => {
+    using counter = new OperationCounter();
+    vi.resetModules();
+    // Only code that is loaded while counting is counted.
+    const reader = await import("./leadReader.ts");
+    const blocks = await import("./leadBlocks.ts");
+    const count = (text: string) =>
+      counter.count(() => {
+        reader.readLeadReply(text);
+        reader.readLeadReply(text, { streaming: true });
+        blocks.leadBlocksToMarkdown(text);
+      });
+    for (const [name, make] of Object.entries(CASES)) {
+      for (const at of [0, 1]) {
+        const [small, middle, large] = [4_000, 8_000, 16_000].map((size) =>
+          count(withCard(make(size))[at] ?? ""),
+        ) as [number, number, number];
+        // Linear adds twice as much each time; a square adds four times.
+        const growth = (large - middle) / Math.max(middle - small, 2_000);
+        expect(growth, `${name} ${small} ${middle} ${large}`).toBeLessThan(2.5);
       }
-    },
-  );
+    }
+  });
+
+  it("notices work that grows with the square of the text", () => {
+    using counter = new OperationCounter();
+    const square = (size: number) =>
+      counter.count(() => {
+        let steps = 0;
+        for (let a = 0; a < size; a += 1) for (let b = 0; b < size; b += 1) steps += 1;
+        return steps;
+      });
+    expect(square(200) / square(100)).toBeGreaterThan(3.5);
+  });
+
+  it.each(Object.entries(CASES))("is not stuck on a long reply of %s", (_, make) => {
+    for (const text of [make(160_000), ...withCard(make(60_000))]) {
+      for (const streaming of [false, true]) stopIfStuck(() => readLeadReply(text, { streaming }));
+    }
+  });
 
   it("reads the line that froze a chat", () => {
     for (const pairs of ["- ", "> ", "* ", "1. "]) {

@@ -429,21 +429,32 @@ it("shows an agent's review as its own word, with no merge button", async () => 
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
-it("never shows a review with a high finding in green", async () => {
+it("shows a review in green only when it counted no high or medium finding", async () => {
   const review = { type: "review", reviewer: "a", summary: "s", verdict: "approve" } as const;
   await using _screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
         sourceId="reply"
         cards={[
-          { ...review, high: 1 },
+          review,
           { ...review, high: 0 },
+          { ...review, medium: 0 },
+          { ...review, high: 1, medium: 0 },
+          { ...review, high: 0, medium: 1 },
+          { ...review, high: 0, medium: 0 },
         ]}
       />
     </TimelineRowCtx.Provider>,
   );
   const badges = [...document.querySelectorAll('[data-lead-card="review"] [data-slot="badge"]')];
-  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([false, true]);
+  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+  ]);
 });
 
 it("folds a release's changes", async () => {
