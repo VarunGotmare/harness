@@ -12,6 +12,8 @@ export interface SpaceOutput {
   /** When it was made or last changed, in ms. */
   readonly at: number;
   readonly threadId: string;
+  /** The key a pin saved before pages had a `root` is stored under. */
+  readonly oldPinKey?: string | undefined;
 }
 
 /** A report file in the Space's folder at `root`, as an output opened beside `threadRef`. */
@@ -51,13 +53,28 @@ export function mergeSpaceOutputs(input: {
   readonly recent: ReadonlyArray<RecentArtifact>;
   readonly pinned: ReadonlyArray<RecentArtifact>;
   readonly threadIds: ReadonlySet<string>;
+  /** The Space's folder, and the threads that run in it rather than in a worktree. */
+  readonly folder?: { readonly root: string; readonly threadIds: ReadonlySet<string> } | undefined;
 }): ReadonlyArray<SpaceOutput> {
-  const fromSession = (entry: RecentArtifact): SpaceOutput => ({
-    key: entry.key,
-    item: entry.item,
-    at: Date.parse(entry.item.createdAt ?? "") || entry.seenAt,
-    threadId: String(entry.item.threadRef.threadId),
-  });
+  const oldPinKeys = new Map<string, string>();
+  const fromSession = (entry: RecentArtifact): SpaceOutput => {
+    const threadId = String(entry.item.threadRef.threadId);
+    let item = entry.item;
+    if (
+      item.kind === "page" &&
+      item.root === undefined &&
+      input.folder?.threadIds.has(threadId) === true
+    ) {
+      item = { ...item, path: item.path.replace(/^(?:\.\/)+/, ""), root: input.folder.root };
+      oldPinKeys.set(artifactViewerItemKey(item), entry.key);
+    }
+    return {
+      key: artifactViewerItemKey(item),
+      item,
+      at: Date.parse(item.createdAt ?? "") || entry.seenAt,
+      threadId,
+    };
+  };
   const byKey = new Map<string, SpaceOutput>();
   const session = [...input.recent, ...input.pinned]
     .map(fromSession)
@@ -72,9 +89,14 @@ export function mergeSpaceOutputs(input: {
     }
   }
   const pinned = new Set(input.pinned.map((entry) => identityOf(fromSession(entry))));
-  return [...byKey.values()].toSorted(
-    (left, right) =>
-      Number(pinned.has(identityOf(right))) - Number(pinned.has(identityOf(left))) ||
-      right.at - left.at,
-  );
+  return [...byKey.values()]
+    .map((output) => {
+      const oldPinKey = oldPinKeys.get(identityOf(output));
+      return oldPinKey === undefined ? output : { ...output, oldPinKey };
+    })
+    .toSorted(
+      (left, right) =>
+        Number(pinned.has(identityOf(right))) - Number(pinned.has(identityOf(left))) ||
+        right.at - left.at,
+    );
 }

@@ -249,5 +249,7 @@ export const ClaudeProjectInstructionsResult = Schema.Struct({
       relativePath: Schema.NullOr(Schema.String),
     }),
   ),
+  /** A limit hit, so some files may be missing. */
+  truncated: Schema.optional(Schema.Boolean),
 });
 export type ClaudeProjectInstructionsResult = typeof ClaudeProjectInstructionsResult.Type;

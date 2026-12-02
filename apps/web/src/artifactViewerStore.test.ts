@@ -142,6 +142,41 @@ describe("useArtifactViewerStore", () => {
 });
 
 describe("mergeSpaceOutputs", () => {
+  it("takes an old pin of a page in the Space's folder as the Space's own file", () => {
+    const old = { kind: "page" as const, threadRef, path: "reports/a.html", name: "a.html" };
+    const oldKey = artifactViewerItemKey(old);
+    const pinned = [{ key: oldKey, item: old, seenAt: 5 }];
+    const report = reportOutput(
+      { path: "reports/a.html", title: "a.html", updatedAt: "1970-01-01T00:00:01.000Z" },
+      threadRef,
+      "/space",
+    );
+    const merge = (inFolder: ReadonlyArray<string>) =>
+      mergeSpaceOutputs({
+        artifacts: [],
+        reports: [report],
+        recent: [],
+        pinned,
+        threadIds: new Set(["thread-1"]),
+        folder: { root: "/space", threadIds: new Set(inFolder) },
+      });
+    const outputs = merge(["thread-1"]);
+    expect(outputs).toMatchObject([
+      { key: report.key, item: { root: "/space" }, oldPinKey: oldKey },
+    ]);
+    // A thread in a worktree pinned its own copy, a different file.
+    expect(merge([])).toHaveLength(2);
+
+    // Opening it moves the pin, so the viewer can unpin it.
+    useArtifactViewerStore.setState({ pinned });
+    useArtifactViewerStore.getState().movePin(oldKey, outputs[0]!.item);
+    expect(useArtifactViewerStore.getState().pinned.map((entry) => entry.key)).toEqual([
+      report.key,
+    ]);
+    useArtifactViewerStore.getState().togglePinned(outputs[0]!.item);
+    expect(useArtifactViewerStore.getState().pinned).toEqual([]);
+  });
+
   it("lists the Space's outputs newest first, once each", () => {
     const outside = {
       ...image,

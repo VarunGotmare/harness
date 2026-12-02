@@ -58,7 +58,12 @@ import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { RepositorySyncActions, RepositorySyncLabel } from "./RepositorySyncControls";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { isOsJunk } from "../files/osJunk";
-import { SpaceArtifactRows, spaceFilePath, useSpaceOutputsForThread } from "./SpaceArtifactsStrip";
+import {
+  ListCutShort,
+  SpaceArtifactRows,
+  spaceFilePath,
+  useSpaceOutputsForThread,
+} from "./SpaceArtifactsStrip";
 
 const MEMORY_PREVIEW = 5;
 const FOLDER_PREVIEW = 40;
@@ -335,6 +340,7 @@ function InstructionsSection({
           </span>
         </button>
       ) : null}
+      {loaded?.truncated === true && query === "" ? <ListCutShort /> : null}
       {show.files.length > 0 && query === "" ? (
         <Empty>
           <T>
@@ -742,10 +748,11 @@ function FilesSection({
 
 function ArtifactsSection({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   // The same source as the Threads tab's strip, so the two never disagree.
-  const { outputs } = useSpaceOutputsForThread(threadRef);
+  const { outputs, truncated } = useSpaceOutputsForThread(threadRef);
   return (
     <ContextSection title={<T>Artifacts</T>} count={outputs.length}>
       <SpaceArtifactRows outputs={outputs} threadRef={threadRef} limit={8} />
+      {truncated ? <ListCutShort /> : null}
     </ContextSection>
   );
 }

@@ -63,10 +63,14 @@ function useSpaceOutputs(
   environmentId: EnvironmentId,
   projectId: string | null,
   threads: ReadonlyArray<EnvironmentThreadShell> | null,
+  host: EnvironmentThreadShell | undefined,
   hostThreadId: string,
 ) {
   const { artifacts } = useProjectArtifacts(environmentId, projectId);
-  const reports = useSpaceReports(environmentId, threads === null ? null : projectId);
+  const { reports, truncated } = useSpaceReports(
+    environmentId,
+    threads === null ? null : projectId,
+  );
   const recent = useArtifactViewerStore((state) => state.recent);
   const pinned = useArtifactViewerStore((state) => state.pinned);
   const threadIds = new Set(threads?.map((thread) => String(thread.id)));
@@ -74,7 +78,10 @@ function useSpaceOutputs(
   const root = useProject(
     projectId === null ? null : scopeProjectRef(environmentId, ProjectId.make(projectId)),
   )?.workspaceRoot;
-  return mergeSpaceOutputs({
+  const inFolder = [host, ...(threads ?? [])].flatMap((thread) =>
+    thread?.worktreePath === null ? [String(thread.id)] : [],
+  );
+  const outputs = mergeSpaceOutputs({
     artifacts: artifacts
       // A Space shows everything made in it, also by a thread that is archived or not listed.
       .filter(({ threadId }) => threads !== null || threadIds.has(threadId ?? hostThreadId))
@@ -97,7 +104,9 @@ function useSpaceOutputs(
     recent,
     pinned,
     threadIds,
+    folder: root === undefined ? undefined : { root, threadIds: new Set(inFolder) },
   });
+  return { outputs, truncated };
 }
 
 /**
@@ -107,6 +116,8 @@ function useSpaceOutputs(
 export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
   readonly threads: EnvironmentThreadShell[] | null;
   readonly outputs: ReadonlyArray<SpaceOutput>;
+  /** A limit hit while looking for report files, so some may be missing. */
+  readonly truncated: boolean;
 } {
   const { allThreads } = useAgentWorkspace();
   const spaceProjects = useSpaceProjectKeys();
@@ -124,13 +135,14 @@ export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
     (thread) =>
       thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
   );
-  const outputs = useSpaceOutputs(
+  const { outputs, truncated } = useSpaceOutputs(
     threadRef.environmentId,
     host?.projectId ?? null,
     threads,
+    host,
     String(threadRef.threadId),
   );
-  return { threads, outputs };
+  return { threads, outputs, truncated };
 }
 
 /** A file of the Space's folder as a thread's files viewer opens it. */
@@ -145,12 +157,23 @@ export function spaceFilePath(threadRef: ScopedThreadRef, relativePath: string):
 /** Opens an output in the viewer; Markdown reports open in the files viewer, as their cards do. */
 function openSpaceOutput(output: SpaceOutput, panelRef: ScopedThreadRef | null) {
   const { item } = output;
+  if (output.oldPinKey !== undefined)
+    useArtifactViewerStore.getState().movePin(output.oldPinKey, item);
   if (item.kind === "page" && reportViewer(item.path) === "files") {
     const ref = panelRef ?? item.threadRef;
     useRightPanelStore.getState().openFile(ref, spaceFilePath(ref, item.path));
     return;
   }
   useArtifactViewerStore.getState().open(item);
+}
+
+/** Under a list a scan limit may have left short. */
+export function ListCutShort() {
+  return (
+    <p className="px-2 py-1 text-warning-foreground text-xs" data-list-cut-short>
+      <T>List cut short: this folder holds too many files to show them all.</T>
+    </p>
+  );
 }
 
 /** The Context tab's list: the same outputs as the strip, as rows. */

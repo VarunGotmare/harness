@@ -194,6 +194,8 @@ interface ArtifactViewerState {
   /** A tile showed `item`; a newer render of the open item replaces it in place. */
   readonly noteArtifact: (item: ArtifactViewerItem) => void;
   readonly togglePinned: (item: ArtifactViewerItem) => void;
+  /** Moves a pin saved under `oldKey` to the item it stands for, so it can be unpinned. */
+  readonly movePin: (oldKey: string, item: ArtifactViewerItem) => void;
 }
 
 export const useArtifactViewerStore = create<ArtifactViewerState>()(
@@ -246,6 +248,18 @@ export const useArtifactViewerStore = create<ArtifactViewerState>()(
                   ),
                 }
               : {}),
+          };
+        }),
+      movePin: (oldKey, item) =>
+        set((state) => {
+          const key = artifactViewerItemKey(item);
+          const old = state.pinned.find((entry) => entry.key === oldKey);
+          if (old === undefined || oldKey === key) return state;
+          const has = state.pinned.some((entry) => entry.key === key);
+          return {
+            pinned: state.pinned.flatMap((entry) =>
+              entry !== old ? [entry] : has ? [] : [{ ...old, key, item }],
+            ),
           };
         }),
       togglePinned: (item) =>

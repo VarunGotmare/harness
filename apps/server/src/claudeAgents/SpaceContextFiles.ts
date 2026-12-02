@@ -26,6 +26,7 @@ const RULES_SCAN_MAX = 1_000;
 const RULES_LINKS_MAX = 20;
 // Enough to see whether a file is blank or has a `paths:` header.
 const HEAD_BYTES = 16 * 1024;
+const REPORT_NAME = /\.(?:md|html?)$/i;
 // A rule with `paths:` loads only once the thread touches a matching file.
 const CONDITIONAL_RULE = /^---\r?\n(?:(?!---)[^\n]*\n)*?paths:/;
 
@@ -57,6 +58,7 @@ export const listClaudeInstructionFiles = Effect.fn("SpaceContextFiles.listClaud
       Effect.scoped,
       Effect.orElseSucceed(() => ""),
     );
+    let truncated = false;
     const rules = Effect.fn("SpaceContextFiles.rules")(function* (top: string) {
       const found: Array<string> = [];
       const visited = new Set<string>();
@@ -74,20 +76,32 @@ export const listClaudeInstructionFiles = Effect.fn("SpaceContextFiles.listClaud
         const names = yield* fileSystem
           .readDirectory(real)
           .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-        for (const name of names.toSorted()) {
-          if (scanned >= RULES_SCAN_MAX || found.length >= RULES_MAX) return found.toSorted();
+        // Rules first, so other files never use up the limit before them.
+        const rulesFirst = names.toSorted(
+          (left, right) =>
+            Number(right.endsWith(".md")) - Number(left.endsWith(".md")) || (left < right ? -1 : 1),
+        );
+        for (const name of rulesFirst) {
+          if (scanned >= RULES_SCAN_MAX || found.length >= RULES_MAX) {
+            truncated = true;
+            return found.toSorted();
+          }
           scanned += 1;
           const child = path.join(next.folder, name);
           const inReal = path.join(real, name);
           const target = yield* fileSystem.realPath(inReal).pipe(Effect.orElseSucceed(() => null));
           if (target === null) continue;
           const isLink = target !== inReal;
-          if (isLink && ++links > RULES_LINKS_MAX) continue;
+          if (visited.has(target)) continue;
+          if (isLink && ++links > RULES_LINKS_MAX) {
+            truncated = true;
+            continue;
+          }
           const info = yield* fileSystem.stat(target).pipe(Effect.option);
           if (Option.isNone(info)) continue;
           if (info.value.type === "Directory") {
-            if (next.depth < RULES_MAX_DEPTH)
-              (isLink ? linked : folders).push({ folder: child, depth: next.depth + 1 });
+            if (next.depth >= RULES_MAX_DEPTH) truncated = true;
+            else (isLink ? linked : folders).push({ folder: child, depth: next.depth + 1 });
           } else if (info.value.type === "File" && name.endsWith(".md")) {
             if (!CONDITIONAL_RULE.test(yield* headOf(target))) found.push(child);
           }
@@ -126,7 +140,7 @@ export const listClaudeInstructionFiles = Effect.fn("SpaceContextFiles.listClaud
           : null,
       });
     }
-    return files;
+    return { files, truncated };
   },
 );
 
@@ -139,7 +153,10 @@ export const listProjectInstructions = Effect.fn("SpaceContextFiles.listProjectI
     );
     const root = yield* workspaceRootOf(projectId);
     const home = yield* resolveClaudeHomePath({ homePath: "" }, process.env);
-    return { sections, files: root === null ? [] : yield* listClaudeInstructionFiles(root, home) };
+    return {
+      sections,
+      ...(root === null ? { files: [] } : yield* listClaudeInstructionFiles(root, home)),
+    };
   },
 );
 
@@ -151,7 +168,7 @@ export const listReportFiles = Effect.fn("SpaceContextFiles.listReportFiles")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => null));
-  if (realRoot === null) return [];
+  if (realRoot === null) return { reports: [], truncated: false };
 
   // Whatever the path goes through resolves to itself, so no link leads out of the folder.
   const resolveInside = Effect.fn("SpaceContextFiles.resolveInside")(function* (relative: string) {
@@ -162,28 +179,41 @@ export const listReportFiles = Effect.fn("SpaceContextFiles.listReportFiles")(fu
   const titles = new Map<string, string>();
   let scanned = 0;
   let found = 0;
+  let truncated = false;
   const scan: (relative: string, depth: number) => Effect.Effect<void> = Effect.fn(
     "SpaceContextFiles.scan",
   )(function* (relative: string, depth: number) {
-    const folder = depth > REPORT_MAX_DEPTH ? null : yield* resolveInside(relative);
+    const folder = yield* resolveInside(relative);
     if (folder === null) return;
-    const names = yield* fileSystem
+    const names = (yield* fileSystem
       .readDirectory(folder)
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-    for (const name of names.toSorted()) {
-      if (scanned >= REPORT_SCAN_MAX || found >= REPORT_FOUND_MAX) return;
-      scanned += 1;
-      if (name.startsWith(".") || name === "node_modules") continue;
-      const child = `${relative}/${name}`;
-      if (/\.(?:md|html?)$/i.test(name)) {
-        found += 1;
-        titles.set(child, name);
-        continue;
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])))
+      .filter((name) => !name.startsWith(".") && name !== "node_modules")
+      .toSorted();
+    // Reports are found by name, so no number of images in the folder hides one.
+    for (const name of names.filter((entry) => REPORT_NAME.test(entry))) {
+      if (found >= REPORT_FOUND_MAX) {
+        truncated = true;
+        return;
       }
+      found += 1;
+      titles.set(`${relative}/${name}`, name);
+    }
+    for (const name of names) {
+      if (REPORT_NAME.test(name)) continue;
+      if (scanned >= REPORT_SCAN_MAX || found >= REPORT_FOUND_MAX) {
+        truncated = true;
+        return;
+      }
+      scanned += 1;
       const info = yield* fileSystem.stat(path.join(folder, name)).pipe(Effect.option);
       if (Option.isNone(info) || info.value.type !== "Directory") continue;
+      if (depth >= REPORT_MAX_DEPTH) {
+        truncated = true;
+        continue;
+      }
       found += 1;
-      yield* scan(child, depth + 1);
+      yield* scan(`${relative}/${name}`, depth + 1);
     }
   });
   yield* scan(REPORTS_FOLDER, 0);
@@ -213,9 +243,12 @@ export const listReportFiles = Effect.fn("SpaceContextFiles.listReportFiles")(fu
       updatedAt: DateTime.formatIso(DateTime.fromDateUnsafe(modified)),
     });
   }
-  return reports
-    .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-    .slice(0, REPORTS_MAX);
+  return {
+    reports: reports
+      .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+      .slice(0, REPORTS_MAX),
+    truncated: truncated || reports.length > REPORTS_MAX,
+  };
 });
 
 const decodeMessageText = Schema.decodeUnknownOption(
@@ -246,5 +279,5 @@ export const listSpaceReports = Effect.fn("SpaceContextFiles.listSpaceReports")(
       onSome: ({ text }) => reportCards(text),
     }),
   );
-  return { reports: yield* listReportFiles(root, cards) };
+  return yield* listReportFiles(root, cards);
 });

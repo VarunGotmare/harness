@@ -1,5 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - mkfifo has no Effect API.
+// @effect-diagnostics nodeBuiltinImport:off - mkfifo has no Effect API, and 21,000 files are quicker to make in sync.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
@@ -49,7 +50,7 @@ effectIt.layer(NodeServices.layer)("listClaudeInstructionFiles", (it) => {
       yield* write(`${space}/inner/CLAUDE.md`, "loads only once touched");
       yield* write(`${home}/repos/harness/CLAUDE.md`, "linked");
 
-      const files = yield* listClaudeInstructionFiles(space, `${home}/.claude`);
+      const { files } = yield* listClaudeInstructionFiles(space, `${home}/.claude`);
       expect(
         files
           .filter((file) => file.path.startsWith(home))
@@ -84,16 +85,24 @@ effectIt.layer(NodeServices.layer)("a rules folder", (it) => {
       NodeChildProcess.execFileSync("mkfifo", [`${rules}/pipe.md`, `${home}/space/CLAUDE.md`]);
 
       const list = listClaudeInstructionFiles(`${home}/space`, `${home}/.claude`).pipe(
-        Effect.map((files) => files.flatMap((file) => file.relativePath ?? [])),
+        Effect.map(({ files, truncated }) => ({
+          files: files.flatMap((file) => file.relativePath ?? []),
+          truncated,
+        })),
       );
-      expect(yield* list).toEqual(
-        ["a.md", "huge.md", "shared/one.md", "sub/z.md"].map((file) => `.claude/rules/${file}`),
-      );
+      expect(yield* list).toEqual({
+        files: ["a.md", "huge.md", "shared/one.md", "sub/z.md"].map(
+          (file) => `.claude/rules/${file}`,
+        ),
+        truncated: false,
+      });
 
       yield* fileSystem.symlink(`${outside}/large`, `${rules}/0-large`);
       const limited = yield* list;
-      expect(limited).toHaveLength(100);
-      expect(limited).toContain(".claude/rules/sub/z.md");
+      expect(limited.truncated).toBe(true);
+      expect(limited.files).toHaveLength(100);
+      // The Space's own rules come before a linked folder's.
+      expect(limited.files).toContain(".claude/rules/sub/z.md");
     }).pipe(Effect.scoped),
   );
 });
@@ -108,9 +117,9 @@ effectIt.layer(NodeServices.layer)("listReportFiles", (it) => {
         { concurrency: 20 },
       );
       yield* write(`${root}/reports/zz.md`, "last by name");
-      expect((yield* listReportFiles(root, [])).map((report) => report.path)).toEqual([
-        "reports/zz.md",
-      ]);
+      const { reports, truncated } = yield* listReportFiles(root, []);
+      expect(reports.map((report) => report.path)).toEqual(["reports/zz.md"]);
+      expect(truncated).toBe(false);
     }),
   );
 
@@ -137,14 +146,30 @@ effectIt.layer(NodeServices.layer)("listReportFiles", (it) => {
           "```",
         ].join("\n"),
       );
-      expect((yield* listReportFiles(root, cards)).map(({ path, title }) => [path, title])).toEqual(
-        [
-          ["reports/0.5.7-check/v1.2/page.html", "page.html"],
-          ["notes/plan.md", "The plan"],
-          ["reports/old.md", "Old findings"],
-        ],
-      );
+      expect(
+        (yield* listReportFiles(root, cards)).reports.map(({ path, title }) => [path, title]),
+      ).toEqual([
+        ["reports/0.5.7-check/v1.2/page.html", "page.html"],
+        ["notes/plan.md", "The plan"],
+        ["reports/old.md", "Old findings"],
+      ]);
     }),
+  );
+
+  it.effect(
+    "finds a report beside more images than the scan limit, and says it was cut short",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* tempFolder;
+        yield* write(`${root}/reports/zz.md`, "last by name");
+        yield* Effect.sync(() => {
+          for (let index = 0; index < 21_000; index += 1)
+            NodeFS.writeFileSync(`${root}/reports/shot-${index}.png`, "");
+        });
+        const { reports, truncated } = yield* listReportFiles(root, []);
+        expect(reports.map((report) => report.path)).toEqual(["reports/zz.md"]);
+        expect(truncated).toBe(true);
+      }),
   );
 
   it.effect("never follows a link or a path out of the folder", () =>
@@ -158,7 +183,7 @@ effectIt.layer(NodeServices.layer)("listReportFiles", (it) => {
       yield* fileSystem.symlink(outside, `${root}/reports/linked`);
       yield* fileSystem.symlink(outside, `${root}/elsewhere`);
 
-      const reports = yield* listReportFiles(root, [
+      const { reports } = yield* listReportFiles(root, [
         { title: "Link", path: "elsewhere/secret.md" },
         { title: "Up", path: `../${outside.split("/").at(-1)}/secret.md` },
         { title: "Absolute", path: `${outside}/secret.md` },
@@ -167,7 +192,7 @@ effectIt.layer(NodeServices.layer)("listReportFiles", (it) => {
 
       const linkedRoot = yield* tempFolder;
       yield* fileSystem.symlink(outside, `${linkedRoot}/reports`);
-      expect(yield* listReportFiles(linkedRoot, [])).toEqual([]);
+      expect((yield* listReportFiles(linkedRoot, [])).reports).toEqual([]);
     }),
   );
 });

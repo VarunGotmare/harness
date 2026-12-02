@@ -56,7 +56,7 @@ export function useProjectArtifacts(environmentId: EnvironmentId, projectId: str
 export function useSpaceReports(
   environmentId: EnvironmentId,
   projectId: string | null,
-): VznReportsListResult["reports"] {
+): { readonly reports: VznReportsListResult["reports"]; readonly truncated: boolean } {
   const registry = useContext(RegistryContext);
   const atom =
     projectId === null || !PROJECT_ID.test(projectId)
@@ -69,7 +69,8 @@ export function useSpaceReports(
     window.addEventListener("focus", reload);
     return () => window.removeEventListener("focus", reload);
   }, [registry, atom]);
-  return (list as VznReportsListResult | null)?.reports ?? [];
+  const result = list as VznReportsListResult | null;
+  return { reports: result?.reports ?? [], truncated: result?.truncated === true };
 }
 
 /** Saves, restores, renames and deletes, then re-reads what changed. */

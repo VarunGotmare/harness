@@ -66,6 +66,8 @@ export const VznReportsListResult = Schema.Struct({
       updatedAt: Schema.String,
     }),
   ),
+  /** A limit hit, so some reports may be missing. */
+  truncated: Schema.optional(Schema.Boolean),
 });
 export type VznReportsListResult = typeof VznReportsListResult.Type;
 
