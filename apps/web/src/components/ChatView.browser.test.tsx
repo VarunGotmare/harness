@@ -20,6 +20,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { COORDINATOR_TAG } from "~/components/vzn/agents";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -40,6 +41,7 @@ import {
   answerAssetUrls,
   answerRpc,
   assistantItem,
+  backgroundTaskNotificationItem,
   dispatchedCommands,
   emitThreadEvent,
   hasPendingAssetUrl,
@@ -47,6 +49,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   threadWithQuestion,
+  todoListItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, fakeTimers, render } from "../../test/render";
@@ -919,6 +922,118 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
   const kept = shown.slice(0, -2).flatMap((structure, round) => (structure.deref() ? [round] : []));
   expect(kept).toEqual([]);
 });
+
+it.each([
+  { where: "a Space's own chat", tags: [COORDINATOR_TAG], pinned: false },
+  { where: "any other thread", tags: [], pinned: true },
+])("a checklist finished in $where: pinned $pinned", async ({ tags, pinned }) => {
+  await page.viewport(1280, 800);
+  const name = `thread-checklist-${pinned}`;
+  const history = threadWithHistory(name, 1);
+  const checklist = (last: "pending" | "completed") =>
+    todoListItem(history.id, RunId.make(`${name}-run-0`), `${name}-todo`, 1, [
+      { id: "1", text: "Build the release", status: "completed" },
+      { id: "2", text: "Publish the release", status: last },
+    ]);
+  const thread = {
+    ...history,
+    tags,
+    items: [history.items[0]!, checklist("completed"), { ...history.items[1]!, ordinal: 2 }],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const pin = () => document.querySelector<HTMLElement>("[data-live-activity]");
+  const toggle = () => pin()!.querySelector<HTMLButtonElement>("[data-card-toggle]")!;
+  // An already finished list, as after a reload.
+  await expect.element(page.getByText(`Answer 0 for ${name}.`)).toBeVisible();
+  expect(pin() !== null).toBe(pinned);
+
+  const emit = (last: "pending" | "completed") =>
+    emitThreadEvent(thread.id, { type: "turn-item.updated", payload: checklist(last) });
+  await emit("pending");
+  await expect.poll(() => pin()?.textContent).toContain("1 of 2 steps done");
+  toggle().focus();
+  await emit("completed");
+  if (pinned) {
+    await expect.poll(() => pin()?.textContent).toContain("All 2 steps done");
+    expect(document.activeElement).toBe(toggle());
+  } else {
+    await expect.poll(pin).toBeNull();
+    await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  }
+});
+
+it.each([
+  { list: "tasks", start: "user", end: "completed", pinned: false },
+  { list: "tasks", start: "user", end: "failed", pinned: false },
+  { list: "tasks", start: "user", end: "interrupted", pinned: false },
+  { list: "tasks", start: "notification", end: "completed", pinned: false },
+  { list: "unfinished tasks", start: "user", end: "interrupted", pinned: true },
+] as const)(
+  "a Space's own chat: $list list, turn from $start, $end: pinned $pinned",
+  async ({ list, start, end, pinned }) => {
+    await page.viewport(1280, 800);
+    const name = `thread-settle-${list.replace(" ", "-")}-${start}-${end}`;
+    const history = threadWithHistory(name, 2);
+    const id = history.id;
+    const run = history.runs[1]!;
+    const prompt =
+      start === "user"
+        ? history.items[2]!
+        : backgroundTaskNotificationItem(id, run.id, `${name}-wake`, 2, "Release build finished");
+    const steps = [
+      { id: "1", text: "Build the release", status: "completed" as const },
+      {
+        id: "2",
+        text: "Publish the release",
+        status: list === "tasks" ? ("completed" as const) : ("pending" as const),
+      },
+    ];
+    const todos = todoListItem(id, run.id, `${name}-todo`, 3, steps);
+    const thread = { ...history, tags: [COORDINATOR_TAG], runs: [history.runs[0]!] };
+    const items = history.items.slice(0, 2);
+    using _environment = installFakeEnvironment([{ ...thread, items }]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${id}`] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
+    const pin = () => document.querySelector<HTMLElement>("[data-live-activity]");
+    await expect.element(page.getByText(`Answer 0 for ${name}.`)).toBeVisible();
+
+    await emitThreadEvent(id, {
+      type: "run.created",
+      payload: { ...run, status: "running", completedAt: null },
+    });
+    for (const payload of [prompt, todos]) {
+      await emitThreadEvent(id, { type: "turn-item.updated", payload });
+    }
+    await expect.poll(() => pin()?.dataset.liveActivity).toBe("running");
+    await expect.poll(() => pin()?.dataset.checklistSource).toBe("tasks");
+    if (start === "notification") {
+      await expect.element(page.getByText("Release build finished")).toBeVisible();
+    }
+
+    await emitThreadEvent(id, { type: "run.updated", payload: { ...run, status: end } });
+    await expect.poll(() => pin()?.dataset.liveActivity).toBe(pinned ? "finished" : undefined);
+  },
+);
 
 it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel", async () => {
   await page.viewport(1280, 800);

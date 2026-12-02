@@ -54,36 +54,45 @@ const progressLines = [
   "Server side done; now the web side.",
 ];
 
-// Each test starts from the default fold; `keepStored` renders again with the choice it made.
-async function renderCard(
-  props: {
-    items?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
-    fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
-    finished?: boolean;
-    source?: TurnItemSource;
-    checksUrl?: string | null;
-    width?: number;
-  },
-  keepStored = false,
-) {
-  if (!keepStored) localStorage.clear();
+interface CardProps {
+  items?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
+  finished?: boolean;
+  completed?: boolean;
+  unpinWhenDone?: boolean;
+  onFocusLost?: () => void;
+  source?: TurnItemSource;
+  checksUrl?: string | null;
+  width?: number;
+}
+
+async function cardElement(props: CardProps) {
   initializeI18n(() => {});
   const translations = await getTranslationsSnapshot("en");
-  return render(
+  return (
     <GTProvider locale="en" translations={translations}>
       <div className="bg-background p-3" style={{ width: props.width ?? 420 }}>
         <VznLiveActivityCard
           items={props.items ?? []}
           fallbackSteps={props.fallbackSteps}
           finished={props.finished ?? false}
+          completed={props.completed ?? false}
+          unpinWhenDone={props.unpinWhenDone ?? false}
+          onFocusLost={props.onFocusLost}
           startedAt={null}
           environmentId={EnvironmentId.make("environment-1")}
           source={props.source}
           checksUrl={props.checksUrl}
         />
       </div>
-    </GTProvider>,
+    </GTProvider>
   );
+}
+
+// Each test starts from the default fold; `keepStored` renders again with the choice it made.
+async function renderCard(props: CardProps, keepStored = false) {
+  if (!keepStored) localStorage.clear();
+  return render(await cardElement(props));
 }
 
 const card = (container: HTMLElement) =>
@@ -168,6 +177,82 @@ describe("VznLiveActivityCard checklist", () => {
       true,
     );
     expect(rows(again.container)).toHaveLength(3);
+  });
+});
+
+describe("VznLiveActivityCard in a Space's own chat", () => {
+  const list = (id: string, statuses: ReadonlyArray<string>) =>
+    ({
+      ...taskList,
+      sourceItemId: id,
+      item: {
+        type: "todo_list",
+        status: "completed",
+        steps: statuses.map((status, index) => ({ id: `${index}`, text: `Step ${index}`, status })),
+      },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+  const doneList = list("todo-1", ["completed", "completed"]);
+
+  it("is already gone on load when every step is done, however the fold was left", async () => {
+    localStorage.clear();
+    localStorage.setItem("vzn:card-collapsed:live-activity", "false");
+    await using screen = await renderCard(
+      { items: [doneList], finished: true, unpinWhenDone: true },
+      true,
+    );
+    expect(card(screen.container)).toBeNull();
+  });
+
+  it("keeps a finished turn's card while a step is left", async () => {
+    await using screen = await renderCard({
+      items: [list("todo-1", ["completed", "pending"])],
+      finished: true,
+      unpinWhenDone: true,
+    });
+    expect(screen.container.textContent).toContain("1 of 2 steps done");
+  });
+
+  it.each([true, false])(
+    "drops a progress fallback only if the turn completed: %s",
+    async (completed) => {
+      await using screen = await renderCard({
+        fallbackSteps: progressChecklistSteps(progressLines, true),
+        finished: true,
+        completed,
+        unpinWhenDone: true,
+      });
+      expect(card(screen.container) === null).toBe(completed);
+    },
+  );
+
+  it("goes once the turn settles, hands focus on, and pins the next list", async () => {
+    const onFocusLost = vi.fn();
+    await using screen = await renderCard({
+      items: [doneList],
+      unpinWhenDone: true,
+      onFocusLost,
+    });
+    await open(screen.container);
+    const toggle = screen.container.querySelector<HTMLButtonElement>("[data-card-toggle]")!;
+    toggle.focus();
+    const show = async (props: CardProps) =>
+      screen.rerender(await cardElement({ unpinWhenDone: true, onFocusLost, ...props }));
+
+    // Another step of the same turn, then the turn's end.
+    await show({ items: [doneList] });
+    expect(card(screen.container)).not.toBeNull();
+    expect(onFocusLost).not.toHaveBeenCalled();
+    await show({ items: [doneList], finished: true });
+    await expect.poll(() => card(screen.container)).toBeNull();
+    await expect.poll(() => onFocusLost.mock.calls.length).toBe(1);
+
+    // A later turn, such as one a background task's notification starts, with a new list.
+    const next = list("todo-2", ["running", "pending"]);
+    await show({ items: [next] });
+    await expect.poll(() => rows(screen.container).length).toBe(2);
+    await show({ items: [list("todo-2", ["completed", "completed"])], finished: true });
+    await expect.poll(() => card(screen.container)).toBeNull();
+    expect(onFocusLost).toHaveBeenCalledTimes(1);
   });
 });
 
