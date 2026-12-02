@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  beforeAfterPair,
   dropInvalidOptionalFields,
   extractLeadCards,
   gitHubLinkTarget,
@@ -258,5 +259,88 @@ describe("report cards", () => {
     expect(reportViewer("r/a.html")).toBe("page");
     expect(reportViewer("r/a.HTM")).toBe("page");
     expect(reportViewer("r/a.md")).toBe("files");
+  });
+});
+
+describe("review, release and screenshots cards", () => {
+  const read = (body: unknown) => extractLeadCards(fence(body)).cards;
+  const review = { type: "review", reviewer: "thanos", verdict: "changes", summary: "One issue." };
+  const release = { type: "release", version: "0.5.12", state: "draft", summary: "Ready." };
+  const shots = { type: "screenshots", items: [{ label: "Home", path: "reports/x.png" }] };
+
+  it("reads full cards", () => {
+    for (const card of [
+      { ...review, threadId: "t", high: 0, medium: 1, low: 3, pr: "https://github.com/o/r/pull/7" },
+      {
+        ...release,
+        changes: ["Faster"],
+        link: "https://github.com/o/r/releases/tag/v0.5.12",
+      },
+      { ...shots, title: "Before and after", threadId: "t" },
+    ]) {
+      expect(read(card)).toEqual([card]);
+    }
+  });
+
+  it("drops bad optional fields", () => {
+    const bad = {
+      ...review,
+      threadId: "<b>",
+      high: -1,
+      medium: 1.5,
+      low: "3",
+      pr: "https://evil.example/o/r/pull/7",
+    };
+    expect(read(bad)).toEqual([review]);
+    expect(read({ ...review, pr: "https://github.com/o/r/releases" })).toEqual([review]);
+    expect(
+      read({ ...release, changes: ["ok", "<b>", 4], link: "https://evil.example/releases" }),
+    ).toEqual([{ ...release, changes: ["ok"] }]);
+    expect(read({ ...release, changes: "lots" })).toEqual([release]);
+    const many = Array.from({ length: 9 }, (_, i) => `Change ${i}`);
+    expect(read({ ...release, changes: many })).toEqual([
+      { ...release, changes: many.slice(0, 6) },
+    ]);
+    expect(read({ ...shots, title: "x".repeat(99) })).toEqual([shots]);
+  });
+
+  it("keeps a card with a bad required field as text", () => {
+    const item = (path: string) => ({ ...shots, items: [{ label: "A", path }] });
+    for (const body of [
+      { ...review, verdict: "approved" },
+      { ...review, summary: "a\nb" },
+      { ...review, reviewer: undefined },
+      { ...release, state: "shipped" },
+      { ...release, version: "latest" },
+      { ...shots, items: [] },
+      { ...shots, items: Array.from({ length: 5 }, () => shots.items[0]) },
+      // A bad thread would otherwise show another checkout's file of the same name.
+      { ...shots, threadId: "<b>" },
+      { ...shots, items: [{ path: "x.png" }] },
+      ...[
+        "/etc/x.png",
+        "../x.png",
+        "a/../../x.png",
+        "https://e.com/x.png",
+        "file:///x.png",
+        "data:image/png;base64,x.png",
+        "//host/x.png",
+        "~/x.png",
+        "C:\\x.png",
+        "x.svg",
+        "x.html",
+        "x.png.html",
+        "x",
+      ].map(item),
+    ]) {
+      expect(read(body), JSON.stringify(body)).toEqual([]);
+    }
+  });
+
+  it("pairs exactly one before and one after, before first", () => {
+    const [before, after, other] = ["Before", "AFTER", "Home"].map((label) => ({ label }));
+    expect(beforeAfterPair([after!, before!])).toEqual([before, after]);
+    expect(beforeAfterPair([before!, other!])).toBeNull();
+    expect(beforeAfterPair([before!, after!, other!])).toBeNull();
   });
 });

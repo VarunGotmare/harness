@@ -121,3 +121,68 @@ describe("report cards", () => {
     expect(reportPathWithin("/work/space/a.md", null)).toBeNull();
   });
 });
+
+describe("review, release and screenshots cards", () => {
+  const read = (card: unknown) => leadBlocksToMarkdown(fence("vzn-card", card));
+
+  it("read as plain lines with their links", () => {
+    expect(
+      read({
+        type: "review",
+        reviewer: "thanos",
+        verdict: "approve",
+        summary: "Safe to ship.",
+        high: 0,
+        medium: 1,
+        low: 3,
+        pr: "https://github.com/o/r/pull/7",
+      }),
+    ).toBe(
+      "**Agent review by thanos: Looks good**\nSafe to ship.\n0 high · 1 medium · 3 low · [o/r#7](https://github.com/o/r/pull/7)",
+    );
+    expect(
+      read({
+        type: "release",
+        version: "0.5.12",
+        state: "published",
+        summary: "It is out.",
+        changes: ["Faster", "*Bold*"],
+        link: "https://github.com/o/r/releases/tag/v0.5.12",
+      }),
+    ).toBe(
+      "**Release 0.5.12: Published**\nIt is out.\n- Faster\n- \\*Bold\\*\n\n[Open release](https://github.com/o/r/releases/tag/v0.5.12)",
+    );
+    expect(
+      read({
+        type: "screenshots",
+        title: "Home page",
+        items: [
+          { label: "Before", path: "reports/x.png" },
+          { label: "After", path: "reports/y.png" },
+        ],
+      }),
+    ).toBe("**Home page**\n- Before: `reports/x.png`\n- After: `reports/y.png`");
+  });
+
+  it("leave out links to anywhere but github.com, and keep unsafe cards as they were", () => {
+    const review = { type: "review", reviewer: "a", verdict: "blocked", summary: "No." };
+    expect(read({ ...review, pr: "https://evil.example/o/r/pull/7" })).toBe(
+      "**Agent review by a: Blocked**\nNo.",
+    );
+    expect(
+      read({
+        type: "release",
+        version: "1",
+        state: "failed",
+        summary: "No.",
+        link: "https://github.com.evil.example/o/r/releases/tag/v1",
+      }),
+    ).toBe("**Release 1: Failed**\nNo.");
+    for (const bad of [
+      { ...review, verdict: "toString" },
+      { type: "screenshots", items: [{ label: "A", path: "../x.png" }] },
+    ]) {
+      expect(read(bad)).toBe(fence("vzn-card", bad));
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import * as DateTime from "effect/DateTime";
 import { actionCardFor } from "../vzn/actionCards";
 import { replyThreadIds } from "../vzn/replyThreads";
@@ -759,7 +760,11 @@ export function resolveAssistantMessageCopyState({
   const hasText = text !== null && text.trim().length > 0;
   const visible = showCopyButton && hasText && !streaming;
   return {
-    text: hasText ? (visible ? renderCodexDirectivesForCopy(text) : text) : null,
+    text: hasText
+      ? visible
+        ? leadBlocksToMarkdown(renderCodexDirectivesForCopy(text))
+        : text
+      : null,
     visible,
   };
 }

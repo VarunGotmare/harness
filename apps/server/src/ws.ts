@@ -222,6 +222,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import { leadScreenshotRoots } from "./assets/leadScreenshotRoots.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -3340,6 +3341,12 @@ export const layerWsRpc = (
                 !isNetworkPath(input.resource.path))
             ) {
               return yield* issueAssetUrl({ resource: input.resource });
+            }
+            if (input.resource._tag === "lead-screenshot") {
+              return yield* issueAssetUrl({
+                resource: input.resource,
+                leadScreenshotRoots: yield* leadScreenshotRoots(input.resource),
+              });
             }
             if (input.resource._tag === "draft-workspace-file") {
               return yield* issueAssetUrl({

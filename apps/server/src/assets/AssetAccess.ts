@@ -31,6 +31,7 @@ import {
   readImageDimensions,
   type ImageDimensions,
 } from "@t3tools/shared/imageDimensions";
+import { isSafeScreenshotPath, isScreenshotFile } from "@t3tools/shared/leadBlocks";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import {
   isProjectFaviconPath,
@@ -152,6 +153,8 @@ const AssetClaimsSchema = Schema.Union([
     kind: Schema.Literal("media-file-exact"),
     filePath: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
+    /** A file that grew past this after its URL was issued is not served. */
+    maxBytes: Schema.optionalKey(Schema.Number),
     device: Schema.String,
     inode: Schema.String,
     expiresAt: Schema.Number,
@@ -471,6 +474,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
               (dimensions) => ({
                 identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
                 fileRevision: mediaFileRevision(file.info),
+                size: Number(file.info.size),
                 dimensions,
               }),
             ),
@@ -497,6 +501,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
       },
       fileName: path.basename(canonicalFile),
       fileRevision: opened.fileRevision,
+      size: opened.size,
       imageDimensions: opened.dimensions,
     };
   },
@@ -614,9 +619,51 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
+export const LEAD_SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024;
+
+const finalizeLeadScreenshot = Effect.fn("AssetAccess.finalizeLeadScreenshot")(function* (input: {
+  readonly roots: ReadonlyArray<string>;
+  readonly resource: Extract<AssetResource, { readonly _tag: "lead-screenshot" }>;
+  readonly expiresAt: number;
+}) {
+  const { resource } = input;
+  if (!isSafeScreenshotPath(resource.path)) {
+    return yield* new AssetPreviewTypeValidationError({ resource });
+  }
+  for (const workspaceRoot of input.roots) {
+    const canonicalFile = yield* resolveCanonicalWorkspaceFileForRequest({
+      workspaceRoot,
+      relativePath: resource.path,
+    });
+    if (canonicalFile === null) continue;
+    // A link must point at an image too, inside the same folder; the path check covered its name.
+    if (!isScreenshotFile(canonicalFile)) {
+      return yield* new AssetPreviewTypeValidationError({ resource });
+    }
+    const finalized = yield* finalizeAbsoluteMediaFileAsset({
+      requestedPath: canonicalFile,
+      expectedCanonicalPath: canonicalFile,
+      workspaceRoot,
+      resource,
+      expiresAt: input.expiresAt,
+    });
+    // The bytes must be an image, whatever the name says.
+    if (finalized.imageDimensions === null || finalized.size > LEAD_SCREENSHOT_MAX_BYTES) {
+      return yield* new AssetPreviewTypeValidationError({ resource });
+    }
+    return {
+      ...finalized,
+      claims: { ...finalized.claims, maxBytes: LEAD_SCREENSHOT_MAX_BYTES },
+    };
+  }
+  return yield* new AssetWorkspaceAssetNotFoundError({ resource });
+});
+
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
+  /** Where a lead's screenshot may be; see leadScreenshotRoots. */
+  readonly leadScreenshotRoots?: ReadonlyArray<string>;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
@@ -654,6 +701,18 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       const finalized = yield* finalizeAbsoluteMediaFileAsset({
         requestedPath,
         workspaceRoot: input.workspaceRoot,
+        resource: input.resource,
+        expiresAt,
+      });
+      claims = finalized.claims;
+      fileName = finalized.fileName;
+      imageDimensions = finalized.imageDimensions;
+      fileRevision = finalized.fileRevision;
+      break;
+    }
+    case "lead-screenshot": {
+      const finalized = yield* finalizeLeadScreenshot({
+        roots: input.leadScreenshotRoots ?? [],
         resource: input.resource,
         expiresAt,
       });
@@ -1118,7 +1177,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
-    return file
+    return file && (claims.maxBytes === undefined || Number(file.info.size) <= claims.maxBytes)
       ? ({
           kind: "file",
           path: canonicalFile,

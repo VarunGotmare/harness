@@ -54,6 +54,41 @@ export function reportPathWithin(path: string, root: string | null | undefined):
   return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : null;
 }
 
+/**
+ * A screenshots card's image: a png, jpg, webp or gif path relative to a thread's checkout. No
+ * absolute path, `..` segment, scheme, `~`, backslash or backtick. The server checks containment.
+ */
+export function isSafeScreenshotPath(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 400) return false;
+  if (value !== value.trim() || /[\\`<>~]|^\/|\/\//.test(value)) return false;
+  if ([...value].some((char) => char.charCodeAt(0) < 0x20)) return false;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) return false;
+  if (value.split("/").some((segment) => segment === "..")) return false;
+  return isScreenshotFile(value);
+}
+
+/** The image types a screenshots card shows; never SVG, which can carry script. */
+export function isScreenshotFile(path: string): boolean {
+  return /\.(?:png|jpe?g|webp|gif)$/i.test(path);
+}
+
+const GITHUB_PULL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/(\d+)\/?$/;
+const GITHUB_RELEASE =
+  /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/releases\/tag\/[A-Za-z0-9._+-]+\/?$/;
+
+const REVIEW_VERDICTS: Readonly<Record<string, string>> = {
+  approve: "Looks good",
+  changes: "Needs changes",
+  blocked: "Blocked",
+};
+const RELEASE_STATES: Readonly<Record<string, string>> = {
+  draft: "Draft",
+  published: "Published",
+  failed: "Failed",
+};
+const lookup = (table: Readonly<Record<string, string>>, key: unknown) =>
+  typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
+
 const PR_URL = /^https:\/\/[^\s/()<>]+\/([^\s()<>]+)\/pull\/(\d+)\/?$/;
 
 const STATUS_HEADINGS: ReadonlyArray<readonly [string, string]> = [
@@ -121,6 +156,52 @@ function cardMarkdown(card: Json): string | null {
       const summary = plain(card.summary);
       if (!title || !summary || !isSafeReportPath(card.path)) return null;
       return `**📄 ${title}:** ${summary}\n\`${card.path}\``;
+    }
+    case "review": {
+      const reviewer = plain(card.reviewer, 60);
+      const verdict = lookup(REVIEW_VERDICTS, card.verdict);
+      const summary = plain(card.summary);
+      if (!reviewer || !verdict || !summary) return null;
+      const counts = ["high", "medium", "low"].flatMap((level) => {
+        const count = card[level];
+        return typeof count === "number" && Number.isInteger(count) && count >= 0
+          ? [`${count} ${level}`]
+          : [];
+      });
+      const pr = typeof card.pr === "string" ? GITHUB_PULL.exec(card.pr) : null;
+      const facts = [...counts, ...(pr ? [`[${plain(pr[1])}#${pr[2]}](${pr[0]})`] : [])].join(
+        " · ",
+      );
+      return [
+        `**Agent review by ${reviewer}: ${verdict}**`,
+        summary,
+        ...(facts ? [facts] : []),
+      ].join("\n");
+    }
+    case "release": {
+      const version = plain(card.version, 40);
+      const state = lookup(RELEASE_STATES, card.state);
+      const summary = plain(card.summary);
+      if (!version || !state || !summary) return null;
+      const changes = list(card.changes)
+        .flatMap((change) => plain(change, 160) ?? [])
+        .slice(0, 6);
+      const link = typeof card.link === "string" && GITHUB_RELEASE.test(card.link);
+      return [
+        `**Release ${version}: ${state}**`,
+        summary,
+        ...changes.map((change) => `- ${change}`),
+        ...(link ? ["", `[Open release](${card.link})`] : []),
+      ].join("\n");
+    }
+    case "screenshots": {
+      const items = list(card.items).filter(isObject);
+      const lines = items.flatMap((item) => {
+        const label = plain(item.label, 40);
+        return label && isSafeScreenshotPath(item.path) ? [`- ${label}: \`${item.path}\``] : [];
+      });
+      if (lines.length === 0 || lines.length !== items.length || lines.length > 4) return null;
+      return [`**${plain(card.title, 80) ?? "Screenshots"}**`, ...lines].join("\n");
     }
     default:
       return null;

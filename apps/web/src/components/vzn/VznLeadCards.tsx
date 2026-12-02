@@ -8,21 +8,26 @@ import {
   CircleAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  ImageOffIcon,
+  RocketIcon,
 } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 
 import { useArtifactViewerStore } from "../../artifactViewerStore";
+import { useAssetUrls } from "../../assets/assetUrls";
 import { cn } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
+  beforeAfterPair,
   gitHubLinkTarget,
   type GitHubLinkTarget,
   pullRequestAction,
@@ -55,6 +60,12 @@ export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> })
             return <StatCard key={key} card={card} />;
           case "report":
             return <ReportCard key={key} card={card} />;
+          case "review":
+            return <ReviewCard key={key} card={card} />;
+          case "release":
+            return <ReleaseCard key={key} card={card} />;
+          case "screenshots":
+            return <ScreenshotsCard key={key} card={card} />;
         }
       })}
     </div>
@@ -318,6 +329,223 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
           {gt("Open report")}
         </span>
       </button>
+    </article>
+  );
+}
+
+const VERDICT_BADGE = { approve: "success", changes: "warning", blocked: "error" } as const;
+
+/**
+ * What an agent concluded in its review. It is the agent's word, so it says so, and it has no
+ * merge button: only a done card's linked pull request can be merged from here.
+ */
+function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }> }) {
+  const gt = useGT();
+  const open = useOpenThread();
+  const { agents } = useVznAgents();
+  const { reviewer, verdict, summary, high, medium, low, pr } = props.card;
+  const threadId = useProjectThread(
+    props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
+  )?.id;
+  const crew = crewHandoffFor(`[${reviewer}] ${summary}`, agents);
+  const verdictLabel = {
+    approve: gt("Looks good", { $context: "an agent's review verdict" }),
+    changes: gt("Needs changes", { $context: "an agent's review verdict" }),
+    blocked: gt("Blocked", { $context: "an agent's review verdict" }),
+  }[verdict];
+  const counts = [
+    high === undefined ? null : { key: "high", text: gt("{count} high", { count: high }) },
+    medium === undefined ? null : { key: "medium", text: gt("{count} medium", { count: medium }) },
+    low === undefined ? null : { key: "low", text: gt("{count} low", { count: low }) },
+  ].filter((entry) => entry !== null);
+  return (
+    <article className={CARD} data-lead-card="review">
+      <p className="mb-2 text-muted-foreground text-xs">
+        {gt("Agent review, not a GitHub approval")}
+      </p>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {crew ? (
+          <AgentFace agent={crew.agent} size={22} animated />
+        ) : (
+          <BotIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        )}
+        <span className="min-w-0 truncate font-medium text-sm">
+          {crew?.agent.label ?? reviewer}
+        </span>
+        <Badge variant={VERDICT_BADGE[verdict]} size="sm">
+          {verdictLabel}
+        </Badge>
+        {counts.length === 0 ? null : (
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {counts.map((count) => count.text).join(" · ")}
+          </span>
+        )}
+      </div>
+      <p className="mt-1.5 text-sm">{summary}</p>
+      {pr === undefined ? null : <GitHubLinkRow url={pr} />}
+      {threadId === undefined ? null : (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Button size="xs" variant="outline" onClick={() => open(threadId)}>
+            {gt("Open thread")}
+          </Button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+const RELEASE_BADGE = { draft: "secondary", published: "success", failed: "error" } as const;
+const COLLAPSED_CHANGES = 2;
+
+function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release" }> }) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const { version, state, summary, changes = [], link } = props.card;
+  const stateLabel = {
+    draft: gt("Draft", { $context: "release state" }),
+    published: gt("Published", { $context: "release state" }),
+    failed: gt("Failed", { $context: "release state" }),
+  }[state];
+  const collapsible = changes.length > COLLAPSED_CHANGES + 1;
+  const shown = collapsible && !expanded ? changes.slice(0, COLLAPSED_CHANGES) : changes;
+  return (
+    <article className={CARD} data-lead-card="release">
+      <div className="flex min-w-0 items-center gap-2">
+        <RocketIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0 truncate font-medium text-sm">
+          {gt("Release {name}", { name: version })}
+        </span>
+        <Badge variant={RELEASE_BADGE[state]} size="sm">
+          {stateLabel}
+        </Badge>
+      </div>
+      <p className="mt-1.5 text-sm">{summary}</p>
+      {shown.length === 0 ? null : (
+        <ul className="mt-1.5 grid list-disc gap-0.5 ps-4 text-muted-foreground text-xs">
+          {[...new Set(shown)].map((change) => (
+            <li key={change}>{change}</li>
+          ))}
+        </ul>
+      )}
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="mt-1.5 text-muted-foreground text-xs underline underline-offset-2 hover:text-foreground"
+        >
+          {expanded
+            ? gt("Show fewer changes")
+            : gt("Show all {count} changes", { count: changes.length })}
+        </button>
+      ) : null}
+      {link === undefined ? null : <GitHubLinkRow url={link} />}
+    </article>
+  );
+}
+
+/**
+ * Small thumbnails of images in a thread's own checkout; a click opens the image viewer. The server
+ * checks that the thread is in this project and the file is an image inside its checkout, so an
+ * image it won't sign shows a quiet placeholder.
+ */
+function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "screenshots" }> }) {
+  const gt = useGT();
+  const { threadRef, activeThreadEnvironmentId, onImageExpand } = use(TimelineRowCtx);
+  const sourceThreadId =
+    props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId);
+  const pair = beforeAfterPair(props.card.items);
+  const items = pair ?? props.card.items;
+  const resources =
+    threadRef === null
+      ? []
+      : items.map((item) => ({
+          _tag: "lead-screenshot" as const,
+          threadId: threadRef.threadId,
+          ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+          path: item.path,
+        }));
+  const urls = useAssetUrls(activeThreadEnvironmentId, resources);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const images = items.map((item, index) => {
+    const url = urls[index] ?? null;
+    return { ...item, index, url: url !== null && failed.has(url) ? null : url };
+  });
+  const expand = (index: number) => {
+    const viewable = images.filter((image) => image.url !== null);
+    onImageExpand({
+      images: viewable.map((image) => {
+        const resource = resources[image.index];
+        return {
+          src: image.url,
+          name: image.label,
+          actionsSource: {
+            kind: "image" as const,
+            name: image.path.split("/").at(-1) ?? image.label,
+            src: image.url,
+            ...(resource === undefined
+              ? {}
+              : { asset: { environmentId: activeThreadEnvironmentId, resource } }),
+          },
+        };
+      }),
+      index: viewable.findIndex((image) => image.index === index),
+    });
+  };
+  return (
+    <article className={CARD} data-lead-card="screenshots">
+      <p className="mb-2 text-muted-foreground text-xs">{props.card.title ?? gt("Screenshots")}</p>
+      <div
+        className={cn(
+          "grid gap-2",
+          pair === null ? "grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]" : "grid-cols-2",
+        )}
+        data-screenshots-compare={pair === null ? undefined : ""}
+      >
+        {images.map((image) => {
+          const { url } = image;
+          const frame = cn(
+            "block w-full overflow-hidden rounded-lg border border-border/60 bg-muted/40",
+            pair === null ? "h-20" : "h-32",
+          );
+          return (
+            <figure key={image.index} className="grid min-w-0 gap-1">
+              {url === null ? (
+                <span
+                  className={cn(frame, "flex items-center justify-center")}
+                  role="img"
+                  aria-label={gt("{name} is not available", { name: image.label })}
+                  data-screenshot-missing=""
+                >
+                  <ImageOffIcon className="size-4 text-muted-foreground/60" aria-hidden />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={cn(
+                    frame,
+                    "outline-none hover:border-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  )}
+                  aria-label={gt("Open {name}", { name: image.label })}
+                  onClick={() => expand(image.index)}
+                >
+                  <img
+                    src={url}
+                    alt={image.label}
+                    loading="lazy"
+                    draggable={false}
+                    className="size-full object-cover object-top"
+                    onError={() => setFailed((current) => new Set(current).add(url))}
+                  />
+                </button>
+              )}
+              <figcaption className="truncate text-muted-foreground text-xs">
+                {image.label}
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
     </article>
   );
 }

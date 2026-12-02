@@ -1,11 +1,11 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { isSafeReportPath } from "@t3tools/shared/leadBlocks";
+import { isSafeReportPath, isSafeScreenshotPath } from "@t3tools/shared/leadBlocks";
 
 /**
  * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
- * finished, a decision that needs the user, a few numbers, or a report file to open. Anything
- * malformed stays text.
+ * finished, a decision that needs the user, a few numbers, a report file to open, an agent's review,
+ * a release, or screenshots. Anything malformed stays text.
  */
 
 /** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
@@ -80,7 +80,70 @@ const ReportCard = Schema.Struct({
   path: ReportPath,
 });
 
-const LeadCardSchema = Schema.Union([HandoffCard, DoneCard, NeedsYouCard, StatCard, ReportCard]);
+const FindingCount = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(999),
+);
+
+// A pull request on github.com itself, which the app's link rules already allow.
+const GitHubPullLink = PlainLine(400).check(
+  Schema.makeFilter(
+    (value) => parseGitHubLink(value)?.kind === "pull" || "a github.com pull request",
+  ),
+);
+
+// What an agent concluded. It never stands for a GitHub approval and carries no merge button.
+const ReviewCard = Schema.Struct({
+  type: Schema.Literal("review"),
+  threadId: Schema.optional(ThreadIdField),
+  reviewer: PlainLine(60),
+  verdict: Schema.Literals(["approve", "changes", "blocked"]),
+  summary: PlainLine(240),
+  high: Schema.optional(FindingCount),
+  medium: Schema.optional(FindingCount),
+  low: Schema.optional(FindingCount),
+  pr: Schema.optional(GitHubPullLink),
+});
+
+const MAX_RELEASE_CHANGES = 6;
+const ReleaseChange = PlainLine(160);
+
+const ReleaseCard = Schema.Struct({
+  type: Schema.Literal("release"),
+  version: PlainLine(40).check(Schema.isPattern(/^v?\d[A-Za-z0-9.+-]*$/)),
+  state: Schema.Literals(["draft", "published", "failed"]),
+  summary: PlainLine(240),
+  changes: Schema.optional(
+    Schema.Array(ReleaseChange).check(Schema.isMaxLength(MAX_RELEASE_CHANGES)),
+  ),
+  link: Schema.optional(GitHubLink),
+});
+
+const ScreenshotsCard = Schema.Struct({
+  type: Schema.Literal("screenshots"),
+  title: Schema.optional(PlainLine(80)),
+  /** The thread whose own checkout holds the images; this chat's when absent. */
+  threadId: Schema.optional(ThreadIdField),
+  items: Schema.Array(
+    Schema.Struct({
+      label: PlainLine(40),
+      path: Schema.String.check(
+        Schema.makeFilter((value) => isSafeScreenshotPath(value) || "a relative image path"),
+      ),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+});
+
+const LeadCardSchema = Schema.Union([
+  HandoffCard,
+  DoneCard,
+  NeedsYouCard,
+  StatCard,
+  ReportCard,
+  ReviewCard,
+  ReleaseCard,
+  ScreenshotsCard,
+]);
 export type LeadCard = typeof LeadCardSchema.Type;
 
 const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
@@ -88,7 +151,10 @@ const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
 const isThreadId = Schema.is(ThreadIdField);
 const isPullRequestUrl = Schema.is(PullRequestUrl);
 const isGitHubLink = Schema.is(GitHubLink);
-const isStatTitle = Schema.is(PlainLine(80));
+const isTitle = Schema.is(PlainLine(80));
+const isFindingCount = Schema.is(FindingCount);
+const isGitHubPullLink = Schema.is(GitHubPullLink);
+const isReleaseChange = Schema.is(ReleaseChange);
 
 /** Each card type's optional fields and the check each must pass to stay on the card. */
 const OPTIONAL_FIELDS: Readonly<
@@ -96,7 +162,17 @@ const OPTIONAL_FIELDS: Readonly<
 > = {
   done: { threadId: isThreadId, pr: isPullRequestUrl, link: isGitHubLink },
   needs_you: { threadId: isThreadId, link: isGitHubLink },
-  stat: { title: isStatTitle },
+  stat: { title: isTitle },
+  review: {
+    threadId: isThreadId,
+    high: isFindingCount,
+    medium: isFindingCount,
+    low: isFindingCount,
+    pr: isGitHubPullLink,
+  },
+  release: { changes: Array.isArray, link: isGitHubLink },
+  // Not threadId: without it the card would show another checkout's files under the same names.
+  screenshots: { title: isTitle },
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -134,6 +210,9 @@ export function dropInvalidOptionalFields(value: unknown): unknown {
   const fields = OPTIONAL_FIELDS[value.type];
   if (fields === undefined) return value;
   const out = withoutInvalid(value, fields);
+  if (value.type === "release" && Array.isArray(out.changes)) {
+    out.changes = out.changes.filter(isReleaseChange).slice(0, MAX_RELEASE_CHANGES);
+  }
   if (
     value.type === "done" &&
     out.pr === undefined &&
@@ -375,6 +454,17 @@ export function gitHubLinkTarget(url: string): GitHubLinkTarget | null {
  */
 export function pullRequestActionable(linkedState: string | null): boolean {
   return linkedState === "open";
+}
+
+/** A before and after pair, in that order, or null when the images are not exactly that. */
+export function beforeAfterPair<T extends { readonly label: string }>(
+  items: ReadonlyArray<T>,
+): readonly [T, T] | null {
+  if (items.length !== 2) return null;
+  const labelled = (label: string) => items.find((item) => item.label.toLowerCase() === label);
+  const before = labelled("before");
+  const after = labelled("after");
+  return before === undefined || after === undefined ? null : [before, after];
 }
 
 /** The message a Done card's Merge or Review button sends to the lead. */

@@ -35,7 +35,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  LEAD_SCREENSHOT_MAX_BYTES,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -469,6 +475,87 @@ describe("AssetAccess", () => {
           expect(error._tag).toBe("AssetPreviewTypeValidationError");
         }
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "serves a lead's screenshot only from inside the thread's checkout, as an image",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-lead-screenshot-" });
+        const root = path.join(directory, "checkout");
+        const folder = path.join(directory, "folder");
+        yield* fs.makeDirectory(path.join(root, "reports"), { recursive: true });
+        yield* fs.makeDirectory(folder);
+        yield* fs.writeFile(path.join(root, "reports/x.png"), screenshotPng);
+        yield* fs.writeFile(path.join(folder, "y.png"), screenshotPng);
+        yield* fs.writeFile(path.join(directory, "outside.png"), screenshotPng);
+        yield* fs.writeFileString(path.join(root, "secret.txt"), "private bytes");
+        yield* fs.writeFileString(path.join(root, "text.png"), "private bytes");
+        yield* fs.writeFileString(path.join(root, "drawing.svg"), "<svg></svg>");
+        const big = new Uint8Array(LEAD_SCREENSHOT_MAX_BYTES + 1);
+        big.set(screenshotPng);
+        yield* fs.writeFile(path.join(root, "big.png"), big);
+        yield* fs.symlink(path.join(directory, "outside.png"), path.join(root, "escape.png"));
+        yield* fs.symlink(directory, path.join(root, "up"));
+        yield* fs.symlink(path.join(root, "secret.txt"), path.join(root, "disguised.png"));
+        const issue = (file: string, roots: ReadonlyArray<string> = [root, folder]) =>
+          issueAssetUrl({
+            resource: {
+              _tag: "lead-screenshot",
+              threadId: ThreadId.make("lead"),
+              path: file,
+            },
+            leadScreenshotRoots: roots,
+          });
+        const open = (relativeUrl: string) => {
+          const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const separator = suffix.indexOf("/");
+          return resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+        };
+
+        const issued = yield* issue("reports/x.png");
+        expect(yield* open(issued.relativeUrl)).toMatchObject({
+          kind: "file",
+          path: yield* fs.realPath(path.join(root, "reports/x.png")),
+          mimeType: "image/png",
+        });
+        // A repository of the thread's task folder.
+        expect(yield* open((yield* issue("y.png")).relativeUrl)).toMatchObject({ kind: "file" });
+
+        for (const file of [
+          path.join(root, "reports/x.png"),
+          "../outside.png",
+          "reports/../../outside.png",
+          "escape.png",
+          "up/outside.png",
+          "disguised.png",
+          "text.png",
+          "drawing.svg",
+          "big.png",
+          "secret.txt",
+          "missing.png",
+          "https://example.com/x.png",
+        ]) {
+          const error = yield* issue(file).pipe(Effect.flip);
+          expect(
+            ["AssetWorkspaceAssetNotFoundError", "AssetPreviewTypeValidationError"],
+            file,
+          ).toContain(error._tag);
+        }
+        // A thread outside the project resolves to no folders.
+        const none = yield* issue("reports/x.png", []).pipe(Effect.flip);
+        expect(none._tag).toBe("AssetWorkspaceAssetNotFoundError");
+
+        // The URL stops working when its file is replaced by a link or grows past the cap.
+        const target = path.join(root, "reports/x.png");
+        yield* fs.writeFile(target, big);
+        expect(yield* open(issued.relativeUrl)).toBeNull();
+        yield* fs.remove(target);
+        yield* fs.symlink(path.join(directory, "outside.png"), target);
+        expect(yield* open(issued.relativeUrl)).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect.skipIf(!symlinksSupported)(
