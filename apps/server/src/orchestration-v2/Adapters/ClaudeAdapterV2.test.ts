@@ -12233,6 +12233,30 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
+      userSettings: '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":400000}}',
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      projectSettings: '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":400000}}',
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      launchArgs: `--settings '{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":400000}}'`,
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      launchArgs: `--settings '{"env":{"DISABLE_AUTO_COMPACT":true}}'`,
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
       environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "50000" },
       threshold: 67_000,
     },

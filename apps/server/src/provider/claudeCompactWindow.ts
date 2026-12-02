@@ -59,6 +59,14 @@ function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
+/** A value from a settings `env` as text, since Claude also takes unquoted numbers and booleans. */
+export function claudeSettingsEnvValue(env: unknown, name: string): string | undefined {
+  if (typeof env !== "object" || env === null) return undefined;
+  const value: unknown = Reflect.get(env, name);
+  if (typeof value === "string") return value;
+  return typeof value === "number" || typeof value === "boolean" ? String(value) : undefined;
+}
+
 const WINDOW_MIN = 100_000;
 const WINDOW_MAX = 1_000_000;
 
@@ -103,6 +111,7 @@ function canonicalClaudeModel(model: string): string {
     .replace(/(?:\[[12]m\])+$/, "")
     .replace(/^.*\//, "")
     .replace(/^(?:[a-z-]+\.)?anthropic\./, "")
+    .replace(/(\d)\.(?=\d)/g, "$1-")
     .replace(/(?:-v\d+)?(?::\d+)?$/, "")
     .replace(/[@-]\d{8}$/, "")
     .replace(/@(?:latest|default)$/, "")
@@ -119,11 +128,18 @@ function modelEntries(models: object, model: string): ReadonlyArray<unknown> {
   return [
     ...entries.filter(([key]) => key === own),
     ...entries.filter(([key]) => key !== own && canonicalClaudeModel(key) === canonical),
-    ...entries.filter(([key]) => canonicalClaudeModel(key) === family),
-    // These can name any model, so whether they cover this one is left to Claude.
+    ...entries.filter(([key]) => {
+      const alias = canonicalClaudeModel(key);
+      return (alias === "opusplan" ? "sonnet" : alias) === family;
+    }),
+    // These can name several models, so whether they cover this one is left to Claude.
     ...entries
-      .filter(([key]) => /^(?:arn:|(?:best|opusplan|default)(?:\[[12]m\])?$)/i.test(key.trim()))
+      .filter(([key]) => /^(?:arn:|(?:best|default)(?:\[[12]m\])?$)/i.test(key.trim()))
       .filter(([key]) => canonicalClaudeModel(key) !== canonical)
+      // The best model is an Opus or a Fable.
+      .filter(
+        ([key]) => canonicalClaudeModel(key) !== "best" || family === "opus" || family === "fable",
+      )
       .map(([key]) => [key, { autoCompactWindow: "auto" }] as const),
   ].map(([, entry]) => entry);
 }
@@ -197,8 +213,8 @@ export const resolveClaudeCompactSetting = Effect.fn("resolveClaudeCompactSettin
     const fileSystem = yield* FileSystem.FileSystem;
     const managedEnv = input.managedSettings?.env;
     const resolveEnv = (name: string) => {
-      const managed: unknown = managedEnv?.[name];
-      return typeof managed === "string" ? Effect.succeed(managed) : input.resolveEnv(name);
+      const managed = claudeSettingsEnvValue(managedEnv, name);
+      return managed === undefined ? input.resolveEnv(name) : Effect.succeed(managed);
     };
     // With auto-compaction off Claude never compacts, so there is no threshold to report.
     for (const name of ["DISABLE_COMPACT", "DISABLE_AUTO_COMPACT"]) {
@@ -289,13 +305,12 @@ export const readServerClaudeCompaction = Effect.fn("readServerClaudeCompaction"
       launchArgSettings: input.launchArgSettings,
       settingsFiles: [settingsFile],
       accountConfigFile: input.accountConfigFile,
-      resolveEnv: (name) => {
-        const fromFile = fileEnv?.[name];
-        return Effect.succeed(
-          input.launchArgSettings?.env?.[name] ??
-            (typeof fromFile === "string" ? fromFile : input.environment[name]),
-        );
-      },
+      resolveEnv: (name) =>
+        Effect.succeed(
+          claudeSettingsEnvValue(input.launchArgSettings?.env, name) ??
+            claudeSettingsEnvValue(fileEnv, name) ??
+            input.environment[name],
+        ),
       model: null,
     });
     const result: ServerClaudeCompaction =

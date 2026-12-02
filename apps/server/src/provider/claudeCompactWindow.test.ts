@@ -174,6 +174,27 @@ describe("Claude's own compaction settings", () => {
     }),
   );
 
+  it.effect("reads unquoted env values in every source", () =>
+    Effect.gen(function* () {
+      for (const [env, expected] of [
+        [{ CLAUDE_CODE_AUTO_COMPACT_WINDOW: 400_000 }, { kind: "tokens", at: 367_000 }],
+        [{ DISABLE_AUTO_COMPACT: 1 }, { kind: "off" }],
+        [{ DISABLE_AUTO_COMPACT: true }, { kind: "off" }],
+        [{ DISABLE_COMPACT: false }, { kind: "default" }],
+        [{ CLAUDE_CODE_AUTO_COMPACT_WINDOW: null, DISABLE_COMPACT: {} }, { kind: "default" }],
+        [{ CLAUDE_CODE_AUTO_COMPACT_WINDOW: [400_000] }, { kind: "default" }],
+        [null, { kind: "default" }],
+        ["text", { kind: "default" }],
+        [[], { kind: "default" }],
+      ] as const) {
+        assert.deepEqual(yield* read(JSON.stringify({ env })), expected);
+        assert.deepEqual(yield* read(undefined, { launch: { env } }), expected);
+        const setting = yield* resolveModel({}, "claude-opus-5-5", { env } as never);
+        assert.strictEqual(setting.kind, expected.kind === "default" ? "unset" : expected.kind);
+      }
+    }),
+  );
+
   const resolveModel = (
     models: Record<string, unknown>,
     model: string,
@@ -197,7 +218,9 @@ describe("Claude's own compaction settings", () => {
     ["anthropic.claude-opus-5-5-v1", "claude-opus-5-5"],
     ["claude-opus-5-5@20261101", "claude-opus-5-5"],
     ["claude-opus-5-5@default", "claude-opus-5-5"],
+    ["claude-opus-5.5", "claude-opus-5-5"],
     ["opus", "claude-opus-5-5"],
+    ["opusplan", "claude-sonnet-5-5"],
     ["opus[1m]", "claude-opus-5-5"],
     ["claude-opus-4-0", "claude-opus-4-20250514"],
     ["claude-opus-5-5", "eu.anthropic.claude-opus-5-5-20261101-v1:0"],
@@ -224,10 +247,9 @@ describe("Claude's own compaction settings", () => {
         ),
         tokens(400_000),
       );
-      assert.deepEqual(
-        yield* resolveModel({ opusplan: { autoCompactWindow: 300_000 } }, "claude-opus-5-5"),
-        { kind: "auto" },
-      );
+      const best = { best: { autoCompactWindow: 300_000 } };
+      assert.deepEqual(yield* resolveModel(best, "claude-opus-5-5"), { kind: "auto" });
+      assert.deepEqual(yield* resolveModel(best, "claude-sonnet-5-5"), { kind: "unset" });
     }),
   );
 

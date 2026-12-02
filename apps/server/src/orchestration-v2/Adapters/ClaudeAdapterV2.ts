@@ -225,6 +225,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import {
   CLAUDE_DEFAULT_COMPACT_WINDOW,
   claudeCompactWindow,
+  claudeSettingsEnvValue,
   readClaudeManagedSettings,
   resolveClaudeCompactSetting,
 } from "../../provider/claudeCompactWindow.ts";
@@ -6482,10 +6483,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const readSettingsEnv = (filePath: string, name: string) =>
     fileSystem.readFileString(filePath).pipe(
       Effect.flatMap(decodeClaudeEnvSettings),
-      Effect.map((settings) => {
-        const value = settings.env?.[name];
-        return typeof value === "string" ? value : undefined;
-      }),
+      Effect.map((settings) => claudeSettingsEnvValue(settings.env, name)),
       Effect.orElseSucceed(() => undefined),
     );
   const settingsFilesByPrecedence = Effect.fn("ClaudeAdapterV2.settingsFilesByPrecedence")(
@@ -6517,8 +6515,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     launchArgSettings: ClaudeSdkSettings | undefined,
     name: string,
   ) {
-    const launchValue = launchArgSettings?.env?.[name];
-    if (typeof launchValue === "string") return launchValue;
+    const launchValue = claudeSettingsEnvValue(launchArgSettings?.env, name);
+    if (launchValue !== undefined) return launchValue;
     for (const settingsFile of yield* settingsFilesByPrecedence(cwd)) {
       const value = yield* readSettingsEnv(settingsFile, name);
       if (value !== undefined) return value;
