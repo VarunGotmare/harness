@@ -568,7 +568,7 @@ const make = Effect.gen(function* () {
         headSha,
       });
     }
-    return { scope: { stackNumber: stack.number, expectedStackHeads }, layers };
+    return { scope: { stackNumber: stack.number, expectedStackHeads }, layers, base: stack.base };
   });
 
   /** A login or org/team, matched to the host's own reviewer id. */
@@ -838,8 +838,8 @@ const make = Effect.gen(function* () {
     return { thread, project, target, ref };
   });
 
-  /** What a Space's main chat would merge, read now: everything the user is asked to allow. */
-  const spaceMerge = Effect.fn("PullRequestsToolkit.spaceMerge")(function* (
+  /** What the chat would merge, read now: everything the user is asked to allow. */
+  const readMerge = Effect.fn("PullRequestsToolkit.readMerge")(function* (
     input: {
       readonly expectedHeadSha: string;
       readonly stack?: boolean | undefined;
@@ -866,7 +866,7 @@ const make = Effect.gen(function* () {
       repository: target.repository,
       number: target.number,
       title: detail.title,
-      baseBranch: detail.baseBranch,
+      baseBranch: stack?.base ?? detail.baseBranch,
       headSha: detail.headSha,
       method,
       ...(acceptedFailedChecks.length === 0 ? {} : { acceptedFailedChecks }),
@@ -876,8 +876,8 @@ const make = Effect.gen(function* () {
   });
 
   /** Asks the user to allow exactly this merge, in every permission mode, then checks it again. */
-  const approvedSpaceMerge = Effect.fn("PullRequestsToolkit.approvedSpaceMerge")(function* (
-    input: Parameters<typeof spaceMerge>[0] & {
+  const approvedMerge = Effect.fn("PullRequestsToolkit.approvedMerge")(function* (
+    input: Parameters<typeof readMerge>[0] & {
       readonly method?: PullRequestMergeMethod | undefined;
       readonly auto?: boolean | undefined;
       readonly acceptFailedChecks?: ReadonlyArray<string> | undefined;
@@ -885,7 +885,7 @@ const make = Effect.gen(function* () {
   ) {
     if (input.auto === true) {
       return yield* new PullRequestForgeError({
-        detail: "auto is not available in a Space's main chat: the user approves the exact commit.",
+        detail: "auto is not available here: the user approves the exact commit.",
       });
     }
     const { method } = input;
@@ -901,7 +901,7 @@ const make = Effect.gen(function* () {
     }
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
     if (scope.thread === undefined) return yield* new PullRequestThreadRequiredError();
-    const before = yield* spaceMerge(input, method, input.acceptFailedChecks ?? []);
+    const before = yield* readMerge(input, method, input.acceptFailedChecks ?? []);
     const { approval } = before;
     const outcome = yield* secretRequests
       .requestApproval({
@@ -930,7 +930,7 @@ const make = Effect.gen(function* () {
             : "The user did not approve this merge, so nothing was merged.",
       });
     }
-    const after = yield* spaceMerge(input, method, approval.acceptedFailedChecks ?? []);
+    const after = yield* readMerge(input, method, approval.acceptedFailedChecks ?? []);
     const pinned = (merge: typeof after) =>
       JSON.stringify([
         merge.ref,
@@ -1686,7 +1686,19 @@ const make = Effect.gen(function* () {
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined);
-        const approved = isSpaceOrchestrator(thread) ? yield* approvedSpaceMerge(input) : undefined;
+        // A chat an agent steers would otherwise merge for the one that must ask.
+        const asks =
+          isSpaceOrchestrator(thread) ||
+          (yield* engine.isAgentDriven(thread.id).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestForgeError({
+                  detail: "Who started this chat could not be checked, so nothing was merged.",
+                  cause,
+                }),
+            ),
+          ));
+        const approved = asks ? yield* approvedMerge(input) : undefined;
         const { target, ref } = approved ?? (yield* locate(input, "write"));
         if (approved === undefined && input.auto !== true) {
           yield* refuseUnfinishedChecks(ref, input.acceptFailedChecks ?? [], true);
@@ -1701,6 +1713,9 @@ const make = Effect.gen(function* () {
             expectedHeadSha: input.expectedHeadSha,
             ...(input.method === undefined ? {} : { mergeMethod: input.method }),
             ...stack,
+            ...(approved === undefined
+              ? {}
+              : { mergeNow: true, expectedBaseBranch: approved.approval.baseBranch }),
           })
           .pipe(Effect.mapError(forgeFailure));
         const after = yield* pullRequests

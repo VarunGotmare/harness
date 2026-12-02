@@ -148,3 +148,27 @@ it.effect("forgets a folder as soon as it is removed, also by an agent", () =>
     assert.equal(yield* state, "unknown");
   }).pipe(Effect.provide(testLayer)),
 );
+
+it.effect("reads a folder at upgrade only once, so a later start trusts nothing new", () =>
+  Effect.gen(function* () {
+    const { remotes, make, root, insert } = yield* setUp;
+    yield* runMigrations({ toMigrationInclusive: 119 });
+    const trackedFolders = [folder("/r/broken"), folder("/r/web")];
+    yield* insert(trackedFolders);
+    yield* runMigrations();
+    const project = { id: projectId, workspaceRoot: root, trackedFolders };
+    remotes.set("/r/broken", identity("acme/broken"));
+    remotes.set("/r/web", identity("acme/web"));
+    remotes.get = ((get) => (path: string) => {
+      if (path === "/r/broken") throw new Error("unreadable");
+      return get(path);
+    })(remotes.get.bind(remotes));
+    yield* make;
+    remotes.get = Map.prototype.get;
+    remotes.set("/r/broken", identity("victim/any"));
+    assert.deepEqual(states(yield* (yield* make).check(project)), {
+      "/r/broken": "unknown",
+      "/r/web": "ok",
+    });
+  }).pipe(Effect.provide(testLayer)),
+);

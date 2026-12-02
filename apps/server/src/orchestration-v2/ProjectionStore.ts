@@ -555,6 +555,16 @@ export interface OlderSettledThreadsListing {
 }
 
 export interface ProjectionStoreV2Shape {
+  /**
+   * Remembers for good that an agent steered `threadId`, and the chats its delegated work reports
+   * to, up to the agent's own. `callerThreadId` is null for an agent outside VZN's chats.
+   */
+  readonly recordAgentAction: (input: {
+    readonly callerThreadId: ThreadId | null;
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<void, ProjectionStoreV2Error>;
+  /** Whether an agent started or steered the chat, at any time and through any other chat. */
+  readonly isAgentDriven: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -10032,6 +10042,41 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
 
+    const recordAgentAction: ProjectionStoreV2Shape["recordAgentAction"] = Effect.fn(
+      "ProjectionStore.recordAgentAction",
+    )(function* ({ callerThreadId, threadId }) {
+      yield* sql`
+        INSERT OR IGNORE INTO agent_driven_threads (thread_id)
+        WITH RECURSIVE
+          delegating(thread_id, parent_id) AS (
+            SELECT thread_id, json_extract(payload_json, '$.lineage.parentThreadId')
+            FROM orchestration_v2_projection_threads
+            WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+          ),
+          own(thread_id) AS (
+            SELECT ${callerThreadId}
+            UNION
+            SELECT parent_id FROM delegating JOIN own USING (thread_id)
+          ),
+          steered(thread_id) AS (
+            SELECT ${threadId}
+            UNION
+            SELECT parent_id FROM delegating JOIN steered USING (thread_id)
+            WHERE parent_id NOT IN (SELECT thread_id FROM own WHERE thread_id IS NOT NULL)
+          )
+        SELECT thread_id FROM steered
+      `.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+    });
+
+    const isAgentDriven: ProjectionStoreV2Shape["isAgentDriven"] = Effect.fn(
+      "ProjectionStore.isAgentDriven",
+    )(function* (threadId) {
+      const rows = yield* sql`
+        SELECT 1 FROM agent_driven_threads WHERE thread_id = ${threadId}
+      `.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+      return rows.length > 0;
+    });
+
     const readOnReader =
       <Args extends ReadonlyArray<unknown>, A, E, R>(
         method: (...args: Args) => Effect.Effect<A, E, R>,
@@ -10041,6 +10086,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
 
     return {
       apply,
+      recordAgentAction,
+      isAgentDriven,
       getAgentAwarenessSnapshot: readOnReader(getAgentAwarenessSnapshot),
       getShellSnapshot: readOnReader(getShellSnapshot),
       getPullRequestSnapshot: readOnReader(getPullRequestSnapshot),

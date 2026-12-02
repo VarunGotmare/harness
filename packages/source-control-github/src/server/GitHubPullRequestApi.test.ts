@@ -2954,6 +2954,30 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect.each([undefined, 3])(
+    "refuses a merge queue when asked to merge now (stack %s)",
+    (stack) =>
+      Effect.gen(function* () {
+        route(["query PullRequestActionState", actionState({ isMergeQueueEnabled: true })]);
+        const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+        const error = yield* cli
+          .runPullRequestAction({
+            ...pullRequestInput,
+            action: "merge",
+            expectedHeadSha: "abc123",
+            mergeNow: true,
+            ...(stack === undefined
+              ? {}
+              : { stackNumber: stack, expectedStackHeads: [{ number: 7, headSha: "abc123" }] }),
+          })
+          .pipe(Effect.flip);
+        expect(error._tag).toBe("GitHubMergeQueueRefusedError");
+        expect(error.message).toContain("nothing was merged");
+        expect(variablesOf("enablePullRequestAutoMerge(")).toEqual([]);
+        expect(variablesOf("mergePullRequest(")).toEqual([]);
+      }),
+  );
+
   it.effect("passes an explicitly empty body when the proposed message only credits an agent", () =>
     Effect.gen(function* () {
       route(

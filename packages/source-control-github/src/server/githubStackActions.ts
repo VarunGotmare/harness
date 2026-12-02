@@ -115,6 +115,7 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
   number: number;
   stackNumber: number;
   expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
+  expectedBaseBranch?: string;
   action: PullRequestAction;
   mergeMethod?: PullRequestMergeMethod;
 }) {
@@ -144,6 +145,7 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
   const target = stack?.layers[targetIndex];
   if (
     stack?.number !== input.stackNumber ||
+    (input.expectedBaseBranch !== undefined && stack.base !== input.expectedBaseBranch) ||
     target === undefined ||
     (input.action === "update-branch" && targetIndex !== stack.layers.length - 1)
   ) {

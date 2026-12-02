@@ -163,6 +163,7 @@ interface HarnessOptions {
     PullRequestOperationError
   >;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly agentDriven?: Orchestrator.OrchestratorV2Shape["isAgentDriven"];
   readonly folders?: ReadonlyArray<AddedFolderIdentities.AddedFolder>;
   readonly approve?: SecretRequests.SecretRequests["Service"]["requestApproval"];
   readonly git?: Partial<GitManager.GitManager["Service"]>;
@@ -218,6 +219,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       getThreadShell: (id) =>
         Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
       dispatch,
+      isAgentDriven: options.agentDriven ?? (() => Effect.succeed(false)),
     }),
     Layer.mock(PullRequestService.PullRequestService)({
       addressedProject: () => Effect.succeed(project ?? undefined),
@@ -1187,6 +1189,7 @@ describe("source control tools", () => {
     readonly asked?: Array<ApprovalInput>;
     readonly approve?: SecretRequests.SecretRequests["Service"]["requestApproval"];
     readonly detail?: () => PullRequestDetail & { readonly headSha: string };
+    readonly agentDriven?: Orchestrator.OrchestratorV2Shape["isAgentDriven"];
     readonly rootIdentity?: OrchestrationProjectShell["repositoryIdentity"];
     readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   }) => {
@@ -1194,6 +1197,7 @@ describe("source control tools", () => {
     return makeHarness({
       thread: input.thread ?? spaceMainChat,
       project: { ...makeProject(input.rootIdentity ?? null), workspaceRoot: SPACE_ROOT },
+      ...(input.agentDriven === undefined ? {} : { agentDriven: input.agentDriven }),
       folders: input.folders ?? repositories.map((name) => addedFolder(name)),
       approve: (request) => {
         input.asked?.push(request);
@@ -1272,8 +1276,74 @@ describe("source control tools", () => {
           action: "merge",
           expectedHeadSha: HEAD,
           mergeMethod: "squash",
+          mergeNow: true,
+          expectedBaseBranch: "main",
         });
       }
+    }),
+  );
+
+  it.effect("asks in any chat an agent started or messaged, in the repository's own project", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const asked: Array<ApprovalInput> = [];
+      const child = {
+        ...makeThread([]),
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      const chat = (
+        thread: PullRequestTestThread,
+        answer: "approved" | "declined",
+        agentDriven: Orchestrator.OrchestratorV2Shape["isAgentDriven"],
+      ) =>
+        makeHarness({
+          thread,
+          project: makeProject(),
+          agentDriven,
+          approve: (request) => {
+            asked.push(request);
+            return Effect.succeed(answer);
+          },
+          pullRequests: {
+            detail: () => Effect.succeed(readyDetail),
+            runAction: (action) => Effect.sync(() => void actions.push(action)),
+            summary: () => Effect.succeed({ state: "merged" } as never),
+          },
+        });
+      const merge = { number: 7, expectedHeadSha: HEAD, method: "squash" } as const;
+      for (const thread of [makeThread([]), child]) {
+        const declined = yield* chat(thread, "declined", () => Effect.succeed(true));
+        const error = yield* declined.call("pull_request_merge", merge).pipe(Effect.flip);
+        expect(error.message).toContain("nothing was merged");
+        for (const refused of [
+          { ...merge, auto: true },
+          { number: 7, expectedHeadSha: HEAD },
+          { ...merge, expectedHeadSha: HEAD.slice(0, 7) },
+        ]) {
+          yield* declined.call("pull_request_merge", refused).pipe(Effect.flip);
+        }
+      }
+      expect(asked).toHaveLength(2);
+      expect(actions).toEqual([]);
+      const unknown = yield* chat(makeThread([]), "approved", (threadId) =>
+        Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId, cause: "busy" })),
+      );
+      yield* unknown.call("pull_request_merge", merge).pipe(Effect.flip);
+      expect(actions).toEqual([]);
+
+      const approved = yield* chat(makeThread([]), "approved", () => Effect.succeed(true));
+      yield* approved.call("pull_request_merge", merge);
+      expect(asked).toHaveLength(3);
+      expect(actions).toMatchObject([{ number: 7, mergeNow: true, expectedBaseBranch: "main" }]);
+      // A chat only its user drives is not asked.
+      const own = yield* chat(makeThread([]), "declined", () => Effect.succeed(false));
+      yield* own.call("pull_request_merge", merge);
+      expect(asked).toHaveLength(3);
+      expect(actions[1]).not.toHaveProperty("mergeNow");
     }),
   );
 
@@ -1343,7 +1413,7 @@ describe("source control tools", () => {
           id: "stack-1",
           number: 3,
           url: "https://github.com/acme/api/stacks/3",
-          base: "main",
+          base: "trunk",
           layers: [
             { number: 6, title: "Lower", state: "open", headSha: lower, headBranch: "lower" },
             { number: 7, title: "Upper", state: "open", headSha: HEAD, headBranch: "upper" },
@@ -1359,7 +1429,10 @@ describe("source control tools", () => {
         { title: "Lower", ...expectedStackHeads[0] },
         { title: "Upper", ...expectedStackHeads[1] },
       ]);
-      expect(actions).toMatchObject([{ stackNumber: 3, expectedStackHeads }]);
+      expect(asked[0]?.approval.baseBranch).toBe("trunk");
+      expect(actions).toMatchObject([
+        { stackNumber: 3, expectedStackHeads, expectedBaseBranch: "trunk", mergeNow: true },
+      ]);
 
       const moving = yield* spaceHarness({
         actions,

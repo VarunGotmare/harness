@@ -1706,6 +1706,11 @@ it.effect("refuses a merge or review whose head moved past expectedHeadSha and p
     assert.include(tooShort.message, head);
     yield* service.runAction({ ...reference, action: "merge", expectedHeadSha: head });
     yield* service.runAction({ ...reference, action: "merge", expectedHeadSha: "0A1B2C3D4" });
+    const based = { ...reference, action: "merge" as const, expectedHeadSha: head };
+    const moved = yield* Effect.flip(
+      service.runAction({ ...based, expectedBaseBranch: "elsewhere" }),
+    );
+    assert.include(moved.message, "The base branch is now");
     assert.deepStrictEqual(pinned, [head, head]);
   }),
 );

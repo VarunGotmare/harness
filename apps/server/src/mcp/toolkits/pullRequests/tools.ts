@@ -798,7 +798,7 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
 
 const MergePullRequestTool = Tool.make("pull_request_merge", {
   description:
-    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed. From a Space's main chat it needs method, has no auto, and asks the user itself.",
+    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed. A Space's main chat, and a chat an agent started or messaged, needs method, has no auto, and asks the user itself.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,

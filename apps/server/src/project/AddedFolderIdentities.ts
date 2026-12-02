@@ -67,30 +67,38 @@ export const make = Effect.gen(function* () {
 
   const readNow = (folder: string) => resolver.resolve(folder, { refresh: true });
 
-  // Runs before any agent does, so what it reads is what the user had.
+  const logged = <E>(effect: Effect.Effect<unknown, E>) =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not record an added folder's repository", cause),
+      ),
+      Effect.asVoid,
+    );
+
+  // Runs before any agent does, so what it reads is what the user had. It tries once: after a
+  // failure or a crash agents have run, so a folder it did not read stays unknown.
   const finishUpgrade = Effect.gen(function* () {
     const rows = yield* sql<{ readonly path: string }>`
-      SELECT DISTINCT path FROM added_folder_identities WHERE status = 'pending'
+      UPDATE added_folder_identities SET status = 'unknown' WHERE status = 'pending' RETURNING path
     `;
     yield* Effect.forEach(
-      rows,
-      ({ path: folder }) =>
-        Effect.gen(function* () {
-          const identity = yield* readNow(folder);
-          const json = identity === null ? null : yield* encodeIdentity(identity);
-          yield* sql`
-            UPDATE added_folder_identities
-            SET status = ${json === null ? "unknown" : "recorded"}, identity_json = ${json}
-            WHERE path = ${folder} AND status = 'pending'
-          `;
-        }),
+      new Set(rows.map((row) => row.path)),
+      (folder) =>
+        logged(
+          Effect.gen(function* () {
+            const identity = yield* readNow(folder);
+            if (identity === null) return;
+            const json = yield* encodeIdentity(identity);
+            yield* sql`
+              UPDATE added_folder_identities
+              SET status = 'recorded', identity_json = ${json}
+              WHERE path = ${folder} AND status = 'unknown'
+            `;
+          }),
+        ),
       { concurrency: 4, discard: true },
     );
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Could not record the repositories of added folders", cause),
-    ),
-  );
+  }).pipe(logged);
   yield* finishUpgrade;
 
   // The WHERE keeps a folder removed while its repository was read from being recorded.
@@ -134,14 +142,6 @@ export const make = Effect.gen(function* () {
           AND deleted_at IS NULL
       `;
   });
-
-  const logged = <E>(effect: Effect.Effect<unknown, E>) =>
-    effect.pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not record an added folder's repository", cause),
-      ),
-      Effect.asVoid,
-    );
 
   const recordRoot: AddedFolderIdentities["Service"]["recordRoot"] = (projectId, workspaceRoot) =>
     logged(recordRootRow(projectId, workspaceRoot));

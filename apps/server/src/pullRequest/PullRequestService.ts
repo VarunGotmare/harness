@@ -2418,7 +2418,10 @@ export const make = Effect.gen(function* () {
                     ),
                   )
                 : Effect.succeed(false);
-            return pinnedHead(project, input, "runAction").pipe(
+            // A stack's base is the stack's own, which its action checks.
+            const pin =
+              input.stackNumber === undefined ? input : { ...input, expectedBaseBranch: undefined };
+            return pinnedHead(project, pin, "runAction").pipe(
               Effect.flatMap((expectedHeadSha) =>
                 Effect.map(mergeSettings, (removeAgentCreditsOnMerge) => ({
                   expectedHeadSha,
@@ -2439,6 +2442,10 @@ export const make = Effect.gen(function* () {
                       ? {}
                       : { expectedStackHeads: input.expectedStackHeads }),
                     ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
+                    ...(input.expectedBaseBranch === undefined
+                      ? {}
+                      : { expectedBaseBranch: input.expectedBaseBranch }),
+                    ...(input.mergeNow === undefined ? {} : { mergeNow: input.mergeNow }),
                     ...(input.mergeMethod === undefined ? {} : { mergeMethod: input.mergeMethod }),
                     ...(input.updateMethod === undefined
                       ? {}
@@ -2488,7 +2495,11 @@ export const make = Effect.gen(function* () {
   // Hosts that cannot pin a write to a commit still refuse a head that already moved.
   const pinnedHead = (
     project: SupportedProject,
-    input: { readonly number: number; readonly expectedHeadSha?: string | undefined },
+    input: {
+      readonly number: number;
+      readonly expectedHeadSha?: string | undefined;
+      readonly expectedBaseBranch?: string | undefined;
+    },
     operation: string,
   ): Effect.Effect<string | undefined, PullRequestError> => {
     const expected = input.expectedHeadSha;
@@ -2504,14 +2515,22 @@ export const make = Effect.gen(function* () {
           .pipe(
             Effect.mapError(toPullRequestError(operation)),
             Effect.flatMap((current) =>
-              typeof current.headSha === "string" && isHeadSha(current.headSha, expected)
-                ? Effect.succeed(current.headSha)
-                : Effect.fail(
+              input.expectedBaseBranch !== undefined &&
+              current.baseBranch !== input.expectedBaseBranch
+                ? Effect.fail(
                     new PullRequestOperationError({
                       operation,
-                      detail: `The head is now ${current.headSha ?? "unknown"}, not ${expected}. Review the new commits first.`,
+                      detail: `The base branch is now ${current.baseBranch}, not ${input.expectedBaseBranch}.`,
                     }),
-                  ),
+                  )
+                : typeof current.headSha === "string" && isHeadSha(current.headSha, expected)
+                  ? Effect.succeed(current.headSha)
+                  : Effect.fail(
+                      new PullRequestOperationError({
+                        operation,
+                        detail: `The head is now ${current.headSha ?? "unknown"}, not ${expected}. Review the new commits first.`,
+                      }),
+                    ),
             ),
           );
   };

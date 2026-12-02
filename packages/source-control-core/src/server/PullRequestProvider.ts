@@ -567,6 +567,10 @@ export interface PullRequestProviderApi {
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       /** Hosts that can pin a merge to a head commit do; the caller has already checked it. */
       readonly expectedHeadSha?: string;
+      /** Hosts that can read the base with the merge refuse another; the caller checked it too. */
+      readonly expectedBaseBranch?: string;
+      /** Hosts with merge queues refuse instead of queueing. */
+      readonly mergeNow?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;
