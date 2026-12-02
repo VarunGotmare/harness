@@ -214,16 +214,25 @@ function ElapsedTime({
   );
 }
 
+// React detaches refs while the element is still in the page, so focus can still be seen here. A
+// detach that only swaps the callback leaves the element connected and reports nothing.
+const reportFocusLost = (onFocusLost: () => void) => (element: HTMLElement) => () => {
+  if (!element.contains(document.activeElement)) return;
+  queueMicrotask(() => {
+    if (!element.isConnected && document.activeElement === document.body) onFocusLost();
+  });
+};
+
 /**
- * The turn's activity, pinned above the composer: the checklist step it is on, what its newest
- * command does, how its test runs went and how long it has worked. One slim row, which opens to
- * the whole checklist and every test run. This is the only place a checklist shows. After the
- * turn ends it keeps the final checklist until the next turn starts.
+ * The turn's activity, pinned above the composer: the only place a checklist shows. It keeps the
+ * final checklist until the next turn, or with `unpinWhenDone` only while a step is left.
  */
 export function VznLiveActivityCard({
   items,
   fallbackSteps,
   finished = false,
+  unpinWhenDone = false,
+  onFocusLost,
   startedAt,
   environmentId,
   source,
@@ -235,6 +244,10 @@ export function VznLiveActivityCard({
   readonly fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep> | undefined;
   /** The turn has ended: the card shows its final checklist without a spinner. */
   readonly finished?: boolean;
+  /** Take the card away once the turn has ended with every step done. */
+  readonly unpinWhenDone?: boolean;
+  /** The card went away while it held keyboard focus, and nothing else has taken it. */
+  readonly onFocusLost?: (() => void) | undefined;
   readonly startedAt: string | null;
   readonly environmentId: EnvironmentId;
   readonly source?: TurnItemSource | undefined;
@@ -256,10 +269,11 @@ export function VznLiveActivityCard({
   if (activity === null) return null;
   // An ended turn keeps its card only for the record of its steps.
   if (finished && activity.steps.length === 0) return null;
+  const done = activity.steps.filter((step) => step.status === "completed").length;
+  if (finished && unpinWhenDone && done === activity.steps.length) return null;
   const scope = { environmentId, source };
   const testItems = items.filter((projected) => testRunCard(projected.item) !== null);
   const latestTest = testItems.at(-1);
-  const done = activity.steps.filter((step) => step.status === "completed").length;
   const stepLabel = finished
     ? done === activity.steps.length
       ? gt("All {total} steps done", { total: activity.steps.length })
@@ -275,6 +289,7 @@ export function VznLiveActivityCard({
     finished || activity.command === null ? null : commandPhraseText(activity.command.phrase, gt);
   return (
     <section
+      ref={onFocusLost ? reportFocusLost(onFocusLost) : undefined}
       aria-label={gt("Live activity")}
       className="mb-2 rounded-xl border border-border/70 bg-card/90 p-1 shadow-xs backdrop-blur"
       data-live-activity={finished ? "finished" : "running"}

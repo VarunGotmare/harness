@@ -20,6 +20,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { COORDINATOR_TAG } from "~/components/vzn/agents";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -47,6 +48,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   threadWithQuestion,
+  todoListItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, fakeTimers, render } from "../../test/render";
@@ -918,6 +920,57 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
   // The thread keeps its latest structure, and the timeline may remember the one before it.
   const kept = shown.slice(0, -2).flatMap((structure, round) => (structure.deref() ? [round] : []));
   expect(kept).toEqual([]);
+});
+
+it.each([
+  { where: "a Space's own chat", tags: [COORDINATOR_TAG], pinned: false },
+  { where: "any other thread", tags: [], pinned: true },
+])("a checklist finished in $where: pinned $pinned", async ({ tags, pinned }) => {
+  await page.viewport(1280, 800);
+  const name = `thread-checklist-${pinned}`;
+  const history = threadWithHistory(name, 1);
+  const checklist = (last: "pending" | "completed") =>
+    todoListItem(history.id, RunId.make(`${name}-run-0`), `${name}-todo`, 1, [
+      { id: "1", text: "Build the release", status: "completed" },
+      { id: "2", text: "Publish the release", status: last },
+    ]);
+  const thread = {
+    ...history,
+    tags,
+    items: [history.items[0]!, checklist("completed"), { ...history.items[1]!, ordinal: 2 }],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const pin = () => document.querySelector<HTMLElement>("[data-live-activity]");
+  const toggle = () => pin()!.querySelector<HTMLButtonElement>("[data-card-toggle]")!;
+  // An already finished list, as after a reload.
+  await expect.element(page.getByText(`Answer 0 for ${name}.`)).toBeVisible();
+  expect(pin() !== null).toBe(pinned);
+
+  const emit = (last: "pending" | "completed") =>
+    emitThreadEvent(thread.id, { type: "turn-item.updated", payload: checklist(last) });
+  await emit("pending");
+  await expect.poll(() => pin()?.textContent).toContain("1 of 2 steps done");
+  toggle().focus();
+  await emit("completed");
+  if (pinned) {
+    await expect.poll(() => pin()?.textContent).toContain("All 2 steps done");
+    expect(document.activeElement).toBe(toggle());
+  } else {
+    await expect.poll(pin).toBeNull();
+    await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  }
 });
 
 it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel", async () => {

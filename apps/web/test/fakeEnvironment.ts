@@ -12,6 +12,7 @@ import {
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
+  PlanId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -25,6 +26,7 @@ import {
   type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2Command,
+  type OrchestrationV2PlanStep,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -230,6 +232,21 @@ function run(
   } satisfies OrchestrationV2Run;
 }
 
+export function todoListItem(
+  threadId: ThreadId,
+  runId: RunId,
+  id: string,
+  ordinal: number,
+  steps: ReadonlyArray<OrchestrationV2PlanStep>,
+) {
+  return {
+    ...base(threadId, runId, id, ordinal),
+    type: "todo_list",
+    planId: PlanId.make(`${id}-plan`),
+    steps: [...steps],
+  } satisfies OrchestrationV2TurnItem;
+}
+
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
@@ -244,6 +261,7 @@ export interface FakeThread {
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
+  readonly tags?: OrchestrationV2ThreadShell["tags"];
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
@@ -335,6 +353,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.tags === undefined ? {} : { tags: thread.tags }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
@@ -389,6 +408,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       worktreePath: shell.worktreePath,
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
+      ...(shell.tags === undefined ? {} : { tags: shell.tags }),
       forkedFrom: null,
       createdBy: shell.createdBy,
       creationSource: shell.creationSource,

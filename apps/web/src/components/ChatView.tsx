@@ -2033,6 +2033,10 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const onInterruptStable = useStableCallback(onInterrupt);
+  const focusComposerAfterUnpin = () => {
+    // On touch, focusing the composer would pop the keyboard up.
+    if (!window.matchMedia("(pointer: coarse)").matches) scheduleComposerFocusStable();
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
     () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
@@ -2192,7 +2196,8 @@ export default function ChatView(props: ChatViewProps) {
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
   // The turn's checklist and commands, for the activity card pinned above the composer. After the
-  // turn ends the card keeps its final checklist until the next turn starts.
+  // turn ends the card keeps its final checklist until the next turn starts; a Space's own chat
+  // drops a finished one.
   const liveActivityRunId = isWorking ? activeRunningTurnId : (activeLatestRun?.runId ?? null);
   const liveActivity = deriveRunChecklist(timelineEntries, liveActivityRunId, !isWorking);
   // Where the live card's check names lead: the thread's pull request checks, else the branch's runs.
@@ -3954,6 +3959,8 @@ export default function ChatView(props: ChatViewProps) {
                         items={liveActivity.items}
                         fallbackSteps={liveActivity.fallbackSteps}
                         finished={!isWorking}
+                        unpinWhenDone={spaceHome}
+                        onFocusLost={spaceHome ? focusComposerAfterUnpin : undefined}
                         startedAt={activeWorkStartedAt ?? null}
                         environmentId={environmentId}
                         threadRef={activeThreadRef}
