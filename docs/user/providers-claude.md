@@ -21,7 +21,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 - **When to compact**: Claude chats compact at about 600,000 tokens by default. Change it in **Settings → Providers → When to compact**, with one slider each for normal chats, Space main chats and crew task threads (100K to 967K). A higher number remembers more but uses more of your plan. Changes apply from each chat's next turn and keep its context.
   - A slider you have set wins over your Claude settings, but not over auto-compaction being off.
-  - Until you set it, normal chats follow `autoCompactWindow`, per-model `modelSettings` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from your Claude settings, environment or launch arguments. Space main chats and crew task threads follow a smaller value and cap a larger one at 600K. Claude compacts 33,000 tokens short of those window values.
+  - Until you set it, normal chats follow `autoCompactWindow`, per-model `modelSettings` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from your Claude settings, environment or launch arguments, including settings your organization manages. A project's own Claude settings can set a different limit for its chats, which Settings does not show. Space main chats and crew task threads follow a smaller value and cap a larger one at 600K. Claude compacts 33,000 tokens short of those window values.
   - Models with a smaller limit, such as 200K ones, compact at their own limit.
   - An older **Auto-compact after** value on a Claude instance still counts like a Claude setting. Clear it there to use VZN's default.
 - **Manual compaction**: Send `/compact` in chat.

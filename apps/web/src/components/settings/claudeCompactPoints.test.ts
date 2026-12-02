@@ -30,9 +30,9 @@ describe("claude compact points", () => {
     ["delegated", null, [{ kind: "tokens", at: 167_000 }], tokens(167_000, true)],
     ["normal", null, [{ kind: "claude" }], { kind: "claude" }],
     ["space", null, [{ kind: "claude" }], tokens(600_000)],
-    ["normal", null, [{ kind: "perModel" }], { kind: "varies" }],
+    ["normal", null, [{ kind: "perModel" }], { kind: "perModel" }],
     ["normal", 300_000, [{ kind: "perModel" }], tokens(300_000)],
-    ["normal", null, [{ kind: "default" }, { kind: "tokens", at: 167_000 }], { kind: "varies" }],
+    ["normal", null, [{ kind: "default" }, { kind: "tokens", at: 167_000 }], { kind: "differs" }],
     ["normal", 300_000, [{ kind: "off" }], { kind: "off" }],
     ["normal", 300_000, [{ kind: "off" }, { kind: "default" }], tokens(300_000)],
   ] as const)("shows %s set to %s with %j as %j", (thread, point, providers, expected) => {

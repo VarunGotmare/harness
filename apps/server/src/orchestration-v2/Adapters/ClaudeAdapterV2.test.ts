@@ -147,6 +147,12 @@ vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   resolveSettings: vi.fn(),
 }));
 
+/** The reads of project or user policy, without those of managed settings for compaction. */
+const settingsPolicyCalls = () =>
+  vi
+    .mocked(ClaudeSdk.resolveSettings)
+    .mock.calls.filter(([options]) => options?.settingSources?.length !== 0);
+
 beforeEach(() => {
   vi.mocked(ClaudeSdk.resolveSettings).mockReset().mockResolvedValue({
     effective: {},
@@ -5552,23 +5558,21 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
     it.effect("asks before restricted Full access tools and follows policy across turns", () =>
       Effect.gen(function* () {
-        const resolveSettings = vi
-          .mocked(ClaudeSdk.resolveSettings)
-          .mockImplementation(async (options) => ({
-            effective:
-              options?.cwd === "/unrestricted"
-                ? {}
-                : {
-                    permissions: {
-                      disableBypassPermissionsMode: "disable",
-                      ...(options?.cwd === "/restricted-worktree"
-                        ? { disableAutoMode: "disable" as const }
-                        : {}),
-                    },
+        vi.mocked(ClaudeSdk.resolveSettings).mockImplementation(async (options) => ({
+          effective:
+            options?.cwd === "/unrestricted"
+              ? {}
+              : {
+                  permissions: {
+                    disableBypassPermissionsMode: "disable",
+                    ...(options?.cwd === "/restricted-worktree"
+                      ? { disableAutoMode: "disable" as const }
+                      : {}),
                   },
-            provenance: {},
-            sources: [],
-          }));
+                },
+          provenance: {},
+          sources: [],
+        }));
         const harness = yield* makeWakeHarnessWithOptions({
           close: Queue.shutdown,
           freshQueueOnReopen: true,
@@ -5619,7 +5623,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         assert.equal(harness.getOpenedOptions()?.permissionMode, "auto");
         yield* finish;
         assert.equal(notices().length, 0);
-        assert.equal(resolveSettings.mock.calls.length, 0);
+        assert.equal(settingsPolicyCalls().length, 0);
 
         yield* start("/restricted");
         const openedOptions = harness.getOpenedOptions()!;
@@ -5672,13 +5676,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* start("/restricted");
         assert.strictEqual(harness.getOpenedOptions(), openedOptions);
         assert.deepEqual(harness.permissionModeChanges, ["auto"]);
-        assert.equal(resolveSettings.mock.calls.length, 1);
+        assert.equal(settingsPolicyCalls().length, 1);
         yield* finish;
 
         yield* start("/restricted-worktree");
         assert.equal(harness.getOpenedOptions()?.permissionMode, "default");
         assert.isUndefined(harness.getOpenedOptions()?.allowDangerouslySkipPermissions);
-        assert.equal(resolveSettings.mock.calls.length, 2);
+        assert.equal(settingsPolicyCalls().length, 2);
         yield* finish;
 
         yield* start("/unrestricted");
@@ -5777,7 +5781,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ["auto"],
           "A CLI policy downgrade must not be restored to bypass on the next turn",
         );
-        assert.equal(resolveSettings.mock.calls.length, 3);
+        assert.equal(settingsPolicyCalls().length, 3);
         yield* harness.offerAndWait(
           claudeSdkFrame({
             type: "system",
@@ -5861,7 +5865,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           "permissions": { "disableBypassPermissionsMode": "disable", },
         }`,
           );
-          const resolveSettings = vi.mocked(ClaudeSdk.resolveSettings).mockResolvedValue({
+          vi.mocked(ClaudeSdk.resolveSettings).mockResolvedValue({
             effective: { disableAutoMode: "disable" },
             provenance: {},
             sources: [{ source: "project", settings: { disableAutoMode: "disable" } }],
@@ -5881,10 +5885,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           );
           assert.equal(harness.getOpenedOptions()?.permissionMode, "default");
           assert.isUndefined(harness.getOpenedOptions()?.allowDangerouslySkipPermissions);
-          assert.deepEqual(resolveSettings.mock.calls[0]?.[0]?.settingSources, [
-            "project",
-            "local",
-          ]);
+          assert.deepEqual(settingsPolicyCalls()[0]?.[0]?.settingSources, ["project", "local"]);
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
@@ -5935,8 +5936,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           yield* fileSystem.writeFileString(settingsFile, "{ invalid json");
           assert.equal((yield* open).permissionMode, "auto");
           yield* fileSystem.remove(settingsFile);
-          const resolveSettings = vi
-            .mocked(ClaudeSdk.resolveSettings)
+          vi.mocked(ClaudeSdk.resolveSettings)
             .mockClear()
             .mockRejectedValueOnce(new Error("Cannot resolve managed settings"))
             .mockResolvedValue({ effective: {}, provenance: {}, sources: [] });
@@ -5965,17 +5965,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             );
             if (ordinal === 1) assert.isUndefined(options.allowDangerouslySkipPermissions);
             else assert.equal(options.allowDangerouslySkipPermissions, true);
-            assert.equal(resolveSettings.mock.calls.length, ordinal);
+            assert.equal(settingsPolicyCalls().length, ordinal);
             yield* harness.offerAndWait(
               makeResultFrame({ uuid: `settings-recovery-result-${ordinal}`, result: "Done." }),
             );
             assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
           }
           assert.equal(harness.offeredMessages.length, 2);
-          assert.equal(
-            resolveSettings.mock.calls[0]?.[0]?.cwd,
-            resolveSettings.mock.calls[1]?.[0]?.cwd,
-          );
+          assert.equal(settingsPolicyCalls()[0]?.[0]?.cwd, settingsPolicyCalls()[1]?.[0]?.cwd);
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
@@ -12236,6 +12233,44 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
+      environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "50000" },
+      threshold: 67_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400k" },
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      environment: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "2000000" },
+      // The model's own limit, so Claude's threshold is left alone.
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      userSettings: '{"modelSettings":{"claude-opus-5-5[1m]":{"autoCompactWindow":300000}}}',
+      threshold: 267_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      accountConfig: '{"autoCompactEnabled":false}',
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      remoteSettings: '{"autoCompactWindow":400000}',
+      userSettings: '{"autoCompactWindow":500000}',
+      threshold: 367_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":400000,"autoCompactEnabled":false}',
       threshold: undefined,
     },
@@ -12253,6 +12288,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       threshold,
       userSettings,
       projectSettings,
+      accountConfig,
+      remoteSettings,
       launchArgs,
       environment,
     }) =>
@@ -12260,6 +12297,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-compact-" });
+        if (remoteSettings !== undefined) {
+          const sdk = yield* Effect.promise(() =>
+            vi.importActual<typeof ClaudeSdk>("@anthropic-ai/claude-agent-sdk"),
+          );
+          vi.mocked(ClaudeSdk.resolveSettings).mockImplementation(sdk.resolveSettings);
+        }
+        for (const [file, contents] of [
+          [".claude.json", accountConfig],
+          ["remote-settings.json", remoteSettings],
+        ] as const) {
+          if (contents === undefined) continue;
+          yield* fileSystem.writeFileString(path.join(home, file), contents);
+        }
         const project = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-compact-" });
         if (userSettings !== undefined) {
           yield* fileSystem.writeFileString(path.join(home, "settings.json"), userSettings);

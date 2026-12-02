@@ -1148,6 +1148,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       inset 0 0 0 3px var(--ring);
   }
 
+  /* No single value to show: no fill, and no thumb until it is reached for. */
+  .settings-slider[data-unset] {
+    --settings-slider-fill-position: 0%;
+  }
+
+  .settings-slider[data-unset]::-moz-range-progress {
+    background: transparent;
+  }
+
+  .settings-slider[data-unset]:not(:hover, :focus-visible)::-webkit-slider-thumb {
+    opacity: 0;
+  }
+
+  .settings-slider[data-unset]:not(:hover, :focus-visible)::-moz-range-thumb {
+    opacity: 0;
+  }
+
   @media (forced-colors: active) {
     .settings-slider {
       appearance: auto;

@@ -144,13 +144,13 @@ it("resets a set slider to the default", async () => {
 
 it("says what the user's Claude settings decide instead of a false 600K", async () => {
   await using screen = await show({ kind: "perModel" });
-  await expect
-    .element(screen.getByRole("slider", { name: "Normal chats" }))
-    .toHaveAttribute("aria-valuetext", "Varies");
+  const slider = screen.getByRole("slider", { name: "Normal chats" });
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Varies");
+  await expect.element(slider).toHaveAttribute("data-unset");
   await expect
     .element(
       screen
-        .getByText("Your Claude settings set this per model or account until you move the slider.")
+        .getByText("Your Claude settings set this per model until you move the slider.")
         .first(),
     )
     .toBeVisible();

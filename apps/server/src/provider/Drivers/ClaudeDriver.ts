@@ -315,7 +315,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 readServerClaudeCompaction({
                   autoCompactWindow: effectiveConfig.autoCompactWindow,
                   launchArgSettings,
-                  settingsFile: path.join(configDir, "settings.json"),
+                  homePath: configDir,
+                  accountConfigFile: accountConfigPath,
                   environment: processEnv,
                 }),
               ),

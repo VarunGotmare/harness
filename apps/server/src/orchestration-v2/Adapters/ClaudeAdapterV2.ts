@@ -225,8 +225,10 @@ import * as ServerSettings from "../../serverSettings.ts";
 import {
   CLAUDE_DEFAULT_COMPACT_WINDOW,
   claudeCompactWindow,
+  readClaudeManagedSettings,
   resolveClaudeCompactSetting,
 } from "../../provider/claudeCompactWindow.ts";
+import { claudeAccountConfigPath } from "../../provider/claudeResetCredits.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -6432,6 +6434,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const customHome =
     adapterOptions.settings.homePath.trim().length > 0 ||
     adapterOptions.environment.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
+  const accountConfigFile = yield* claudeAccountConfigPath(
+    adapterOptions.settings.homePath.trim() || adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim()
+      ? homePath
+      : undefined,
+  ).pipe(Effect.provideService(Path.Path, path));
   const announcedBypassDowngrades = new Set<ThreadId>();
   // Native session ids, so a resumed session does not repeat its notice.
   const announcedAutoFallbacks = new Set<string>();
@@ -6535,10 +6542,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   ) {
     const setting = yield* resolveClaudeCompactSetting({
       autoCompactWindow: adapterOptions.settings.autoCompactWindow,
+      managedSettings: yield* readClaudeManagedSettings(homePath).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      ),
       launchArgSettings,
+      accountConfigFile,
       settingsFiles: yield* settingsFilesByPrecedence(cwd),
       resolveEnv: (name) => resolveClaudeEnv(cwd, launchArgSettings, name),
-      model: compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, ""),
+      model: compileClaudeModelSelection(modelSelection).apiModelId,
     }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
     const points = Option.isSome(serverSettings)
       ? yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => ({})))

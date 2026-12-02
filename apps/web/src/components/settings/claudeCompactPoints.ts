@@ -28,7 +28,7 @@ export const claudeCompactPointIndex = (point: number): number =>
 /** Where a slider stands: a number, or why there is not one. */
 export type ClaudeCompactPointView =
   | { readonly kind: "tokens"; readonly at: number; readonly fromClaude: boolean }
-  | { readonly kind: "claude" | "varies" | "off" };
+  | { readonly kind: "claude" | "perModel" | "differs" | "off" };
 
 /** What an untouched or set slider really does, given what each Claude provider reports. */
 export function claudeCompactPointView(
@@ -49,7 +49,7 @@ export function claudeCompactPointView(
           thread === "normal" ? provider.at : Math.min(provider.at, CLAUDE_COMPACT_POINT_DEFAULT);
         return { kind: "tokens", at, fromClaude: at === provider.at };
       }
-      if (provider.kind === "perModel") return { kind: "varies" };
+      if (provider.kind === "perModel") return { kind: "perModel" };
       return thread === "normal" && provider.kind === "claude"
         ? { kind: "claude" }
         : { kind: "tokens", at: CLAUDE_COMPACT_POINT_DEFAULT, fromClaude: false };
@@ -63,5 +63,5 @@ export function claudeCompactPointView(
       view.kind === first.kind &&
       (view.kind !== "tokens" || first.kind !== "tokens" || view.at === first.at),
   );
-  return same ? first : { kind: "varies" };
+  return same ? first : { kind: "differs" };
 }

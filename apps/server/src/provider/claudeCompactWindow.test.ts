@@ -7,6 +7,8 @@ import * as Path from "effect/Path";
 import {
   CLAUDE_DEFAULT_COMPACT_WINDOW,
   claudeCompactWindow,
+  parseClaudeCompactWindowEnv,
+  readClaudeManagedSettings,
   readServerClaudeCompaction,
   resolveClaudeCompactSetting,
   type ClaudeCompactSetting,
@@ -66,6 +68,7 @@ describe("Claude's own compaction settings", () => {
     input: {
       readonly provider?: string;
       readonly launch?: Record<string, unknown>;
+      readonly account?: string;
       readonly environment?: NodeJS.ProcessEnv;
     } = {},
   ) =>
@@ -75,10 +78,15 @@ describe("Claude's own compaction settings", () => {
       const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-compact-" });
       const settingsFile = path.join(home, "settings.json");
       if (contents !== undefined) yield* fileSystem.writeFileString(settingsFile, contents);
+      const accountConfigFile = path.join(home, ".claude.json");
+      if (input.account !== undefined) {
+        yield* fileSystem.writeFileString(accountConfigFile, input.account);
+      }
       return yield* readServerClaudeCompaction({
         autoCompactWindow: input.provider ?? "",
         launchArgSettings: input.launch,
-        settingsFile,
+        homePath: home,
+        accountConfigFile,
         environment: input.environment ?? {},
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -114,18 +122,146 @@ describe("Claude's own compaction settings", () => {
     }),
   );
 
+  it.effect("reads auto-compaction turned off in .claude.json, which any setting outranks", () =>
+    Effect.gen(function* () {
+      const account = '{"autoCompactEnabled":false}';
+      assert.deepEqual(yield* read(undefined, { account }), { kind: "off" });
+      assert.deepEqual(yield* read('{"autoCompactEnabled":true}', { account }), {
+        kind: "default",
+      });
+      assert.deepEqual(yield* read(undefined, { account: "{" }), { kind: "default" });
+    }),
+  );
+
+  it.effect("caps a window key above 1M and ignores one under 100K, as Claude does", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* read('{"autoCompactWindow":2000000}'), {
+        kind: "tokens",
+        at: 967_000,
+      });
+      assert.deepEqual(yield* read('{"autoCompactWindow":50000}'), { kind: "default" });
+    }),
+  );
+
+  it.each([
+    ["400000", 400_000],
+    ["50000", 100_000],
+    ["2000000", 1_000_000],
+    ["400k", 400_000],
+    [" 400K ", 400_000],
+    ["0.5m", 500_000],
+    ["4e5", 400_000],
+    ["400,000", 400_000],
+    ["400_000", 400_000],
+    ["400000 tokens", 400_000],
+    ["lots", undefined],
+    ["0", undefined],
+    ["-1", undefined],
+    ["", undefined],
+  ] as const)("reads CLAUDE_CODE_AUTO_COMPACT_WINDOW=%s", (value, expected) => {
+    assert.strictEqual(parseClaudeCompactWindowEnv(value), expected);
+  });
+
+  it.effect("leaves a variable it cannot read to Claude", () =>
+    Effect.gen(function* () {
+      const environment = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "lots" };
+      assert.deepEqual(yield* read(undefined, { environment }), { kind: "claude" });
+      // Claude moves on to the settings files.
+      assert.deepEqual(yield* read('{"autoCompactWindow":300000}', { environment }), {
+        kind: "tokens",
+        at: 267_000,
+      });
+    }),
+  );
+
+  const resolveModel = (
+    models: Record<string, unknown>,
+    model: string,
+    managedSettings?: Parameters<typeof resolveClaudeCompactSetting>[0]["managedSettings"],
+  ) =>
+    resolveClaudeCompactSetting({
+      autoCompactWindow: "",
+      managedSettings,
+      launchArgSettings: { modelSettings: models },
+      settingsFiles: [],
+      accountConfigFile: "",
+      resolveEnv: () => Effect.undefined,
+      model,
+    }).pipe(Effect.provide(NodeServices.layer));
+
+  it.effect.each([
+    ["claude-opus-5-5", "claude-opus-5-5[1m]"],
+    ["claude-opus-5-5[1m]", "claude-opus-5-5"],
+    ["claude-opus-5-5-20261101", "claude-opus-5-5"],
+    ["us.anthropic.claude-opus-5-5-20261101-v1:0", "claude-opus-5-5[1m]"],
+    ["anthropic.claude-opus-5-5-v1", "claude-opus-5-5"],
+    ["claude-opus-5-5@20261101", "claude-opus-5-5"],
+    ["claude-opus-5-5@default", "claude-opus-5-5"],
+    ["opus", "claude-opus-5-5"],
+    ["opus[1m]", "claude-opus-5-5"],
+    ["claude-opus-4-0", "claude-opus-4-20250514"],
+    ["claude-opus-5-5", "eu.anthropic.claude-opus-5-5-20261101-v1:0"],
+  ] as const)("matches the model key %s to %s", ([key, model]) =>
+    Effect.gen(function* () {
+      const entry = { autoCompactWindow: 300_000 };
+      assert.deepEqual(yield* resolveModel({ [key]: entry }, model), tokens(300_000));
+      assert.deepEqual(yield* resolveModel({ [key]: entry }, "claude-haiku-4-5"), {
+        kind: "unset",
+      });
+    }),
+  );
+
+  it.effect("prefers a model's own key, and leaves a key it cannot place to Claude", () =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* resolveModel(
+          {
+            opus: { autoCompactWindow: 200_000 },
+            "claude-opus-5-5[1m]": { autoCompactWindow: 300_000 },
+            "claude-opus-5-5": { autoCompactWindow: 400_000 },
+          },
+          "claude-opus-5-5[1m]",
+        ),
+        tokens(400_000),
+      );
+      assert.deepEqual(
+        yield* resolveModel({ opusplan: { autoCompactWindow: 300_000 } }, "claude-opus-5-5"),
+        { kind: "auto" },
+      );
+    }),
+  );
+
+  it.effect("ranks an organization's managed settings first", () =>
+    Effect.gen(function* () {
+      const models = { "claude-opus-5-5": { autoCompactWindow: 300_000 } };
+      const resolve = (managed: Parameters<typeof resolveModel>[2]) =>
+        resolveModel(models, "claude-opus-5-5", managed);
+      assert.deepEqual(yield* resolve({ autoCompactWindow: 400_000 }), tokens(400_000));
+      assert.deepEqual(yield* resolve({ autoCompactEnabled: false }), { kind: "off" });
+      assert.deepEqual(
+        yield* resolve({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500k" } }),
+        tokens(500_000),
+      );
+    }),
+  );
+
+  it.effect("reads the managed settings the server sent, and survives a broken copy", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "vzn-compact-" });
+      const remote = path.join(home, "remote-settings.json");
+      yield* fileSystem.writeFileString(remote, '{"autoCompactWindow":400000}');
+      assert.strictEqual((yield* readClaudeManagedSettings(home))?.autoCompactWindow, 400_000);
+      yield* fileSystem.writeFileString(remote, "{");
+      assert.notStrictEqual((yield* readClaudeManagedSettings(home))?.autoCompactWindow, 400_000);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("tells an explicit auto from nothing set", () =>
     Effect.gen(function* () {
       const resolve = (model: string) =>
-        resolveClaudeCompactSetting({
-          autoCompactWindow: "",
-          launchArgSettings: {
-            modelSettings: { "claude-opus-5-5": { autoCompactWindow: "auto" } },
-          },
-          settingsFiles: [],
-          resolveEnv: () => Effect.undefined,
-          model,
-        }).pipe(Effect.provide(NodeServices.layer));
+        resolveModel({ "claude-opus-5-5": { autoCompactWindow: "auto" } }, model);
       assert.deepEqual(yield* resolve("claude-opus-5-5"), { kind: "auto" });
       assert.deepEqual(yield* resolve("claude-sonnet-5-5"), { kind: "unset" });
     }),

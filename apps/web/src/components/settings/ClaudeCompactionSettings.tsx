@@ -65,7 +65,7 @@ function ScopedClaudeCompactionSettings() {
     <SettingsSection id="when-to-compact" title={gt("When to compact")}>
       <p className="max-w-2xl px-3 py-3 text-pretty text-xs leading-normal text-muted-foreground sm:px-4">
         {gt(
-          "How full a Claude chat gets before it is summarized. A higher number remembers more but uses more of your plan. Changes apply from each chat's next turn. A model with a smaller limit compacts at its own limit. Compact idle threads can still compact an idle chat over 200,000 tokens sooner.",
+          "How full a Claude chat gets before it is summarized. A higher number remembers more but uses more of your plan. Changes apply from each chat's next turn. A model with a smaller limit compacts at its own limit. A project can set its own limit, which applies there until you move the slider. Compact idle threads can still compact an idle chat over 200,000 tokens sooner.",
         )}
       </p>
       {ROWS.map((row) => (
@@ -126,8 +126,10 @@ function compactPointNote(view: ClaudeCompactPointView, gt: ReturnType<typeof us
       return view.fromClaude ? gt("Set by your Claude settings until you move the slider.") : null;
     case "claude":
       return gt("Your Claude settings leave this to Claude until you move the slider.");
-    case "varies":
-      return gt("Your Claude settings set this per model or account until you move the slider.");
+    case "perModel":
+      return gt("Your Claude settings set this per model until you move the slider.");
+    case "differs":
+      return gt("Your Claude providers differ on this until you move the slider.");
     case "off":
       return gt("Auto-compaction is off in your Claude settings, so this has no effect.");
   }
@@ -180,9 +182,11 @@ function CompactPointSlider({
           ? formatTokens(view.at)
           : view.kind === "claude"
             ? gt("Auto", { $context: "Claude chooses when to compact" })
-            : view.kind === "varies"
+            : view.kind === "perModel" || view.kind === "differs"
               ? gt("Varies")
               : gt("Off");
+  // Without one value to show, a thumb on the default would look like one.
+  const unset = draft === null && (mixed || view.kind === "perModel" || view.kind === "differs");
   const ratio = index / (CLAUDE_COMPACT_POINTS.length - 1);
   return (
     <div className="flex w-full items-center gap-3 sm:w-64">
@@ -197,6 +201,7 @@ function CompactPointSlider({
         aria-label={label}
         aria-valuetext={text}
         className="settings-slider min-w-0 flex-1"
+        data-unset={unset || undefined}
         disabled={view.kind === "off"}
         id={id}
         max={CLAUDE_COMPACT_POINTS.length - 1}
