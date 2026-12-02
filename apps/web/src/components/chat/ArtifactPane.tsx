@@ -33,6 +33,7 @@ import {
   type ArtifactPin,
   type ArtifactViewerItem,
   artifactViewerBadge,
+  artifactPageResource,
   artifactViewerItemKey,
   artifactViewerItemName,
   useArtifactViewerStore,
@@ -147,9 +148,7 @@ function usePaneSource(item: ArtifactViewerItem, polling: boolean, reloadNonce: 
   );
   const pageUrl = useAssetUrlState(
     item.kind === "page" ? environmentId : null,
-    item.kind === "page"
-      ? { _tag: "workspace-file", threadId: item.threadRef.threadId, path: item.path }
-      : null,
+    item.kind === "page" ? artifactPageResource(item) : null,
     `${reloadNonce}:${polling ? tick : 0}`,
   );
   const artifactRead = useAtomValue(readAtom ?? NO_ARTIFACT_READ);

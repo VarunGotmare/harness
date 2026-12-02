@@ -1,12 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentId,
+  ProjectId,
   type ScopedThreadRef,
   ThreadId,
   type VznArtifact,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -18,14 +19,17 @@ import {
   useArtifactViewerStore,
 } from "../../artifactViewerStore";
 import { cn } from "../../lib/utils";
+import { readProject, readThreadShell, useProject } from "../../state/entities";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "../../timestampFormat";
 import { ArtifactThumbnail } from "../chat/ArtifactTile";
-import { useProjectArtifacts } from "./artifacts/useArtifacts";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useProjectArtifacts, useSpaceReports } from "./artifacts/useArtifacts";
+import { reportViewer } from "./leadCards";
 import { spaceOfThread, useSpaceEntries, useSpaceProjectKeys } from "./SpaceParts";
 import { listSpaces } from "./spaces";
 import { useAgentWorkspace } from "./useAgentWorkspace";
-import { mergeSpaceOutputs, type SpaceOutput } from "./spaceOutputs";
+import { mergeSpaceOutputs, reportOutput, type SpaceOutput } from "./spaceOutputs";
 
 export type { SpaceOutput };
 
@@ -35,9 +39,8 @@ const NEW_FOR_MS = 24 * 60 * 60_000;
 function artifactOutput(
   artifact: VznArtifact,
   environmentId: EnvironmentId,
-  fallbackThreadId: string,
+  threadId: string,
 ): SpaceOutput {
-  const threadId = artifact.threadId ?? fallbackThreadId;
   const item: ArtifactViewerItem = {
     kind: "artifact",
     threadRef: scopeThreadRef(environmentId, ThreadId.make(threadId)),
@@ -59,22 +62,51 @@ function artifactOutput(
 function useSpaceOutputs(
   environmentId: EnvironmentId,
   projectId: string | null,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  hostThreadId: string | null,
+  threads: ReadonlyArray<EnvironmentThreadShell> | null,
+  host: EnvironmentThreadShell | undefined,
+  hostThreadId: string,
 ) {
   const { artifacts } = useProjectArtifacts(environmentId, projectId);
+  const { reports, truncated } = useSpaceReports(
+    environmentId,
+    threads === null ? null : projectId,
+  );
   const recent = useArtifactViewerStore((state) => state.recent);
   const pinned = useArtifactViewerStore((state) => state.pinned);
-  const threadIds = new Set(threads.map((thread) => String(thread.id)));
-  if (hostThreadId !== null) threadIds.add(hostThreadId);
-  return mergeSpaceOutputs({
-    artifacts: artifacts.map((artifact) =>
-      artifactOutput(artifact, environmentId, hostThreadId ?? ""),
-    ),
+  const threadIds = new Set(threads?.map((thread) => String(thread.id)));
+  threadIds.add(hostThreadId);
+  const root = useProject(
+    projectId === null ? null : scopeProjectRef(environmentId, ProjectId.make(projectId)),
+  )?.workspaceRoot;
+  const inFolder = [host, ...(threads ?? [])].flatMap((thread) =>
+    thread?.worktreePath === null ? [String(thread.id)] : [],
+  );
+  const outputs = mergeSpaceOutputs({
+    artifacts: artifacts
+      // A Space shows everything made in it, also by a thread that is archived or not listed.
+      .filter(({ threadId }) => threads !== null || threadIds.has(threadId ?? hostThreadId))
+      .map((artifact) =>
+        artifactOutput(
+          artifact,
+          environmentId,
+          artifact.threadId !== undefined && threadIds.has(artifact.threadId)
+            ? artifact.threadId
+            : hostThreadId,
+        ),
+      ),
+    // Opened from the Space's folder, never from the copy in a thread's worktree.
+    reports:
+      root === undefined
+        ? []
+        : reports.map((report) =>
+            reportOutput(report, scopeThreadRef(environmentId, ThreadId.make(hostThreadId)), root),
+          ),
     recent,
     pinned,
     threadIds,
+    folder: root === undefined ? undefined : { root, threadIds: new Set(inFolder) },
   });
+  return { outputs, truncated };
 }
 
 /**
@@ -84,6 +116,8 @@ function useSpaceOutputs(
 export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
   readonly threads: EnvironmentThreadShell[] | null;
   readonly outputs: ReadonlyArray<SpaceOutput>;
+  /** A limit hit while looking for report files, so some may be missing. */
+  readonly truncated: boolean;
 } {
   const { allThreads } = useAgentWorkspace();
   const spaceProjects = useSpaceProjectKeys();
@@ -101,18 +135,52 @@ export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
     (thread) =>
       thread.environmentId === threadRef.environmentId && thread.id === threadRef.threadId,
   );
-  const outputs = useSpaceOutputs(
+  const { outputs, truncated } = useSpaceOutputs(
     threadRef.environmentId,
     host?.projectId ?? null,
-    threads ?? [],
+    threads,
+    host,
     String(threadRef.threadId),
   );
-  return { threads, outputs };
+  return { threads, outputs, truncated };
+}
+
+/** A file of the Space's folder as a thread's files viewer opens it. */
+export function spaceFilePath(threadRef: ScopedThreadRef, relativePath: string): string {
+  const shell = readThreadShell(threadRef);
+  if (shell?.worktreePath == null) return relativePath;
+  // A thread in a worktree reads the file where the Space keeps it.
+  const project = readProject(scopeProjectRef(threadRef.environmentId, shell.projectId));
+  return project ? `${project.workspaceRoot.replace(/\/+$/, "")}/${relativePath}` : relativePath;
+}
+
+/** Opens an output in the viewer; Markdown reports open in the files viewer, as their cards do. */
+function openSpaceOutput(output: SpaceOutput, panelRef: ScopedThreadRef | null) {
+  const { item } = output;
+  if (output.oldPinKey !== undefined)
+    useArtifactViewerStore.getState().movePin(output.oldPinKey, item);
+  if (item.kind === "page" && reportViewer(item.path) === "files") {
+    const ref = panelRef ?? item.threadRef;
+    useRightPanelStore.getState().openFile(ref, spaceFilePath(ref, item.path));
+    return;
+  }
+  useArtifactViewerStore.getState().open(item);
+}
+
+/** Under a list a scan limit may have left short. */
+export function ListCutShort() {
+  return (
+    <p className="px-2 py-1 text-warning-foreground text-xs" data-list-cut-short>
+      <T>List cut short: this folder holds too many files to show them all.</T>
+    </p>
+  );
 }
 
 /** The Context tab's list: the same outputs as the strip, as rows. */
 export function SpaceArtifactRows(props: {
   readonly outputs: ReadonlyArray<SpaceOutput>;
+  /** The thread whose panel lists them, where a Markdown report opens. */
+  readonly threadRef?: ScopedThreadRef | null;
   readonly limit?: number;
 }) {
   const gt = useGT();
@@ -134,7 +202,7 @@ export function SpaceArtifactRows(props: {
             type="button"
             className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-start hover:bg-muted/50"
             aria-label={gt("Open {name}", { name: artifactViewerItemName(output.item) })}
-            onClick={() => useArtifactViewerStore.getState().open(output.item)}
+            onClick={() => openSpaceOutput(output, props.threadRef ?? null)}
           >
             <span className="shrink-0 rounded-xs bg-muted px-1 font-medium text-3xs text-muted-foreground">
               {artifactViewerBadge(output.item)}
@@ -155,7 +223,13 @@ export function SpaceArtifactRows(props: {
             className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
             onClick={() => setShowAll((value) => !value)}
           >
-            {showAll ? gt("Show fewer") : gt("Show all {count}", { count: outputs.length })}
+            {showAll ? (
+              <T>Show less</T>
+            ) : (
+              <T>
+                Show <Var>{outputs.length - visible.length}</Var> more
+              </T>
+            )}
           </button>
         </li>
       ) : null}
@@ -164,7 +238,11 @@ export function SpaceArtifactRows(props: {
 }
 
 /** The Threads home strip: recent outputs as thumbnails, newest first, with View all. */
-export function SpaceArtifactsStrip(props: { readonly outputs: ReadonlyArray<SpaceOutput> }) {
+export function SpaceArtifactsStrip(props: {
+  readonly outputs: ReadonlyArray<SpaceOutput>;
+  /** The thread whose panel shows the strip, where a Markdown report opens. */
+  readonly threadRef?: ScopedThreadRef | null;
+}) {
   const gt = useGT();
   const { timestampFormat } = usePrimarySettings();
   const viewed = useArtifactViewerStore((state) => state.viewed);
@@ -196,7 +274,7 @@ export function SpaceArtifactsStrip(props: { readonly outputs: ReadonlyArray<Spa
                 type="button"
                 className="group/strip relative grid gap-1 rounded-xl border border-border/70 bg-card p-1.5 text-start hover:bg-muted/40"
                 aria-label={gt("Open {name}", { name: artifactViewerItemName(output.item) })}
-                onClick={() => useArtifactViewerStore.getState().open(output.item)}
+                onClick={() => openSpaceOutput(output, props.threadRef ?? null)}
               >
                 <ArtifactThumbnail item={output.item} width={128} height={64} />
                 {fresh ? (

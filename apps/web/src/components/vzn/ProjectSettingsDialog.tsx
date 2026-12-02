@@ -2,7 +2,7 @@ import type { ClaudeProjectNotes, EnvironmentId, ProjectId } from "@t3tools/cont
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ArchiveIcon, BrainIcon, ChartColumnIcon, SettingsIcon, SlidersIcon } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import { useProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
@@ -23,7 +23,14 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { VoiceTextarea } from "./VoiceTextarea";
-import { ProjectMemoryList, useProjectMemory } from "./ProjectMemory";
+import {
+  isMemoryEditorDirty,
+  memoryLineEditor,
+  type MemoryEditorState,
+  type MemoryEntry,
+  ProjectMemoryList,
+  useProjectMemory,
+} from "./ProjectMemory";
 import { isCoordinatorThread, modelLabel, taskState, type TaskState } from "./agents";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 
@@ -109,16 +116,27 @@ function ModelSelect({
 export function ProjectSettingsDialog({
   environmentId,
   projectId,
+  memoryEntry,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
+  /** Opens on Memory with this entry marked, or open for editing. */
+  readonly memoryEntry?: MemoryEntry & { readonly edit: boolean };
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const { timestampFormat } = usePrimarySettings();
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(memoryEntry ? "memory" : "general");
+  const [memoryEditor, setMemoryEditor] = useState<MemoryEditorState | null>(() =>
+    memoryEntry?.edit ? memoryLineEditor(memoryEntry) : null,
+  );
+  const [addingMemory, setAddingMemory] = useState("");
+  const [marked, setMarked] = useState<MemoryEntry | null>(memoryEntry ?? null);
+  // What the reader was about to do when unsaved changes stopped them.
+  const [leaving, setLeaving] = useState<{ readonly go: () => void } | null>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<ClaudeProjectNotes | null>(null);
@@ -166,7 +184,10 @@ export function ProjectSettingsDialog({
 
   const save = async () => {
     setSaving(true);
-    const result = await saveNotes({ environmentId, input: { projectId, ...current } });
+    const result = await saveNotes({
+      environmentId,
+      input: { projectId, ...current, keepMemory: true },
+    });
     notes.refresh();
     if (
       result._tag === "Success" &&
@@ -188,6 +209,30 @@ export function ProjectSettingsDialog({
     setSaving(false);
     if (result._tag === "Success") setDraft(null);
     else toastManager.add({ type: "error", title: gt("Could not save the project settings") });
+  };
+
+  const memoryDirty = isMemoryEditorDirty(memoryEditor);
+  /** Runs `go`, or first asks when it would drop unsaved text. */
+  const leave = (dirty: boolean, go: () => void) => (dirty ? setLeaving({ go }) : go());
+  const openMemoryEditor = (next: MemoryEditorState) =>
+    leave(memoryDirty, () => {
+      setMemoryEditor(next);
+      setMarked(next.kind === "line" ? { line: next.line, index: next.index } : null);
+    });
+  const closeMemoryEditor = () => {
+    setMemoryEditor(null);
+    // The edited row is gone from the page with its field, so the dialog keeps the focus.
+    popupRef.current?.focus();
+  };
+  const cancelMemoryEditor = () => leave(memoryDirty, closeMemoryEditor);
+  const requestClose = (reason: string) => {
+    if (leaving) {
+      if (reason === "escape-key") setLeaving(null);
+      return;
+    }
+    // Escape leaves the editor first, then the dialog.
+    if (reason === "escape-key" && tab === "memory" && memoryEditor !== null) cancelMemoryEditor();
+    else leave(memoryDirty || addingMemory.trim() !== "" || draft !== null, onClose);
   };
 
   const rename = (value: string) => {
@@ -386,7 +431,17 @@ export function ProjectSettingsDialog({
           { count: memoryLines },
         )}
       >
-        <ProjectMemoryList state={projectMemory} />
+        <ProjectMemoryList
+          state={projectMemory}
+          editor={memoryEditor}
+          adding={addingMemory}
+          onAddingChange={setAddingMemory}
+          selected={marked}
+          onEditorChange={setMemoryEditor}
+          onEditorOpen={openMemoryEditor}
+          onEditorClose={closeMemoryEditor}
+          onEditorCancel={cancelMemoryEditor}
+        />
       </Field>
     </div>
   );
@@ -474,10 +529,29 @@ export function ProjectSettingsDialog({
   const dirty = draft !== null;
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogPopup className="w-full sm:max-w-3xl">
-        <div className="grid sm:h-[34rem] sm:grid-cols-[11rem_1fr]">
-          <nav className="flex gap-1 border-b p-3 sm:flex-col sm:border-e sm:border-b-0">
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        if (open) return;
+        // Closing is this component's call: the parent unmounts it once nothing would be lost.
+        details.cancel();
+        requestClose(details.reason);
+      }}
+    >
+      <DialogPopup
+        ref={popupRef}
+        className="w-full sm:max-w-3xl"
+        {...(memoryEntry
+          ? {
+              initialFocus: () =>
+                popupRef.current?.querySelector<HTMLElement>(
+                  "[data-memory-editor] textarea, [data-memory-selected] [data-memory-edit]",
+                ) ?? true,
+            }
+          : {})}
+      >
+        <div className="grid grid-cols-1 sm:h-[34rem] sm:grid-cols-[11rem_minmax(0,1fr)]">
+          <nav className="flex min-w-0 gap-1 me-12 overflow-x-auto p-3 sm:me-0 sm:flex-col sm:border-e">
             <DialogTitle className="sr-only">
               <T>Project settings</T>
             </DialogTitle>
@@ -498,12 +572,36 @@ export function ProjectSettingsDialog({
               </button>
             ))}
           </nav>
-          <div className="flex min-h-0 flex-col">
-            <div className="grid max-h-[70vh] min-h-0 flex-1 content-start gap-4 overflow-y-auto p-5 sm:max-h-none">
-              <h3 className="font-semibold text-base">{tabLabel[tab].label}</h3>
+          <div className="flex min-h-0 min-w-0 flex-col border-t sm:border-t-0">
+            {/* Outside the scroller, so the close button never sits on top of scrolled content. */}
+            <h3 className="px-5 pt-5 pb-3 font-semibold text-base">{tabLabel[tab].label}</h3>
+            <div className="grid max-h-[70vh] min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pt-1 pb-5 sm:max-h-none">
               {body[tab]}
             </div>
-            {dirty ? (
+            {leaving ? (
+              <div
+                role="alertdialog"
+                aria-label={gt("Unsaved changes")}
+                className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3"
+              >
+                <p className="min-w-0 flex-1 text-sm">
+                  <T>You have unsaved changes.</T>
+                </p>
+                <Button autoFocus size="sm" variant="ghost" onClick={() => setLeaving(null)}>
+                  <T>Keep editing</T>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive-outline"
+                  onClick={() => {
+                    setLeaving(null);
+                    leaving.go();
+                  }}
+                >
+                  <T>Discard</T>
+                </Button>
+              </div>
+            ) : dirty ? (
               <div className="flex justify-end gap-2 border-t px-5 py-3">
                 <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
                   <T>Discard</T>

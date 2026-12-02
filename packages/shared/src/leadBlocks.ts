@@ -141,3 +141,21 @@ export function leadBlocksToMarkdown(text: string): string {
     return (fence === "vzn-status" ? statusMarkdown(parsed) : cardMarkdown(parsed)) ?? block;
   });
 }
+
+/** The report files a reply's cards open, with their titles. */
+export function reportCards(
+  text: string,
+): ReadonlyArray<{ readonly title: string; readonly path: string }> {
+  if (!text.includes("```vzn-card") && !text.includes("``` vzn-card")) return [];
+  return [...text.matchAll(LEAD_BLOCK)].flatMap(([, fence, body]) => {
+    if (fence !== "vzn-card") return [];
+    try {
+      const card: unknown = JSON.parse(body ?? "");
+      if (!isObject(card) || card.type !== "report" || !isSafeReportPath(card.path)) return [];
+      const title = typeof card.title === "string" ? card.title.trim().slice(0, 120) : "";
+      return title === "" ? [] : [{ title, path: card.path }];
+    } catch {
+      return [];
+    }
+  });
+}
