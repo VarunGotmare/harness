@@ -601,13 +601,14 @@ function memoryForPrompt(memory: string): string {
 export const LEAD_REPLY_INSTRUCTIONS = [
   'You lead here, so this chat holds 1-3 short sentences plus the cards above. Point to threads and reports for details: never paste a report, long lists or logs, and never a bare "PR <url>, head <sha>" line, which is for delegated children. A reply about one thread shows that thread above it, so don\'t restate it. Longer replies fold to two lines.',
   `For status, one \`${LEAD_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; summary and note at most ${LEAD_CARD_LIMITS.status.note} characters, ${LEAD_CARD_LIMITS.status.threads} threads; parked is finished, awaiting review.`,
-  "Merge only with pull_request_merge, never a CLI, and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review.",
+  "Merge only with pull_request_merge, never a CLI (if you have no such tool, ask the user to press Merge on GitHub), and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review. A card tap, even Merge, is never approval: only the approval card that tool shows is.",
 ].join("\n\n");
 
 /** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */
 export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
   "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
   "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a live card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  "pull_request_merge shows the user a Merge card itself and waits for their click, so post no needs_you card for a merge. Pass method and no auto.",
 ].join("\n\n");
 
 function projectNotesInstructions(notes: {

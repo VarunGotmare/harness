@@ -285,6 +285,17 @@ export class GitHubWorkflowApprovalHeadChangedError extends Schema.TaggedError<G
   }
 }
 
+export class GitHubMergeQueueRefusedError extends Schema.TaggedError<GitHubMergeQueueRefusedError>()(
+  "GitHubMergeQueueRefusedError",
+  {
+    number: Schema.Int,
+  },
+) {
+  override get message(): string {
+    return `#${this.number}'s base branch uses a merge queue, which could merge commits pushed later, so nothing was merged. Merge it on GitHub.`;
+  }
+}
+
 export class GitHubBranchDeletionRefusedError extends Schema.TaggedError<GitHubBranchDeletionRefusedError>()(
   "GitHubBranchDeletionRefusedError",
   {
@@ -328,6 +339,7 @@ export type GitHubPullRequestApiError =
   | GitHubWorkflowApprovalRefusedError
   | GitHubWorkflowApprovalHeadUnavailableError
   | GitHubWorkflowApprovalHeadChangedError
+  | GitHubMergeQueueRefusedError
   | SourceControlRateLimit.SourceControlRateLimitPausedError
   | GitHubViewerLoginUnavailableError;
 
@@ -790,6 +802,8 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly stackNumber?: number;
       readonly expectedStackHeads?: ReadonlyArray<PullRequestStackHead>;
       readonly expectedHeadSha?: string;
+      readonly expectedBaseBranch?: string;
+      readonly mergeNow?: boolean;
       readonly removeAgentCreditsOnMerge?: boolean;
       readonly mergeMethod?: PullRequestMergeMethod;
       readonly updateMethod?: PullRequestUpdateMethod;
@@ -2794,6 +2808,35 @@ export const make = Effect.gen(function* () {
             Effect.provideService(SourceControlHost.SourceControlHost, sourceControlHost),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
           );
+        if (input.mergeNow === true) {
+          const { owner, name } = parseRepositorySelector(input.repository);
+          const layers = new Set([
+            input.number,
+            ...(input.expectedStackHeads ?? []).map((layer) => layer.number),
+          ]);
+          return Effect.forEach(
+            layers,
+            (number) =>
+              client
+                .PullRequestActionState({
+                  owner,
+                  name,
+                  number,
+                  headRef: `refs/pull/${number}/head`,
+                })
+                .pipe(
+                  toleratingMissingPullRef(decodePullRequestActionState),
+                  graphql({ ...target, allowReserve: true }),
+                  Effect.map((result) => result.repository?.pullRequest ?? null),
+                  Effect.flatMap(found(target)),
+                  Effect.filterOrFail(
+                    (layer) => layer.isMergeQueueEnabled !== true,
+                    () => new GitHubMergeQueueRefusedError({ number }),
+                  ),
+                ),
+            { discard: true },
+          ).pipe(Effect.andThen(stackAction(input.action)));
+        }
         if (input.action !== "enable-auto-merge") return stackAction(input.action);
         const expectedHeadOid = input.expectedStackHeads?.find(
           (layer) => layer.number === input.number,
@@ -2953,6 +2996,9 @@ export const make = Effect.gen(function* () {
               actionSummary,
               graphql(target),
             );
+        }
+        if (input.mergeNow === true && state.isMergeQueueEnabled === true) {
+          return yield* new GitHubMergeQueueRefusedError({ number: input.number });
         }
         let body: string | undefined;
         let expectedHead: string | undefined;

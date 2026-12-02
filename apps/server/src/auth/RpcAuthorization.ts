@@ -20,6 +20,7 @@ import {
   AuthDiagnosticsReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -383,6 +384,13 @@ const requiredScopesForRpcCall = (
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  // The click merges, so it needs what the app's own Merge button needs.
+  if (
+    method === WS_METHODS.secretsAnswerRequest &&
+    decodeSecretRequestAnswer(payload).answer.type === "approve"
+  ) {
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

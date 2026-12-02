@@ -147,9 +147,9 @@ export function summaryLines(text: string, count = DELEGATE_SUMMARY_LINES): Read
     if (inFence || line === "" || line.startsWith("|") || /^[-*_=]{3,}$/.test(line)) continue;
     const cleaned = line
       .replace(/^#{1,6}\s+/, "")
-      .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+      .replace(/^(?:[-*+]|\d{1,9}[.)])\s+/, "")
       .replace(/^>\s?/, "")
-      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/\*\*(.{1,400}?)\*\*/g, "$1")
       .trim();
     if (cleaned === "") continue;
     lines.push(
@@ -205,8 +205,8 @@ function resultFromBlock(
     body: inlined ? text : null,
     summary,
     hasMore: inlined && meaningfulLineCount(text) > summary.length,
-    prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]{1,400}\/pull\/\d+)/g, text) : null,
-    headSha: inlined ? lastMatch(/\bhead\s+`?([0-9a-f]{7,40})\b/gi, text) : null,
+    prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]{1,400}\/pull\/\d{1,20})/g, text) : null,
+    headSha: inlined ? lastMatch(/\bhead\s{1,20}`?([0-9a-f]{7,40})\b/gi, text) : null,
     choices,
   };
 }

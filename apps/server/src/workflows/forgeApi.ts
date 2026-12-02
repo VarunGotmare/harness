@@ -64,7 +64,7 @@ export const pullRequests = {
   read: (pullRequest: PullRequestAddress) => forge((all) => all.pullRequests.read(pullRequest)),
   comment: (pullRequest: PullRequestAddress, body: string) =>
     forge((all) => all.pullRequests.comment(pullRequest, body)),
-  /** `merge`, `close`, `ready`, `update-branch` and the host's other actions on a pull request. */
+  /** `close`, `ready`, `update-branch` and the host's other actions. Merging is refused. */
   act: (
     pullRequest: PullRequestAddress,
     action: Parameters<WorkflowForge["Service"]["pullRequests"]["act"]>[1],

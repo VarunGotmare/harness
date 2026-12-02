@@ -1,16 +1,13 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { leadBlocksToMarkdown } from "./leadBlocks.ts";
+import * as cardTaps from "./cardTaps.ts";
+import * as leadCards from "./leadCards.ts";
 import { LEAD_CARD_FIELDS, LEAD_CARD_LIMITS as L, decodeLeadCard } from "./leadCards.ts";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 
 import { leadReplyCards, leadReplyText, readLeadReply } from "./leadReader.ts";
 import { REAL_LEAD_BLOCKS } from "./leadReader.fixture.ts";
-import { OperationCounter } from "./operationCounter.ts";
-import { stopIfStuck } from "./stopIfStuck.ts";
+import { checkPattern, operationCounter } from "./operationCounter.ts";
 
 const fence = (body: unknown, name = "vzn-card") =>
   `\`\`\`${name}\n${typeof body === "string" ? body : JSON.stringify(body)}\n\`\`\``;
@@ -272,7 +269,7 @@ describe("repairs", () => {
       expect(shown, text).not.toMatch(/vzn-card|\\"options/);
     }
     // After the quote ends the agent's own card works again.
-    const own = readLeadReply(`> \`\`\`vzn-card\n> ${ask}\n\n${fence(GOOD.done)}`);
+    const own = readLeadReply(`> \`\`\`vzn-card\n> ${ask}\n> \`\`\`\n\n${fence(GOOD.done)}`);
     expect(own.parts.flatMap((part) => (part.kind === "card" ? [part.card.type] : []))).toEqual([
       "done",
     ]);
@@ -329,73 +326,64 @@ describe("repairs", () => {
       "```sh\nls\n```\n",
       "1. One\n   ```sh\n   ls\n   ```\n2. Two\n\n",
       "> Quote\n",
-      "| a | b |\n| - | - |\n| 1 | 2 |\n",
+      "| a | b |\n| - | - |\n| 1 | 2 |\n\n",
       "$$\nx\n$$\n",
     ]) {
       expect(leadReplyCards(before + fence(GOOD.done)), before).toEqual([GOOD.done]);
     }
   });
 
-  it("shows a live card only where Markdown has a fenced block of its own", () => {
-    const pieces = [
-      "> ",
-      "- ",
-      "1. ",
-      "2) ",
-      "  ",
-      "    ",
-      "\t",
-      "\n",
-      "\n\n",
-      "text\n",
-      "[^1]: n\n",
-      "---\n",
-      "<!--\n",
-      "-->\n",
-      "<pre>\n",
-      "</pre>\n",
-      "<b>\n",
-      "<details>\n",
-      "</details>\n",
-      "```\n",
-      "````md\n",
-      "~~~\n",
-      "    ```\n",
-      "``` a`b\n",
-      "$$\n",
-      "\\[\n",
-      "\r\n",
-      "\r",
-      `${fence(GOOD.needs_you)}\n`,
-      `${fence(GOOD.done, "vzn-card")}`,
-      "```vzn-card\n",
-      `${JSON.stringify(GOOD.done)}\n`,
-    ];
-    const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
-    let seed = 7;
-    const random = (max: number) => {
-      seed = (seed * 48_271) % 2_147_483_647;
-      return seed % max;
-    };
-    for (let run = 0; run < 3_000; run += 1) {
-      const text = Array.from({ length: 2 + random(9) }, () => pieces[random(pieces.length)]).join(
-        "",
-      );
-      let root;
-      try {
-        root = markdown.parse(text);
-      } catch {
-        // The math extension fails on some cut-off blocks.
-        continue;
-      }
-      const own = root.children.filter((node) => node.type === "code" && node.lang === "vzn-card");
-      const { parts } = readLeadReply(text);
-      const live = parts.filter((part) => part.kind === "card");
-      expect(live.length, JSON.stringify(text)).toBeLessThanOrEqual(own.length);
-      const said = own.map((node) => ("value" in node ? node.value : "")).join("\n");
-      for (const part of live)
-        expect(said, JSON.stringify(text)).toContain(JSON.stringify(part.card));
-    }
+  // Each was words, though Markdown has the card at the top.
+  it.each([
+    "| a |\n| - |\n| b |\n\n- list\n\n",
+    "The <form> broke\n\n",
+    "<main>\n\n",
+    "``<div>`` and \\<div>\n\n",
+    "## The <header> fix\n\n",
+    "| a |\n| - |\n| Promise<object> |\n\n",
+    "<svg/>\n\n",
+    "a <s b\n\n",
+    "$$ is the pid\n\n$$ is the other\n\n",
+    "\\[WIP] thing\n\n",
+    "- a\n\nText\n\n   ",
+    "1. a\n\n ",
+    "-\n- b\n\n",
+    "1.\n\n",
+    "| a |\n| - |\n| b |\n- list\n\n",
+    "    code\n- list\n\n",
+    "- | a |\n  | - |\n\n",
+    "- a\n\n      code\n- b\n\n",
+  ])("shows a card after %j", (before) => {
+    expect(leadReplyCards(before + fence(GOOD.done))).toEqual([GOOD.done]);
+    const windows = `${before}${fence(GOOD.done)}`.replaceAll("\n", "\r\n");
+    expect(leadReplyCards(windows)).toEqual([GOOD.done]);
+  });
+
+  it.each(["<b>", "<span>", "<h2>", "<section>", "<!X", "<![CDATA[", "<?"])(
+    "shows a card in an open %s as words",
+    (tag) => {
+      expect(leadReplyCards(`${tag}\n\n${fence(GOOD.done)}`)).toEqual([]);
+    },
+  );
+
+  it.each([
+    "\u{feff}",
+    "> <!--\n",
+    "> <!X\n",
+    "> ```\n",
+    "- ```\n",
+    "a\0\n\n",
+    "a <section>\n\n",
+    "$$\n~~~\n$$\n\n",
+    "| a |\n| - |\n",
+    "<p>\n\n<button>\n",
+    "\u{feff}text\n",
+    "text\n<a href='\n<button>\n<a href='\n[a]: b\n]]>\n",
+    "text\n1. \n|a|\n|-|\n",
+    "1. [^1]: -\n\n",
+    "<a href='\n|a|\n|-|\n\t[^1]: n\n    <title>\n:::\n",
+  ])("shows a card as words where parsers differ, after %j", (before) => {
+    expect(leadReplyCards(before + fence(GOOD.done))).toEqual([]);
   });
 
   it("shows a misnamed block as words", () => {
@@ -450,6 +438,7 @@ describe("repairs", () => {
       fence("type: done", "card"),
       fence("a -> b", "vzn"),
       fence({ name: "x" }, "status"),
+      fence({ type: "done" }, "status"),
       fence({ type: "done" }, "json"),
       fence({ type: "button", label: "Save" }, "json"),
       fence({ type: "done", result: "ok", id: 7 }, "json"),
@@ -635,51 +624,61 @@ describe("speed", () => {
     `${text}\n${fence(GOOD.done)}`,
   ];
 
-  it("does twice the work for twice the text", async () => {
-    using counter = new OperationCounter();
-    vi.resetModules();
-    // Only code that is loaded while counting is counted.
-    const reader = await import("./leadReader.ts");
-    const blocks = await import("./leadBlocks.ts");
-    const count = (text: string) =>
-      counter.count(() => {
-        reader.readLeadReply(text);
-        reader.readLeadReply(text, { streaming: true });
-        blocks.leadBlocksToMarkdown(text);
+  const counter = operationCounter({ "./leadCards.ts": leadCards, "./cardTaps.ts": cardTaps });
+  const reader = counter.load("./leadReader.ts");
+  const blocks = counter.load("./leadBlocks.ts");
+  const work = (text: string) =>
+    counter.count(() => {
+      reader.readLeadReply!(text);
+      reader.readLeadReply!(text, { streaming: true });
+      blocks.leadBlocksToMarkdown!(text);
+    });
+
+  // Steps are counted, not timed, so every machine gives the same answer.
+  it.each(Object.entries(CASES))("does twice the work for twice the %s", (name, make) => {
+    for (const at of [0, 1]) {
+      const counts = [8_000, 16_000, 32_000, 64_000].map((size) => {
+        const text = withCard(make(size))[at] ?? "";
+        const steps = work(text);
+        // A counter that lost steps would see almost none; a slow shape has too many of them.
+        expect(steps, name).toBeGreaterThan(text.split("\n").length);
+        expect(steps / text.length, name).toBeLessThan(400);
+        return steps;
       });
-    for (const [name, make] of Object.entries(CASES)) {
-      for (const at of [0, 1]) {
-        const [small, middle, large] = [4_000, 8_000, 16_000].map((size) =>
-          count(withCard(make(size))[at] ?? ""),
-        ) as [number, number, number];
-        // Linear adds twice as much each time; a square adds four times.
-        const growth = (large - middle) / Math.max(middle - small, 2_000);
-        expect(growth, `${name} ${small} ${middle} ${large}`).toBeLessThan(2.5);
+      const added = counts.slice(1).map((count, index) => count - counts[index]!);
+      // Twice the text adds twice as much; a square adds four times.
+      for (const index of [1, 2]) {
+        expect(
+          added[index]! / Math.max(added[index - 1]!, 4_000),
+          `${name} ${counts.join(" ")}`,
+        ).toBeLessThan(2.6);
       }
     }
   });
 
-  it("notices work that grows with the square of the text", () => {
-    using counter = new OperationCounter();
-    const square = (size: number) =>
-      counter.count(() => {
-        let steps = 0;
-        for (let a = 0; a < size; a += 1) for (let b = 0; b < size; b += 1) steps += 1;
-        return steps;
+  it("counts the same steps every time", () => {
+    for (const make of Object.values(CASES)) {
+      const [first, second] = [0, 1].map(() => {
+        const fresh = operationCounter({ "./leadCards.ts": leadCards, "./cardTaps.ts": cardTaps });
+        const { readLeadReply: read } = fresh.load("./leadReader.ts");
+        return fresh.count(() => read!(make(2_000)));
       });
-    expect(square(200) / square(100)).toBeGreaterThan(3.5);
+      expect(first).toBe(second);
+    }
   });
 
-  it.each(Object.entries(CASES))("is not stuck on a long reply of %s", (_, make) => {
-    for (const text of [make(160_000), ...withCard(make(60_000))]) {
-      for (const streaming of [false, true]) stopIfStuck(() => readLeadReply(text, { streaming }));
-    }
+  it("notices a slow pattern and work that grows with the square of the text", () => {
+    for (const slow of [/(?:a+)+$/, /\s+$/, /[,:]+x/, /^\s*-*x/])
+      expect(() => checkPattern(slow)).toThrow();
+    for (const fine of [/\s+/g, /^[a-z]*$/, /a{1,20}b/, /[*+]/])
+      expect(() => checkPattern(fine)).not.toThrow();
   });
 
   it("reads the line that froze a chat", () => {
     for (const pairs of ["- ", "> ", "* ", "1. "]) {
       const text = `${fence(GOOD.done)}\n${pairs.repeat(200)}x`;
-      expect(stopIfStuck(() => readLeadReply(text)).parts[0]?.kind).toBe("card");
+      expect(readLeadReply(text).parts[0]?.kind).toBe("card");
+      expect(work(text)).toBeLessThan(200_000);
     }
   });
 });

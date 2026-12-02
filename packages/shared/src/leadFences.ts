@@ -93,25 +93,172 @@ export interface ReplyBlocks {
 
 const MAX_DEPTH = 20;
 
-// Elements that go on past the blank line that ends their HTML block.
-const HTML_TAG =
-  /<!--|<(\/?)(article|aside|blockquote|code|dd|del|details|dialog|div|dl|dt|fieldset|figure|footer|form|header|iframe|kbd|li|main|nav|noscript|object|ol|pre|q|s|samp|script|section|strike|style|summary|svg|table|tbody|td|template|textarea|th|thead|tr|ul|xmp)(?=[\s/>]|$)/gi;
+/** The elements the chat keeps that can hold a block. Any other tag shows as nothing. */
+const ELEMENTS = new Set(
+  "a b blockquote code dd del details div dl dt em h1 h2 h3 h4 h5 h6 i ins kbd li math ol picture pre q rp rt ruby s samp section span strike strong sub summary sup svg table tbody td template tfoot th thead tr tt ul var".split(
+    " ",
+  ),
+);
+/** Those that end the paragraph they are in, and so go on after it. */
+const BLOCK_ELEMENTS = new Set(
+  "blockquote dd details div dl dt h1 h2 h3 h4 h5 h6 li ol pre section summary table tbody td tfoot th thead tr ul".split(
+    " ",
+  ),
+);
+/** In a paragraph these keep it open, and so what follows is in them. */
+const SCOPES = new Set("applet button caption marquee math object select svg template".split(" "));
+/** Their text is not HTML, so a tag in it means nothing. */
+const RAW_ELEMENTS = new Set(
+  "script style textarea title xmp iframe noembed noframes plaintext".split(" "),
+);
 
-/** Keeps the HTML elements that are open after `html`. */
-function readTags(html: string, open: Map<string, number>) {
-  HTML_TAG.lastIndex = 0;
-  for (let match = HTML_TAG.exec(html); match !== null; match = HTML_TAG.exec(html)) {
-    const name = match[2]?.toLowerCase();
-    if (name === undefined) {
-      const end = html.indexOf("-->", match.index + 2);
-      if (end === -1) return;
-      HTML_TAG.lastIndex = end;
+const isLetter = (char: string | undefined) =>
+  char !== undefined && ((char >= "a" && char <= "z") || (char >= "A" && char <= "Z"));
+const isWhite = (char: string | undefined) => isSpace(char) || char === "\n";
+
+/** Where the tag that starts at `at` ends; -1 when it does not end. */
+function tagEnd(text: string, at: number): number {
+  let quote = "";
+  for (let index = at + 1; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    if (quote !== "") {
+      if (char === quote) quote = "";
+    } else if (char === ">") return index + 1;
+    else if ((char === '"' || char === "'") && text[index - 1] === "=") quote = char;
+    else if (char === "<") return -1;
+  }
+  return -1;
+}
+
+/** The inline code and escapes of a paragraph, which hold no tags, as spaces. */
+function withoutCode(text: string): string {
+  const runs: Array<{ readonly at: number; readonly length: number }> = [];
+  for (let at = text.indexOf("`"); at !== -1; at = text.indexOf("`", at)) {
+    const length = runLength(text, "`", at);
+    runs.push({ at, length });
+    at += length;
+  }
+  const nextSame: number[] = [];
+  const seen = new Map<number, number>();
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const { length } = runs[index]!;
+    nextSame[index] = seen.get(length) ?? -1;
+    seen.set(length, index);
+  }
+  const kept: string[] = [];
+  let from = 0;
+  for (let index = 0; index < runs.length; index += 1) {
+    const { at, length } = runs[index]!;
+    let slashes = 0;
+    while (text[at - 1 - slashes] === "\\" && at - 1 - slashes >= from) slashes += 1;
+    const close = nextSame[index]!;
+    if (slashes % 2 === 1 || close === -1) continue;
+    kept.push(text.slice(from, at));
+    from = runs[close]!.at + length;
+    index = close;
+  }
+  kept.push(text.slice(from));
+  return kept.join(" ");
+}
+
+/**
+ * Keeps the elements still open after a piece of HTML or a paragraph. Returns false when the piece
+ * ends inside a tag or comment, so what follows may be part of that.
+ */
+function readTags(
+  html: string,
+  open: string[],
+  inline: boolean,
+  held: { paragraph: boolean } = { paragraph: false },
+): boolean {
+  let raw = "";
+  // A `<p>` goes on past the blank line that ends its HTML.
+  let inParagraph = !inline && held.paragraph;
+  /** What ends a comment or the like, when no more of it follows. */
+  const missing = new Set<string>();
+  let hasBlock = false;
+  let hasInline = false;
+  for (let at = html.indexOf("<"); at !== -1; at = html.indexOf("<", at)) {
+    const closes = html[at + 1] === "/";
+    const start = at + (closes ? 2 : 1);
+    if (inline) {
+      let slashes = 0;
+      while (html[at - 1 - slashes] === "\\") slashes += 1;
+      if (slashes % 2 === 1) {
+        at += 1;
+        continue;
+      }
+    }
+    if (!isLetter(html[start])) {
+      if (raw === "" && (html[start] === "!" || html[start] === "?" || closes)) {
+        const closer = html.startsWith("<!--", at)
+          ? "-->"
+          : inline && html.startsWith("<![CDATA[", at)
+            ? "]]>"
+            : html[start] === "?"
+              ? "?>"
+              : ">";
+        if (!inline && html.startsWith("<![CDATA[", at)) return false;
+        const end = missing.has(closer) ? -1 : html.indexOf(closer, start);
+        if (end === -1) missing.add(closer);
+        if (end === -1) {
+          if (!inline) return false;
+        } else {
+          at = end;
+          continue;
+        }
+      }
+      at += 1;
       continue;
     }
-    const left = (open.get(name) ?? 0) + (match[1] === "/" ? -1 : 1);
-    if (left > 0) open.set(name, left);
-    else open.delete(name);
+    let end = start;
+    while (isLetter(html[end]) || isDigit(html[end]) || html[end] === "-") end += 1;
+    const name = html.slice(start, Math.min(end, start + 20)).toLowerCase();
+    const after = html[end];
+    if (after !== undefined && !isWhite(after) && after !== ">" && after !== "/") {
+      at = end;
+      continue;
+    }
+    if (raw !== "") {
+      if (closes && name === raw) raw = "";
+      at = end;
+      continue;
+    }
+    const close = tagEnd(html, at);
+    if (close === -1) {
+      if (!inline) return false;
+      at = end;
+      continue;
+    }
+    // In a paragraph, what is not a whole tag is words, and may hold tags.
+    if (inline && (close - at > MAX_TAG || !LONE_TAG.test(html.slice(at, close)))) {
+      if (close - at > MAX_TAG) return false;
+      at = end;
+      continue;
+    }
+    at = close;
+    if (RAW_ELEMENTS.has(name)) {
+      if (!closes && !inline) raw = name;
+      continue;
+    }
+    if (!closes && ELEMENTS.has(name)) {
+      if (BLOCK_ELEMENTS.has(name)) hasBlock = true;
+      else hasInline = true;
+    }
+    if (name === "p") inParagraph = !closes;
+    if (!inline && inParagraph && !closes && SCOPES.has(name)) open.push(name);
+    if (!(inline ? BLOCK_ELEMENTS.has(name) || SCOPES.has(name) : ELEMENTS.has(name))) continue;
+    if (!closes && (name === "svg" || name === "math") && html[close - 2] === "/") continue;
+    if (!closes) {
+      if (open.length < 200) open.push(name);
+      continue;
+    }
+    const last = open.lastIndexOf(name);
+    if (last !== -1) open.length = last;
   }
+  if (!inline) held.paragraph = inParagraph;
+  // A block ends the paragraph, and an inline element around it goes on after that.
+  return raw === "" && !(inline && hasBlock && hasInline);
 }
 
 // CommonMark's HTML blocks: how each starts, and what ends it. A blank line ends the last two.
@@ -133,10 +280,27 @@ const MAX_TAG = 1_000;
 /** The row under a table's headings. A table is not a paragraph, but reads like one here. */
 const isTableRule = (text: string) => text.includes("-") && /^[\s|:-]+$/.test(text);
 
+/** A link definition, which is not a paragraph. */
+const DEFINITION = /^\[[^\]^][^\]]{0,200}\]:[ \t]{0,20}\S/;
+/** What ends a table on the phone. */
+const STARTS_BLOCK = /^(?:[>*+-]|\d{1,9}[.)])/;
+
+/** How many cells a table's row has; 0 for a line with no bars. */
+function cells(line: string): number {
+  const text = line.trim();
+  let bars = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] === "\\") at += 1;
+    else if (text[at] === "|") bars += 1;
+  }
+  if (bars === 0) return 0;
+  return bars + 1 - (text.startsWith("|") ? 1 : 0) - (text.endsWith("|") ? 1 : 0);
+}
+
 type Container =
   | { readonly kind: "quote" }
   /** `empty` while nothing follows its marker. */
-  | { readonly kind: "item"; readonly width: number; empty: boolean };
+  | { readonly kind: "item"; readonly width: number; empty: boolean; readonly note?: boolean };
 
 type Leaf =
   | { readonly kind: "none" | "text" | "code" }
@@ -147,7 +311,7 @@ type Leaf =
       readonly at: number;
     }
   | { readonly kind: "html"; readonly end: RegExp | null }
-  | { readonly kind: "math"; readonly end: "$" | "\\]"; readonly length: number };
+  | { readonly kind: "math"; readonly end: "$$" | "\\]" };
 
 const NONE: Leaf = { kind: "none" };
 const isRule = (text: string) => {
@@ -160,11 +324,22 @@ const isRule = (text: string) => {
   }
   return count >= 3;
 };
-function runLength(text: string, char: string) {
-  let length = 0;
-  while (text[length] === char) length += 1;
-  return length;
+function runLength(text: string, char: string, from = 0) {
+  let end = from;
+  while (text[end] === char) end += 1;
+  return end - from;
 }
+
+const isBlank = (text: string, from: number) => {
+  let at = from;
+  while (isSpace(text[at])) at += 1;
+  return at === text.length;
+};
+/** A line of one character, which makes the paragraph over it a heading. */
+const isUnderline = (text: string, char: string) => {
+  const length = runLength(text, char);
+  return length > 0 && isBlank(text, length);
+};
 
 /** Reads a line by columns, so tabs count as Markdown counts them. */
 class Cursor {
@@ -187,7 +362,14 @@ class Cursor {
   }
 
   blank(): boolean {
-    return this.rest() === "";
+    return this.char() === undefined;
+  }
+
+  /** The first character after the indent. */
+  char(): string | undefined {
+    let at = this.at;
+    while (isSpace(this.line[at])) at += 1;
+    return this.line[at];
   }
 
   /** What follows the indent. */
@@ -219,36 +401,78 @@ class Cursor {
   }
 }
 
-export function replyBlocks(text: string): ReplyBlocks {
-  const lines = text.split(/\r\n|\r|\n/);
+/** Reads the blocks of a reply, with display math or without. */
+function scan(lines: ReadonlyArray<string>, math: boolean) {
   const fenced = new Map<number, FencedBlock>();
   const starts: number[] = [];
-  const openTags = new Map<string, number>();
+  const openTags: string[] = [];
+  const held = { paragraph: false };
   let containers: Container[] = [];
   let leaf: Leaf = NONE;
   let leafStart = 0;
+  /** The HTML or paragraph being read, without its markers. */
+  let piece: string[] = [];
+  /** The table's first line in it. */
+  let tableAt = -1;
+  let secondRule = false;
   /** Nothing from here on is known to be the reply's own. */
-  let unsure = false;
+  let lost = lines.some((line) => line.includes("\0") || line.includes("\u{feff}"));
   let topFence = false;
   let table = false;
-  let listed = false;
+  /** Until a blank line, the phone shows every line as a row of a table. */
+  let rows = false;
+  /** Until a blank line, parsers differ on every line. */
+  let muddle = false;
+  /** The same, until text that follows a blank line and is not indented. */
+  let doubt = false;
+  let afterBlank = false;
+  /** Indented lines straight under a table, until a blank line. */
+  let underTable = false;
+  /** A list marker with nothing after it, in a paragraph: only the phone starts a list there. */
+  let emptyMarker = false;
+  /** How many containers the table that `rows` is about is in. */
+  let rowsDepth = 0;
+  /** The phone has no footnotes, so one under a list is in it: the indent that keeps it there. */
+  let noteWidth = Infinity;
   const kindOf: string[] = [];
+  const last = (text: string) => lines.findLastIndex((line) => line.trimEnd().endsWith(text));
+  const lastDollars = math ? last("$$") : -1;
+  const lastBracket = math ? last("\\]") : -1;
 
+  const endPiece = (inline: boolean) => {
+    if (piece.length === 0) return;
+    // A table closes what its cells open.
+    if (
+      tableAt !== -1 &&
+      /<(?:applet|button|caption|marquee|math|select|svg|template)(?=[\s>])/i.test(
+        piece.slice(tableAt).join(" "),
+      )
+    )
+      lost = true;
+    const text = (tableAt === -1 ? piece : piece.slice(0, tableAt)).join("\n");
+    piece = [];
+    tableAt = -1;
+    secondRule = false;
+    // What is in a list or quote ends with it.
+    const open = containers.length === 0 ? openTags : [];
+    const mine = containers.length === 0 ? held : undefined;
+    if (!readTags(inline ? withoutCode(text) : text, open, inline, mine)) lost = true;
+  };
   const endLeaf = (line: number, closed: boolean) => {
     if (leaf.kind === "fence") {
       fenced.set(leaf.at, { start: leaf.at, end: line, closed, top: topFence });
     }
+    if (leaf.kind === "text" || leaf.kind === "html") endPiece(leaf.kind === "text");
     leaf = NONE;
   };
 
   for (const [index, line] of lines.entries()) {
     const cursor = new Cursor(line);
-    const blank = line.trim() === "";
     let matched = 0;
     while (matched < containers.length) {
       const container = containers[matched]!;
       if (container.kind === "quote") {
-        if (cursor.indent() > 3 || !cursor.rest().startsWith(">")) break;
+        if (cursor.indent() > 3 || cursor.char() !== ">") break;
         cursor.eat(1);
         if (cursor.indent() > 0) cursor.skip(1);
       } else if (cursor.blank()) {
@@ -256,6 +480,8 @@ export function replyBlocks(text: string): ReplyBlocks {
       } else {
         if (cursor.indent() < container.width) break;
         cursor.skip(container.width);
+        // The phone may read HTML here as code.
+        if (container.empty && cursor.char() === "<") lost = true;
         container.empty = false;
       }
       matched += 1;
@@ -266,44 +492,73 @@ export function replyBlocks(text: string): ReplyBlocks {
     if (leaf.kind === "fence" || leaf.kind === "html" || leaf.kind === "math") {
       if (all) {
         const rest = cursor.rest();
-        if (containers.length === 0 && leaf.kind === "html") readTags(line, openTags);
-        if (leaf.kind === "fence") {
+        if (leaf.kind === "html") {
+          if (rows && (STARTS_BLOCK.test(rest) || fenceLine(rest).marker !== "")) lost = true;
+          const ends = leaf.end === null ? cursor.blank() : leaf.end.test(rest);
+          piece.push(rest);
+          if (ends) {
+            endLeaf(index, true);
+            if (cursor.blank()) {
+              rows = false;
+              muddle = false;
+              afterBlank = true;
+              continue;
+            }
+          }
+        } else if (leaf.kind === "fence") {
+          if (muddle && cursor.blank()) lost = true;
+          if (rows && (cursor.blank() || cursor.indent() > 3 || STARTS_BLOCK.test(rest)))
+            lost = true;
           const length = runLength(rest, leaf.marker);
-          if (cursor.indent() < 4 && length >= leaf.length && rest.slice(length).trim() === "") {
+          if (cursor.indent() < 4 && length >= leaf.length && isBlank(rest, length)) {
             endLeaf(index, true);
           }
-        } else if (leaf.kind === "html") {
-          if (leaf.end === null ? cursor.blank() : leaf.end.test(line)) leaf = NONE;
-        } else if (leaf.end === "$") {
-          const length = runLength(rest, "$");
-          if (length >= leaf.length && rest.slice(length).trim() === "") leaf = NONE;
-        } else if (line.includes("\\]")) leaf = NONE;
+        } else if (rest.trimEnd().endsWith(leaf.end)) leaf = NONE;
         continue;
       }
-      // Math that a quote or list cuts off is read in more than one way.
-      if (leaf.kind === "math") unsure = true;
+      // Parsers differ on what a quote or list cuts off.
+      lost = true;
       endLeaf(index - 1, false);
     }
     leafStart = index;
     starts[index] = index;
     const paragraph = leaf.kind === "text";
     const keep = () => {
-      containers = containers.slice(0, matched);
-      matched = containers.length;
+      containers.length = matched;
     };
 
-    if (blank || cursor.blank()) {
+    if (cursor.blank()) {
+      if (leaf.kind === "text") endLeaf(index, false);
       keep();
       if (leaf.kind !== "code" || !all) leaf = NONE;
+      table = false;
+      rows = false;
+      muddle = false;
+      emptyMarker = false;
+      underTable = false;
+      afterBlank = true;
       continue;
     }
-
+    if (matched < rowsDepth) {
+      rows = false;
+      rowsDepth = 0;
+    }
+    if (afterBlank && !isSpace(line[0])) {
+      doubt = false;
+      noteWidth = Infinity;
+    }
+    afterBlank = false;
     // The blocks this line starts.
-    let lazy = paragraph && !all;
+    let lazy: boolean = paragraph && !all && !table;
     for (;;) {
       const indent = cursor.indent();
       const rest = cursor.rest();
+      if (emptyMarker && indent > 0) lost = true;
+      // The phone needs the headings on the first line of a paragraph.
+      const inTable = !math && table && all_(matched) && (tableAt < 1 || secondRule);
       const open = (next: Leaf) => {
+        table = false;
+        if (leaf.kind === "text") endLeaf(index, false);
         keep();
         leaf = next;
       };
@@ -313,73 +568,89 @@ export function replyBlocks(text: string): ReplyBlocks {
       }
       if (indent >= 4) {
         // A line of a paragraph can be indented any amount.
-        if (leaf.kind === "text" && (lazy || matched === containers.length)) break;
-        open({ kind: "code" });
+        if (
+          leaf.kind === "text" &&
+          (lazy || all_(matched)) &&
+          !(table && tableAt !== -1 && !lazy)
+        ) {
+          piece.push(rest);
+          // The phone may start HTML here.
+          if (HTML_BLOCKS.some(([start]) => start.test(rest))) lost = true;
+        } else {
+          rows = false;
+          // To the phone this may still be the paragraph, and HTML starts in it.
+          underTable ||= table;
+          if (underTable && HTML_BLOCKS.some(([start]) => start.test(rest))) lost = true;
+          open({ kind: "code" });
+        }
         break;
       }
-      if (rest.startsWith(">")) {
-        keep();
+      const marker = rest[0] ?? "";
+      const sureTable = table && tableAt !== -1 && all_(matched);
+      const definition = piece.length === 1 && DEFINITION.test(piece[0]!.slice(0, 400));
+      const inText = leaf.kind === "text" && !lazy && all_(matched) && !sureTable && !definition;
+      if (marker === ">") {
+        if (cursor.at === 0) rows = false;
+        open(NONE);
         containers.push({ kind: "quote" });
         matched = containers.length;
-        leaf = NONE;
         lazy = false;
         cursor.eat(1);
         if (cursor.indent() > 0) cursor.skip(1);
         if (matched > MAX_DEPTH) break;
         continue;
       }
-      const marker = rest[0] ?? "";
       const run = marker === "`" || marker === "~" ? runLength(rest, marker) : 0;
       if (run >= 3 && (marker === "~" || !rest.includes("`", run))) {
         open({ kind: "fence", marker, length: run, at: index });
-        // An indented one may be in a list that a lazy line kept open.
-        topFence =
-          containers.length === 0 && openTags.size === 0 && !unsure && (indent === 0 || !listed);
+        // Straight under a table the phone shows it as a row.
+        if (inTable) {
+          rows = true;
+          rowsDepth = matched;
+        }
+        if (doubt && indent > 0) lost = true;
+        if (indent >= noteWidth) lost = true;
+        topFence = containers.length === 0 && openTags.length === 0 && !lost && !rows && !muddle;
         break;
       }
       if (marker === "<") {
         const html = HTML_BLOCKS.find(([start]) => start.test(rest));
-        if (html === undefined && LONE_TAG.test(rest.slice(0, MAX_TAG))) {
-          // After a table, a lazy line or a long tag it is hard to say what this starts.
-          if (table || lazy || rest.length > MAX_TAG) unsure = true;
-          if (leaf.kind !== "text") {
-            open({ kind: "html", end: null });
-            if (containers.length === 0) readTags(rest, openTags);
-            break;
-          }
+        const lone = html === undefined && LONE_TAG.test(rest.slice(0, MAX_TAG));
+        if (lone && (rest.length > MAX_TAG || emptyMarker)) lost = true;
+        // Some parsers end a table here, and some show a row.
+        if (lone && table) {
+          muddle = true;
+          readTags(rest, containers.length === 0 ? openTags : [], false);
         }
-        if (html !== undefined) {
-          const [, end] = html;
-          open(
-            end !== null && end.test(end.source === "-->" ? rest.slice(2) : rest)
-              ? NONE
-              : { kind: "html", end },
-          );
-          if (containers.length === 0) readTags(rest, openTags);
+        if (doubt && (indent > 0 || lone)) lost = true;
+        if (html !== undefined && inTable) {
+          rows = true;
+          if (html[1] !== null && !html[1].test(rest.slice(2))) lost = true;
+        }
+        if (html !== undefined || (lone && leaf.kind !== "text")) {
+          const end = html === undefined ? null : html[1];
+          open({ kind: "html", end });
+          piece.push(rest);
+          if (end?.test(end.source === "-->" ? rest.slice(2) : rest)) endLeaf(index, true);
           break;
         }
       }
-      if (marker === "$") {
+      if (marker === "$" && index < lastDollars) {
         const length = runLength(rest, "$");
         if (length >= 2 && !rest.includes("$", length)) {
-          open({ kind: "math", end: "$", length });
+          open({ kind: "math", end: "$$" });
           break;
         }
       }
-      if (rest.startsWith("\\[") && !rest.includes("\\]")) {
-        open({ kind: "math", end: "\\]", length: 0 });
+      if (index < lastBracket && rest.trimEnd() === "\\[") {
+        open({ kind: "math", end: "\\]" });
         break;
       }
-      if (leaf.kind === "text" && !lazy && matched === containers.length) {
-        const line_ = rest.trimEnd();
-        if (
-          line_ !== "" &&
-          (line_ === "-".repeat(line_.length) || line_ === "=".repeat(line_.length))
-        ) {
-          if (table) unsure = true;
-          leaf = NONE;
-          break;
-        }
+      if (inText && (isUnderline(rest, "-") || isUnderline(rest, "="))) {
+        // The phone may see a table here, and then a list.
+        if (table && isBlank(rest, 1)) emptyMarker = true;
+        endLeaf(index, false);
+        break;
       }
       if (isRule(rest)) {
         open(NONE);
@@ -387,8 +658,10 @@ export function replyBlocks(text: string): ReplyBlocks {
       }
       const hashes = runLength(rest, "#");
       if (hashes > 0 && hashes < 7 && (rest.length === hashes || isSpace(rest[hashes]))) {
-        open(NONE);
-        if (containers.length === 0) readTags(rest.replace(/`[^`]*`/g, " "), openTags);
+        if (inTable) rows = true;
+        open({ kind: "text" });
+        piece.push(rest);
+        endLeaf(index, false);
         break;
       }
       let end = 0;
@@ -397,22 +670,33 @@ export function replyBlocks(text: string): ReplyBlocks {
         while (end < 9 && isDigit(rest[end])) end += 1;
         end = rest[end] === "." || rest[end] === ")" ? end + 1 : 0;
       }
-      const empty = end > 0 && rest.slice(end).trim() === "";
+      const empty = end > 0 && isBlank(rest, end);
       if (end > 0 && (empty || isSpace(rest[end]))) {
-        listed = true;
-        // A table is not a paragraph, so it may end here. The parser mixes up a list after indented
-        // code, and where an empty item ends.
-        if (table || empty || kindOf[index - 1] === "code") unsure = true;
         const one = !isDigit(marker) || Number(rest.slice(0, end - 1)) === 1;
-        if (!(leaf.kind === "text" && !lazy && matched === containers.length) || (one && !empty)) {
-          keep();
+        // On the phone this one is in a list, and may start a block there.
+        if (emptyMarker && !/^\s*\p{L}/u.test(rest.slice(end))) lost = true;
+        if (
+          inText &&
+          empty &&
+          (marker === "-" || marker === "+" || marker === "*" || rest.length > end)
+        )
+          emptyMarker = true;
+        // Whether a list can start straight under a link definition differs too.
+        if (definition && (!one || empty)) {
+          doubt = true;
+          if (rest.includes("<")) lost = true;
+        }
+        // Only one of the parsers sees a table here, and a paragraph would go on.
+        if (sureTable && tableAt > 0 && (!one || empty)) doubt = true;
+        if (!inText || (one && !empty)) {
+          if (cursor.at === 0) rows = false;
+          open(NONE);
           cursor.eat(end);
           const after = cursor.indent();
           const width = indent + end + (empty || after > 4 ? 1 : after);
           cursor.skip(empty || after > 4 ? 1 : after);
           containers.push({ kind: "item", width, empty });
           matched = containers.length;
-          leaf = NONE;
           lazy = false;
           if (matched > MAX_DEPTH) break;
           continue;
@@ -420,35 +704,78 @@ export function replyBlocks(text: string): ReplyBlocks {
       }
       const note = /^\[\^[^\s\]]{1,999}\]:/.exec(rest);
       if (note !== null) {
-        keep();
-        containers.push({ kind: "item", width: 4, empty: false });
+        if (inTable) rows = true;
+        // So an indented fence under it may be in what came before.
+        for (const each of leaf.kind === "text" ? containers : []) {
+          if (each.kind === "item") noteWidth = Math.min(noteWidth, each.width);
+        }
+        open(NONE);
+        containers.push({ kind: "item", width: 4, empty: false, note: true });
         matched = containers.length;
-        leaf = NONE;
         lazy = false;
         cursor.eat(note[0].length);
+        // The phone reads these words as a paragraph, so only plain ones mean the same to both.
+        if (matched > 1 || !/^[\p{L}"(]/u.test(cursor.rest())) lost = true;
+        // Code to the web, and text to the phone.
+        if (cursor.indent() > 4) lost = true;
         cursor.skip(cursor.indent());
         if (matched > MAX_DEPTH) break;
         continue;
       }
-      if (!lazy) open({ kind: "text" });
-      if (containers.length === 0) readTags(rest.replace(/`[^`]*`/g, " "), openTags);
+      if (leaf.kind !== "text" || (!lazy && !all_(matched))) open({ kind: "text" });
+      piece.push(rest);
+      if (isTableRule(rest)) {
+        if (emptyMarker) lost = true;
+        // The phone has no footnotes, so it reads this as a table.
+        if (lazy && containers.some((each) => each.kind === "item" && each.note)) rows = true;
+        table = !lazy;
+        if (piece.length === 2) secondRule = true;
+        const heading = piece.at(-2);
+        if (
+          tableAt === -1 &&
+          heading !== undefined &&
+          /^[ \t|:-]+$/.test(rest) &&
+          cells(heading) === cells(rest)
+        ) {
+          tableAt = piece.length - 2;
+        }
+      }
       break;
     }
     // Past a line that is too deep nothing is the reply's own.
     if (containers.length > MAX_DEPTH) {
-      unsure = true;
+      lost = true;
       containers = [];
     }
+    if ((leaf as Leaf).kind !== "text") table = false;
     // The lines of one paragraph or indented block are one part.
     if (leaf.kind === "code" || (leaf.kind === "text" && paragraph)) {
       const before = starts[index - 1];
       if (before !== undefined && kindOf[index - 1] === leaf.kind) leafStart = before;
       starts[index] = leafStart;
     }
-    table = leaf.kind === "text" && (table || isTableRule(line));
     kindOf[index] = leaf.kind;
   }
   endLeaf(lines.length - 1, false);
+  return { fenced, starts };
+
+  function all_(count: number) {
+    return count === containers.length;
+  }
+}
+
+export function replyBlocks(text: string): ReplyBlocks {
+  const lines = text.split(/\r\n|\r|\n/);
+  const { fenced, starts } = scan(lines, false);
+  // Display math is a setting, so a block is the reply's own only with and without it.
+  if (text.includes("$$") || text.includes("\\[")) {
+    const other = scan(lines, true).fenced;
+    for (const [start, block] of fenced) {
+      const match = other.get(start);
+      if (match?.top !== true || match.end !== block.end)
+        fenced.set(start, { ...block, top: false });
+    }
+  }
   const partEnd: number[] = [];
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     partEnd[index] = starts[index + 1] === starts[index] ? (partEnd[index + 1] ?? index) : index;

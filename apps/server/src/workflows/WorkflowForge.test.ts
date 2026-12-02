@@ -54,7 +54,7 @@ it.effect("what a step does through the forge is kept against it, one key per th
         // By its address, then as a listing names it: the same pull request either way.
         pullRequests.act(
           { project: "/home/me/app", url: "https://github.com/Me/App/pull/7" },
-          "merge",
+          "ready",
         ),
         pullRequests.read({ projectId, host: "github.com", repository: "me/app", number: 7 }),
         issues.comment(issue, "Looking at it."),
@@ -85,6 +85,35 @@ it.effect("what a step does through the forge is kept against it, one key per th
   }).pipe(Effect.provide(forge)),
 );
 
+it.effect("no workflow merges a pull request or turns on auto-merge", () =>
+  Effect.gen(function* () {
+    const { pullRequests } = yield* WorkflowForge.WorkflowForge;
+    const at = { projectId, host: "github.com", repository: "me/app", number: 7 };
+    for (const action of ["merge", "enable-auto-merge"] as const) {
+      const refused = yield* Effect.flip(pullRequests.act(at, action, { mergeMethod: "squash" }));
+      assert.include(refused.message, "Workflows cannot merge pull requests");
+    }
+    yield* pullRequests.act(at, "disable-auto-merge");
+  }).pipe(
+    Effect.provide(
+      WorkflowForge.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(IssueService.IssueService)({}),
+            Layer.mock(PullRequestService.PullRequestService)({
+              runAction: ({ action }) =>
+                (action === "disable-auto-merge"
+                  ? Effect.void
+                  : Effect.die(new Error(`ran ${action}`))) as never,
+            }),
+            Layer.mock(ProjectService.ProjectService)({}),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("a step can name its project by a Windows folder", () =>
   Effect.gen(function* () {
     const { pullRequests } = yield* WorkflowForge.WorkflowForge;
@@ -94,7 +123,7 @@ it.effect("a step can name its project by a Windows folder", () =>
     });
     for (const project of ["C:\\Users\\me\\app", "C:/Users/me/app"]) {
       yield* Effect.provideContext(
-        pullRequests.act({ project, url: "https://github.com/Me/App/pull/7" }, "merge"),
+        pullRequests.act({ project, url: "https://github.com/Me/App/pull/7" }, "ready"),
         inStep,
       );
     }

@@ -1,8 +1,9 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import * as cardTaps from "./cardTaps.ts";
 import { actionCardFor } from "./actionCards.ts";
-import { stopIfStuck } from "./stopIfStuck.ts";
+import { operationCounter } from "./operationCounter.ts";
 
 const command = (input: string, output: string, exitCode = 0) =>
   ({
@@ -144,22 +145,19 @@ describe("actionCardFor", () => {
   });
 });
 
-it("reads long output in time that grows with its length", () => {
-  for (const [input, output] of [
-    ["gh pr create", "https://".repeat(12_000)],
-    ["vp test run", "\n".repeat(100_000)],
-    ["vp test run", " 1".repeat(50_000)],
-    ["vp test run", "1".repeat(100_000)],
-    ["vp test run", "\nErrors ".repeat(12_000)],
+it("reads long output in steps that grow with its length", () => {
+  const counter = operationCounter({ "./cardTaps.ts": cardTaps });
+  const { actionCardFor: read } = counter.load("./actionCards.ts");
+  for (const [input, part] of [
+    ["gh pr create", "https://"],
+    ["vp test run", "\n"],
+    ["vp test run", " 1"],
+    ["vp test run", "1"],
+    ["vp test run", "\nErrors "],
   ] as const) {
-    stopIfStuck(() =>
-      actionCardFor({
-        type: "command_execution",
-        status: "completed",
-        input,
-        output,
-        exitCode: 1,
-      } as OrchestrationV2TurnItem),
+    const steps = [10_000, 20_000].map((size) =>
+      counter.count(() => read!(command(input, part.repeat(size / part.length), 1))),
     );
+    expect(steps[1]! / steps[0]!, part).toBeLessThan(2.6);
   }
 });

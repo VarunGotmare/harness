@@ -1,4 +1,5 @@
 import {
+  mergeApprovalRows,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
@@ -52,7 +53,9 @@ export function SecretRequestCard(props: {
   if (item.type !== "secret_request") return null;
   const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
-    return (
+    return item.approval !== undefined ? (
+      <PendingApproval environmentId={props.environmentId} item={item} approval={item.approval} />
+    ) : (
       <PendingSecretRequestForm
         environmentId={props.environmentId}
         item={item}
@@ -72,6 +75,102 @@ export function SecretRequestCard(props: {
       <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
         {item.label} · {display.label}
       </Text>
+    </View>
+  );
+}
+
+function PendingApproval(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+  readonly approval: NonNullable<SecretRequestItem["approval"]>;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { item, approval } = props;
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "answer merge approval",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Two taps can both run before a re-render; this guard is synchronous.
+  const inFlight = useRef(false);
+  const send = async (reply: SecretRequestReply) => {
+    const input = secretRequestAnswerInput(item, reply);
+    if (input === null || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
+      inFlight.current = false;
+      setSubmitting(false);
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result), m));
+    }
+  };
+  const link = secretRequestLink(item);
+  return (
+    <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+      <View className="gap-1">
+        <Text className="font-t3-bold text-base text-foreground">{item.label}</Text>
+        <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
+          {approval.title}
+        </Text>
+      </View>
+      <View className="gap-1.5">
+        {mergeApprovalRows(approval, m).map((row) => (
+          <View key={row.key} className="flex-row gap-3">
+            <Text className="w-28 font-sans text-sm text-foreground-muted">{row.label}</Text>
+            <Text
+              className={
+                row.mono
+                  ? "flex-1 font-mono text-sm text-foreground"
+                  : "flex-1 font-sans text-sm text-foreground"
+              }
+              selectable
+            >
+              {row.value}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {error !== null ? (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          className="font-sans text-sm text-danger-foreground"
+        >
+          {error}
+        </Text>
+      ) : null}
+      <Button
+        label={gt("Merge", { $context: "verb, approves merging the pull request" })}
+        tone="primary"
+        fullWidth
+        disabled={submitting}
+        onPress={() => void send({ type: "approve" })}
+      />
+      {link !== null ? (
+        <Button
+          label={gt("Open {host}", { host: link.host })}
+          tone="secondary"
+          fullWidth
+          onPress={() => void tryOpenExternalUrl(link.href, "secret-request")}
+        />
+      ) : null}
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="flex-1 font-sans text-xs text-foreground-muted">
+          {gt("For this pull request and commit only, once")}
+        </Text>
+        <Button
+          label={gt("Decline", { $context: "verb, refuses the merge" })}
+          tone="text"
+          disabled={submitting}
+          onPress={() => void send({ type: "decline" })}
+        />
+      </View>
     </View>
   );
 }

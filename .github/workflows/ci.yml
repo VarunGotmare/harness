@@ -14,10 +14,14 @@ on:
 permissions:
   contents: read
 
+# A new push replaces a pull request's older run. Every other run gets a group of its own, so it
+# is never cancelled or left waiting: releases need a finished run on their exact commit.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# GitHub's free plan runs 20 jobs at once. At most 10 of these run together, so two pull requests
+# fit without queueing.
 jobs:
   changes:
     name: Changes
@@ -67,12 +71,17 @@ jobs:
         if: needs.changes.outputs.typecheck == 'true'
         run: vp run typecheck
 
-  test-packages:
-    name: Test packages
+  test-packages-group:
+    name: Test packages (${{ matrix.group }})
     needs: changes
     if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The groups in .github/scripts/ci-test-groups.cjs.
+        group: [apps, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -86,29 +95,31 @@ jobs:
 
       # The desktop tests compile the Linux libsecret helper.
       - name: Install libsecret headers
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev
+        if: matrix.group == 'apps'
+        uses: ./.github/actions/install-apt-packages
+        with:
+          name: libsecret
+          run: sudo apt-get install -y libsecret-1-dev
 
       # An empty list means every package with tests except the server and web, which have
       # jobs of their own.
       - name: Test
         env:
           PACKAGES: ${{ needs.changes.outputs.test_packages }}
+          GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
-          if [[ -z "$PACKAGES" ]]; then
-            PACKAGES="$(node -e '
-              const { readWorkspace } = require("./.github/scripts/ci-changes.cjs");
-              const own = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
-              const names = readWorkspace().filter((pkg) => pkg.hasTest && !own.has(pkg.name));
-              console.log(names.map((pkg) => pkg.name).join(" "));
-            ')"
+          names="$(node .github/scripts/ci-test-groups.cjs "$GROUP")"
+          if [[ -z "$names" ]]; then
+            echo "This change affects no package in the $GROUP group."
+            exit 0
           fi
           filters=()
-          for name in $PACKAGES; do filters+=(--filter "$name"); done
+          for name in $names; do filters+=(--filter "$name"); done
           vp run --concurrency-limit 2 "${filters[@]}" test
 
-  test-server:
-    name: Test server (${{ matrix.shard }}/4)
+  test-server-shard:
+    name: Test server (${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.test_server == 'true'
     runs-on: ubuntu-latest
@@ -116,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -129,14 +140,17 @@ jobs:
           save-pnpm-store: "false"
 
       - name: Install Chromium for server browser tests
-        working-directory: apps/server
-        run: vp exec playwright-core install --with-deps chromium-headless-shell
+        uses: ./.github/actions/install-apt-packages
+        with:
+          name: playwright
+          working-directory: apps/server
+          run: vp exec playwright-core install --with-deps chromium-headless-shell
 
       - name: Test
         working-directory: apps/server
         env:
           SHARD: ${{ matrix.shard }}
-        run: vp test run --shard="$SHARD/4"
+        run: vp test run --shard="$SHARD/6"
 
   test-web:
     name: Test web
@@ -156,8 +170,47 @@ jobs:
           save-pnpm-store: "false"
 
       - name: Install Chromium for browser tests
-        working-directory: apps/web
-        run: vp exec playwright install --with-deps chromium
+        uses: ./.github/actions/install-apt-packages
+        with:
+          name: playwright
+          working-directory: apps/web
+          run: vp exec playwright install --with-deps chromium
 
       - name: Test
         run: vp run --filter @t3tools/web test
+
+  # One result per split suite. Branch protection requires "Test packages" by name, so
+  # these names must not change with the number of parts.
+  test-packages:
+    name: Test packages
+    needs: [changes, test-packages-group]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to pass
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.test }}
+          TESTS: ${{ needs.test-packages-group.result }}
+        run: |
+          echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
+          [[ "$CHANGES" == success ]] || exit 1
+          [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]
+
+  test-server:
+    name: Test server
+    needs: [changes, test-server-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to pass
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.test_server }}
+          TESTS: ${{ needs.test-server-shard.result }}
+        run: |
+          echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
+          [[ "$CHANGES" == success ]] || exit 1
+          [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]

@@ -315,6 +315,7 @@ export class WorkflowForge extends Context.Service<
       readonly act: (
         pullRequest: PullRequestAddress,
         action: PullRequestAction,
+        // Kept so files that still ask for a merge load and get the refusal.
         options?: { readonly mergeMethod?: PullRequestMergeMethod | undefined },
       ) => Effect.Effect<void, WorkflowForgeError>;
     };
@@ -531,13 +532,20 @@ export const layer = Layer.effect(
             .pipe(Effect.mapError(failed("Could not comment on the pull request")));
           yield* pullRequestTouched(ref, seenOf(pullRequest));
         }),
-        act: Effect.fn("WorkflowForge.pullRequests.act")(function* (pullRequest, action, options) {
+        act: Effect.fn("WorkflowForge.pullRequests.act")(function* (pullRequest, action) {
+          // The app has no way to start a run, so a run never shows that the user asked for the
+          // merge: agents can start, resume and answer runs, and write the files that define them.
+          if (action === "merge" || action === "enable-auto-merge") {
+            return yield* new WorkflowForgeError({
+              reason:
+                "Workflows cannot merge pull requests or turn on auto-merge, as VZN cannot tell that you started the run. Merge it yourself on the Pull requests page.",
+            });
+          }
           const ref = yield* pullRequestRef(pullRequest);
           yield* pullRequests
             .runAction({
               ...ref,
               action,
-              ...(options?.mergeMethod === undefined ? {} : { mergeMethod: options.mergeMethod }),
             })
             .pipe(Effect.mapError(failed(`Could not ${action} the pull request`)));
           yield* pullRequestTouched(ref, seenOf(pullRequest));

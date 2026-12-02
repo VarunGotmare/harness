@@ -205,6 +205,21 @@ it.effect("submits one atomic merge with the reviewed head and respects the merg
   }),
 );
 
+it.effect("refuses a stack that no longer merges into the branch that was approved", () =>
+  Effect.gen(function* () {
+    const moved = fake([stack]);
+    const error = yield* runGitHubStackAction(moved.execute, {
+      ...input,
+      expectedBaseBranch: "release",
+    }).pipe(Effect.flip);
+    expect(error).toMatchObject({ _tag: "GitHubStackChangedError" });
+    expect(moved.calls).toHaveLength(1);
+    const same = fake([stack, { status: "enqueued", details: {} }]);
+    yield* runGitHubStackAction(same.execute, { ...input, expectedBaseBranch: "main" });
+    expect(same.calls).toHaveLength(2);
+  }),
+);
+
 it.effect("merges through the selected layer without including later draft layers", () =>
   Effect.gen(function* () {
     const fiveLayers = [

@@ -58,6 +58,8 @@ const REVIEW_VERDICTS: ReadonlyArray<unknown> = ["approve", "changes", "blocked"
 const STATES: ReadonlyArray<LeadStatusState> = ["working", "waiting", "parked", "done"];
 const MAX_LINES = 60;
 const MAX_LINE = 2_000;
+/** Values read for words. */
+const MAX_VALUES = 200;
 
 const isCardType = (value: string): value is LeadCardType => Object.hasOwn(LEAD_CARD_FIELDS, value);
 
@@ -71,8 +73,8 @@ function line(value: string): string {
 
 /** Text that should have been JSON, without its punctuation. */
 function words(value: string): string {
-  const text = line(value.replace(/(?:`{3,}|~{3,})[ \t]{0,4}(?:vzn[-_ ]?\w*)?/gi, " "));
-  return /[{}]|\[\s*"|"\s*[:,\]]/.test(text)
+  const text = line(value.replace(/(?:`{3,20}|~{3,20})[ \t]{0,4}(?:vzn[-_ ]?\w{0,20})?/gi, " "));
+  return /[{}]|\[\s{0,20}"|"\s{0,20}[:,\]]/.test(text)
     ? text
         .replace(/[{}[\]"]+/g, " ")
         .replace(/\s+/g, " ")
@@ -98,7 +100,7 @@ function trimPunctuation(value: string): string {
 }
 
 /** A readable line that still holds JSON, such as what is left of a broken string. */
-const tidy = (text: string) => (/"\s*:|[{[]\s*["{]|\\"/.test(text) ? words(text) : text);
+const tidy = (text: string) => (/"\s{0,20}:|[{[]\s{0,20}["{]|\\"/.test(text) ? words(text) : text);
 
 const isPlain = (value: string) => value !== "" && value.length <= 200 && line(value) === value;
 
@@ -151,21 +153,27 @@ function readableLines(value: unknown, guessed = false): ReadonlyArray<string> {
   };
   const row = (entry: unknown): string | null => {
     if (!isObject(entry)) {
-      return Array.isArray(entry) ? entry.map(row).filter(Boolean).join(" · ") : readable(entry);
+      return Array.isArray(entry)
+        ? entry.slice(0, MAX_VALUES).map(row).filter(Boolean).join(" · ")
+        : readable(entry);
     }
-    const words = fields(entry).flatMap(([key, field]) => {
-      const text = isObject(field) || Array.isArray(field) ? row(field) : readable(field);
-      return text === null || text === "" ? [] : [labelled(key, text)];
-    });
+    const words = fields(entry)
+      .slice(0, MAX_VALUES)
+      .flatMap(([key, field]) => {
+        const text = isObject(field) || Array.isArray(field) ? row(field) : readable(field);
+        return text === null || text === "" ? [] : [labelled(key, text)];
+      });
     return words.length === 0 ? null : words.join(" · ");
   };
   const add = (text: string | null) => {
     if (text !== null && text !== "") lines.push(tidy(text).slice(0, MAX_LINE));
   };
-  if (Array.isArray(value)) for (const entry of value) add(row(entry));
+  // More lines than are shown need not be read.
+  const some = <A>(values: ReadonlyArray<A>) => values.slice(0, MAX_VALUES);
+  if (Array.isArray(value)) for (const entry of some(value)) add(row(entry));
   else if (isObject(value)) {
-    for (const [key, field] of fields(value)) {
-      if (Array.isArray(field)) for (const entry of field) add(row(entry));
+    for (const [key, field] of some(fields(value))) {
+      if (Array.isArray(field)) for (const entry of some(field)) add(row(entry));
       else {
         const text = isObject(field) ? row(field) : readable(field);
         if (text !== null && text !== "") add(labelled(key, text));
@@ -577,6 +585,7 @@ const CLOSE_NAME = /^[{.\s]{0,4}(?:lang(?:uage)?-)?(vzn[\w.:-]{0,30})/i;
 const TYPES = Object.keys(LEAD_CARD_FIELDS).join("|").replaceAll("_", "[-_ ]?");
 const TYPE_NAME = new RegExp(`^\\s{0,4}(?:cards?|status|${TYPES})\\s*(?=[{[]|$)`, "i");
 const HAS_TYPE = new RegExp(`^\\s*\\{[^{}]{0,200}?"type"\\s{0,4}:\\s{0,4}"(?:${TYPES})"`, "i");
+const CARD_FIELD = /"(?:threadId|agent|task|result|question|options|reviewer|verdict)"\s{0,4}:/;
 const MAX_BLOCKS = 200;
 
 interface NamedBlock {
@@ -603,6 +612,8 @@ function namedBlock(after: string, next: string): NamedBlock | null {
   const rest = info.slice(other[0].length);
   const body = `${rest}\n${next}`.slice(0, 400);
   if (close === null ? !HAS_TYPE.test(body) : !/^\s*[{[]/.test(body)) return null;
+  // Other JSON can have a status or done type too, so a name of its own needs a card's field.
+  if (close === null && !CARD_FIELD.test(body)) return null;
   return { exact: false, fence: LEAD_CARD_FENCE, rest };
 }
 
@@ -613,7 +624,7 @@ function unclosedBody(text: string): number {
     const parsed = parseLenientJson(text, start);
     if (!parsed.guessed) return parsed.end;
   }
-  const blank = text.slice(start).search(/\r?\n[ \t]*\r?\n/);
+  const blank = text.slice(start).search(/\r?\n[ \t]{0,100}\r?\n/);
   return blank === -1 ? text.length : start + blank;
 }
 
@@ -742,17 +753,17 @@ function read(text: string, streaming: boolean): LeadReply {
     if (named === null) {
       // A block in the middle of a line, or one without a fence.
       const middle =
-        /(?<!`)`{3,}[ \t]{0,4}(?=[{.]{0,2}(?:json\s)?vzn)|(?<![\w`-])(?=vzn-(?:card|status):?[ \t]{0,4}[{[])/i.exec(
+        /(?<!`)`{3,20}[ \t]{0,4}(?=[{.]{0,2}(?:json\s)?vzn)|(?<![\w`-])(?=vzn-(?:card|status):?[ \t]{0,4}[{[])/i.exec(
           current,
         );
       const inline =
         middle === null
           ? null
           : namedBlock(
-              current.slice(middle.index + middle[0].length).replace(/^(vzn-\w+):/i, "$1 "),
+              current.slice(middle.index + middle[0].length).replace(/^(vzn-\w{1,20}):/i, "$1 "),
               "",
             );
-      if (middle === null || inline === null || !/^\s*[{[]/.test(inline.rest)) {
+      if (middle === null || inline === null || !/^[{[]/.test(inline.rest.trimStart())) {
         kept.push(current);
         continue;
       }

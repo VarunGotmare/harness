@@ -11,6 +11,8 @@ export interface LenientJson {
 }
 
 const MAX_DEPTH = 16;
+/** Values read in all; only broken text has more, and reading on would be slow. */
+const MAX_VALUES = 20_000;
 const OPENERS: Readonly<Record<string, string>> = { '"': '"', "'": "'", "“": "”" };
 const ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" };
 
@@ -18,6 +20,7 @@ export function parseLenientJson(text: string, start = 0): LenientJson {
   let at = start;
   let repaired = false;
   let guessed = false;
+  let values = 0;
 
   const space = () => {
     while (at < text.length && /[\s,]/.test(text[at] ?? "")) {
@@ -97,7 +100,8 @@ export function parseLenientJson(text: string, start = 0): LenientJson {
   const value = (depth: number): unknown => {
     blank();
     const char = text[at];
-    if (depth > MAX_DEPTH) {
+    values += 1;
+    if (depth > MAX_DEPTH || values > MAX_VALUES) {
       guessed = true;
       at = text.length;
       return null;
@@ -116,6 +120,11 @@ export function parseLenientJson(text: string, start = 0): LenientJson {
           entries.push([key, value(depth + 1)]);
         } else {
           guessed = true;
+          values += 1;
+          if (values > MAX_VALUES) {
+            at = text.length;
+            break;
+          }
           entries.push([`text ${entries.length + 1}`, key]);
         }
         separator("}");

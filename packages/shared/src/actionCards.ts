@@ -170,12 +170,12 @@ const OUTCOME_WORDS = { passed: "passed|pass", failed: "failed|fail" } as const;
  */
 function testCount(output: string, outcome: "passed" | "failed"): number | null {
   const pattern = new RegExp(
-    String.raw`(\d{1,9})\s+(?:tests?\s+)?(?:${OUTCOME_WORDS[outcome]})\b`,
+    String.raw`(\d{1,9})\s{1,20}(?:tests?\s{1,20})?(?:${OUTCOME_WORDS[outcome]})\b`,
     "i",
   );
   const summaries = output
     .split("\n")
-    .filter((line) => /^\s*Tests\s+\d/.test(line))
+    .filter((line) => /^\s*Tests\s{1,20}\d/.test(line))
     .map((line) => pattern.exec(line)?.[1]);
   const counted = summaries.filter((count) => count !== undefined);
   if (counted.length > 0) return counted.reduce((sum, count) => sum + Number(count), 0);
@@ -190,7 +190,7 @@ function testCount(output: string, outcome: "passed" | "failed"): number | null 
  * ("Errors  1 error", "Unhandled Errors") when no test count fails.
  */
 const TEST_FAILURE_SIGNAL =
-  /^[ \t]*(?:---\s+)?FAIL\b|^[ \t]*Errors\s+[1-9]\d*\s+errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
+  /^[ \t]{0,20}(?:---\s{1,20})?FAIL\b|^[ \t]{0,20}Errors\s{1,20}[1-9]\d{0,9}\s{1,20}errors?\b|Unhandled (?:Errors?|Rejections?)\b/m;
 
 function fromCommand(
   item: Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
@@ -200,7 +200,7 @@ function fromCommand(
   const status = commandStatus(item);
 
   if (/\bgh\s+pr\s+create\b/.test(command)) {
-    const url = firstMatch(/(https:\/\/\S{1,400}\/pull\/\d+)/, output);
+    const url = firstMatch(/(https:\/\/\S{1,400}\/pull\/\d{1,20})/, output);
     return {
       kind: "pr",
       status,
@@ -214,7 +214,7 @@ function fromCommand(
       kind: "push",
       status,
       branch:
-        firstMatch(/->\s*(\S+)/, output) ??
+        firstMatch(/->\s{0,20}(\S+)/, output) ??
         firstMatch(/git\s+push\s+(?:-\S+\s+)*\S+\s+(?:HEAD:)?([^\s;&|]+)/, command),
       commits: firstMatch(/\b([0-9a-f]{7,}\.\.[0-9a-f]{7,})\b/, output),
     };
@@ -240,7 +240,7 @@ function fromCommand(
       status,
       name: shortCardLine(
         firstMatch(/migration\s+new\s+([\w-]+)/, command) ??
-          firstMatch(/Applying migration\s+(\S+)/, output),
+          firstMatch(/Applying migration\s{1,20}(\S+)/, output),
       ),
       sql: null,
       applied: !created && status === "done",
@@ -284,7 +284,7 @@ function fromTool(
     const result = output.replace(/\\"/g, '"');
     // The tool returns its failures as results: `{ code, message }` instead of `{ id, version }`.
     const id = firstMatch(/"id"\s*:\s*"([a-z0-9-]+)"/, result);
-    const version = firstMatch(/"version"\s*:\s*(\d+)/, result);
+    const version = firstMatch(/"version"\s{0,20}:\s{0,20}(\d+)/, result);
     // Until the settled output loads the wire carries none, which is not a failure.
     const failed = status === "failed" || (status === "done" && result !== "" && id === null);
     return {
@@ -302,7 +302,7 @@ function fromTool(
     };
   }
   if (name.includes("create_pull_request") || name.includes("pull_request_create")) {
-    const url = firstMatch(/(https:\/\/[^"\s]{1,400}\/pull\/\d+)/, output);
+    const url = firstMatch(/(https:\/\/[^"\s]{1,400}\/pull\/\d{1,20})/, output);
     return {
       kind: "pr",
       status,

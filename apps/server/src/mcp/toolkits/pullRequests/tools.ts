@@ -40,6 +40,8 @@ import {
   PullRequestUrlUnavailableError,
   PullRequestRepositoryInvalidError,
 } from "../../../pullRequest/pullRequestTarget.ts";
+import * as AddedFolderIdentities from "../../../project/AddedFolderIdentities.ts";
+import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 
@@ -50,7 +52,12 @@ const dependencies = [
   ProjectService.ProjectService,
 ];
 
-const forgeDependencies = [...dependencies, PullRequestService.PullRequestService];
+const forgeDependencies = [
+  ...dependencies,
+  PullRequestService.PullRequestService,
+  AddedFolderIdentities.AddedFolderIdentities,
+  SecretRequests.SecretRequests,
+];
 
 const guideDependencies = [
   ...dependencies,
@@ -499,6 +506,7 @@ const ReadPullRequestGuideTool = Tool.make("read_pull_request_guide", {
 
 export const ThreadPullRequestInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
+  url: Schema.optional(TrimmedNonEmptyString),
   number: Schema.optional(PositiveInt.annotate({ description: "Default: the branch's PR." })),
   repository: Schema.optional(TrimmedNonEmptyString),
 });
@@ -658,7 +666,8 @@ const ReadPullRequestTool = Tool.make("pull_request_read", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
 
 const ListPullRequestsTool = Tool.make("pull_request_list", {
-  description: "List PRs in this thread's repository, recently updated first.",
+  description:
+    "List PRs in this thread's repository, or a Space main chat's repositories, recently updated first.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     state: Schema.optional(PullRequestListState.annotate({ description: "Default: open." })),
@@ -789,7 +798,7 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
 
 const MergePullRequestTool = Tool.make("pull_request_merge", {
   description:
-    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed.",
+    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed. A Space's main chat, and a chat an agent started or messaged, needs method, has no auto, and asks the user itself.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,
