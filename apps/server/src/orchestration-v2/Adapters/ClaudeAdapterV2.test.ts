@@ -276,9 +276,10 @@ function makeClaudeTestTurnInput(input: {
   readonly messageCreationSource?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["creationSource"];
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly appThread?: Partial<ProviderAdapter.ProviderAdapterV2TurnInput["appThread"]>;
 }): ProviderAdapter.ProviderAdapterV2TurnInput {
   return {
-    appThread: makeClaudeTestAppThread(input),
+    appThread: { ...makeClaudeTestAppThread(input), ...input.appThread },
     threadId: input.threadId,
     runId: RunId.make(`run-${input.attemptId}`),
     runOrdinal: 1,
@@ -4098,10 +4099,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const offerAndWait = Effect.fnUntraced(function* (
         message: SDKMessage,
         offered?: Deferred.Deferred<void>,
+        queue?: Queue.Queue<SDKMessage>,
       ) {
         const processed = yield* Deferred.make<void>();
         processedMessages.set(message, processed);
-        yield* Queue.offer(processQueues.at(-1) ?? sdkMessages, message);
+        yield* Queue.offer(queue ?? processQueues.at(-1) ?? sdkMessages, message);
         if (offered !== undefined) yield* Deferred.succeed(offered, undefined);
         yield* Deferred.await(processed);
       });
@@ -8172,6 +8174,136 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }
     return shown;
   });
+  interface SignInStep {
+    readonly thread: string;
+    readonly statuses: ReadonlyArray<McpServerStatus>;
+    /** Opens a new Claude process for a thread that already had one. */
+    readonly reopen?: boolean;
+    readonly delegated?: boolean;
+  }
+  /** Runs turns across threads of one adapter; returns the thread's notices on show after each. */
+  const signInNoticesAcrossThreads = Effect.fnUntraced(function* (
+    steps: ReadonlyArray<SignInStep>,
+    mcpSignInsFile?: string,
+  ) {
+    let statuses: ReadonlyArray<McpServerStatus> = [];
+    let sessions = 0;
+    const harness = yield* makeWakeHarnessWithOptions({
+      freshQueueOnReopen: true,
+      ...(mcpSignInsFile === undefined ? {} : { mcpSignInsFile }),
+      allocateSessionId: Effect.sync(
+        () => `00000000-0000-4000-8000-${String(++sessions).padStart(12, "0")}`,
+      ),
+      mcp: {
+        mcpServerStatus: Effect.sync(() => [...statuses]),
+        readMcpResource: () => Effect.die("unexpected MCP resource read"),
+        callMcpTool: () => Effect.die("unexpected MCP tool call"),
+      },
+    });
+    const open = new Map<
+      string,
+      {
+        readonly threadId: ThreadId;
+        readonly runtime: typeof harness.runtime;
+        readonly providerThread: OrchestrationV2ProviderThread;
+        queue: Queue.Queue<SDKMessage> | undefined;
+        turns: number;
+      }
+    >();
+    const shown: Array<ReadonlyArray<string>> = [];
+    for (const [index, step] of steps.entries()) {
+      statuses = step.statuses;
+      let thread = open.get(step.thread);
+      if (thread === undefined || step.reopen === true) {
+        const threadId = ThreadId.make(`thread-sign-in-${step.thread}`);
+        const runtime = yield* harness.adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(`provider-session-sign-in-${index}`),
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        });
+        yield* runtime.events.pipe(
+          Stream.runForEach((event) =>
+            Effect.gen(function* () {
+              harness.events.push(event);
+              if (event.type === "turn.terminal") {
+                yield* Queue.offer(harness.terminalReceipts, event);
+              }
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        const previous = thread?.providerThread;
+        const providerThread =
+          previous === undefined
+            ? yield* runtime.ensureThread({
+                threadId,
+                modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+                runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+              })
+            : yield* runtime.resumeThread({ providerThread: previous });
+        thread = { threadId, runtime, providerThread, queue: undefined, turns: thread?.turns ?? 0 };
+        open.set(step.thread, thread);
+      }
+      thread.turns += 1;
+      yield* thread.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: thread.threadId,
+          providerThread: thread.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`sign-in-step-${index}`),
+          providerTurnOrdinal: thread.turns,
+          nativeThreadHasTurns: thread.turns > 1,
+          text: "Plan the sprint",
+          attachments: [],
+          ...(step.delegated === true
+            ? {
+                appThread: {
+                  lineage: {
+                    parentThreadId: ThreadId.make("thread-sign-in-parent"),
+                    relationshipToParent: "subagent" as const,
+                    rootThreadId: ThreadId.make("thread-sign-in-parent"),
+                  },
+                },
+              }
+            : {}),
+        }),
+      );
+      const opened = harness.processQueues.at(-1);
+      thread.queue ??= opened;
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "init",
+          uuid: `sign-in-step-init-${index}`,
+          session_id: thread.providerThread.nativeThreadRef!.nativeId!,
+          mcp_servers: step.statuses.map(({ name, status }) => ({ name, status })),
+        }),
+        undefined,
+        thread.queue,
+      );
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: `sign-in-step-result-${index}`, result: "Planned" }),
+        undefined,
+        thread.queue,
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const notices = new Map<string, string>();
+      for (const event of harness.events) {
+        if (event.type !== "turn_item.updated") continue;
+        const item = event.turnItem;
+        if (item.threadId !== thread.threadId) continue;
+        if (item.type !== "system_notice" || item.mcpSignIn === undefined) continue;
+        if (item.mcpSignIn.hidden === true) notices.delete(item.id);
+        else notices.set(item.id, item.id);
+      }
+      shown.push([...notices.values()]);
+    }
+    return shown;
+  });
+  const linearStatus = (status: McpServerStatus["status"]): Array<McpServerStatus> => [
+    { name: "linear", status, config: { type: "http", url: "https://mcp.linear.app/mcp" } },
+  ];
   const signInTestLayer = Layer.mergeAll(
     IdAllocator.layer,
     McpProviderSessions.layer,
@@ -8232,6 +8364,134 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.notInclude(saved, "mcp.hostinger.com");
       assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a3", back), 0);
       assert.equal(yield* turn("00000000-0000-4000-8000-0000000000a4", lost), 1);
+    }).pipe(Effect.scoped, Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("asks again in a thread after another thread saw the server connect", () =>
+    Effect.gen(function* () {
+      const lost = linearStatus("needs-auth");
+      const back = linearStatus("connected");
+      const run = (steps: ReadonlyArray<SignInStep>) =>
+        signInNoticesAcrossThreads(steps).pipe(Effect.scoped);
+      const sameProcess = yield* run([
+        { thread: "a", statuses: lost },
+        { thread: "b", statuses: back },
+        { thread: "a", statuses: back },
+        { thread: "a", statuses: lost },
+      ]);
+      assert.notEqual(sameProcess[3]!.at(-1), sameProcess[0]![0]);
+      const newProcess = yield* run([
+        { thread: "a", statuses: lost },
+        { thread: "b", statuses: back },
+        { thread: "a", statuses: lost, reopen: true },
+      ]);
+      assert.lengthOf(newProcess[2]!, 1);
+      assert.notEqual(newProcess[2]![0], newProcess[0]![0]);
+      // A process that was never reconnected has nothing new to say.
+      const stale = yield* run([
+        { thread: "a", statuses: lost },
+        { thread: "b", statuses: back },
+        { thread: "a", statuses: lost },
+      ]);
+      assert.deepEqual(stale[2], stale[0]);
+    }).pipe(Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("asks again after a restart when the connected copy is lost", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-sign-ins-" });
+      const file = path.join(dir, "sign-ins.json");
+      const counts = (...steps: ReadonlyArray<SignInStep>) =>
+        signInNoticesAcrossThreads(steps, file).pipe(
+          Effect.scoped,
+          Effect.map((shown) => shown.map((notices) => notices.length)),
+        );
+      const lost = hostingerStatuses("failed");
+      const twin = hostingerStatuses("connected");
+      assert.deepEqual(yield* counts({ thread: "a", statuses: lost }), [1]);
+      assert.deepEqual(yield* counts({ thread: "a", statuses: lost }), [0]);
+      assert.deepEqual(yield* counts({ thread: "a", statuses: twin }), [0]);
+      assert.deepEqual(yield* counts({ thread: "a", statuses: lost }), [1]);
+      // A copy only this project has says nothing about the others.
+      const projectTwin = twin.map((status) =>
+        status.status === "connected" ? { ...status, scope: "project" } : status,
+      );
+      assert.deepEqual(yield* counts({ thread: "a", statuses: projectTwin }), [0]);
+      assert.deepEqual(yield* counts({ thread: "a", statuses: lost }), [0]);
+    }).pipe(Effect.scoped, Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("keeps a delegated thread's notice from using up the main thread's", () =>
+    Effect.gen(function* () {
+      const lost = hostingerStatuses("failed");
+      const alone = lost.slice(0, 1);
+      const shown = yield* signInNoticesAcrossThreads([
+        { thread: "child", statuses: alone, delegated: true },
+        { thread: "main", statuses: hostingerStatuses("connected") },
+        { thread: "child-2", statuses: alone, delegated: true },
+        { thread: "main", statuses: lost },
+        { thread: "main-2", statuses: lost },
+      ]).pipe(Effect.scoped);
+      assert.deepEqual(
+        shown.map((notices) => notices.length),
+        [1, 0, 0, 1, 0],
+      );
+    }).pipe(Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("stops waiting for a server that never settles", () =>
+    Effect.gen(function* () {
+      const statuses: Array<McpServerStatus> = [
+        ...hostingerStatuses("failed"),
+        { name: "stuck", status: "pending" },
+      ];
+      const shown = yield* signInNoticesAcrossThreads(
+        [1, 2, 3, 4].map(() => ({ thread: "a", statuses })),
+      ).pipe(Effect.scoped);
+      assert.deepEqual(
+        shown.map((notices) => notices.length),
+        [0, 0, 1, 1],
+      );
+    }).pipe(Effect.provide(signInTestLayer)),
+  );
+
+  it.effect("bounds and expires saved sign-ins, and keeps no names", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-sign-ins-" });
+      const file = path.join(dir, "sign-ins.json");
+      const servers = Array.from({ length: 230 }, (_, index): McpServerStatus => ({
+        name: `server-${index}`,
+        status: "needs-auth",
+        config: { type: "http", url: `https://${index}.example.com` },
+      }));
+      yield* signInNoticesAcrossThreads([{ thread: "a", statuses: servers }], file).pipe(
+        Effect.scoped,
+      );
+      const saved = yield* fileSystem.readFileString(file);
+      assert.notInclude(saved, "server-1");
+      const entries = JSON.parse(saved) as Record<string, { at: number }>;
+      assert.lengthOf(Object.keys(entries), 200);
+
+      yield* fileSystem.writeFileString(
+        file,
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(entries).map(([key, entry]) => [key, { ...entry, at: 1 }]),
+          ),
+        ),
+      );
+      yield* TestClock.setTime(Date.UTC(2026, 11, 2));
+      const again = yield* signInNoticesAcrossThreads(
+        [{ thread: "b", statuses: servers.slice(0, 1) }],
+        file,
+      ).pipe(Effect.scoped);
+      assert.lengthOf(again[0]!, 1);
+      const pruned = JSON.parse(yield* fileSystem.readFileString(file)) as object;
+      assert.lengthOf(Object.keys(pruned), 1);
     }).pipe(Effect.scoped, Effect.provide(signInTestLayer)),
   );
 

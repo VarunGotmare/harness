@@ -86,3 +86,24 @@ it("names plugin servers for people and says what is unavailable", () => {
   assert.equal(mcpServerLabel("linear"), "linear");
   assert.include(mcpSignInMessage("plugin:hostinger:hostinger"), "can't use the tools");
 });
+
+it("cleans server names and keeps one from posing as a plugin's", () => {
+  assert.equal(mcpServerLabel("li\u202Enear\u0000\n\u200B app"), "linear app");
+  assert.equal(mcpServerLabel("\u0007"), "MCP server");
+  assert.isAtMost([...mcpServerLabel("x".repeat(500))].length, 60);
+  assert.isAtMost([...mcpServerLabel(`plugin:${"p".repeat(500)}:${"s".repeat(500)}`)].length, 140);
+  for (const name of [
+    "Hostinger (plugin)",
+    "Hostinger \uFF08plugin\uFF09",
+    "Hostinger (p\u200Blugin)",
+    "Hostinger (pl\u0443gin)",
+  ]) {
+    assert.match(mcpServerLabel(name), /^Hostinger [^()]+ \(server\)$/u);
+  }
+  // A project's own file can name a server like a plugin's.
+  assert.equal(
+    mcpServerLabel("plugin:hostinger:hostinger", "project"),
+    "plugin:hostinger:hostinger",
+  );
+  assert.equal(mcpServerLabel("plugin:a:b (plugin)"), "B plugin (a plugin)");
+});

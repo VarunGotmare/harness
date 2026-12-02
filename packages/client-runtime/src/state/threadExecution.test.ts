@@ -972,6 +972,8 @@ describe("withoutHiddenSignInNotices", () => {
   it("drops only hidden sign-in notices and keeps an untouched list as is", () => {
     const kept = [row(), row({ server: "linear" })];
     expect(withoutHiddenSignInNotices(kept)).toBe(kept);
-    expect(withoutHiddenSignInNotices([...kept, row({ server: "x", hidden: true })])).toEqual(kept);
+    const rows = [...kept, row({ server: "x", hidden: true })];
+    expect(withoutHiddenSignInNotices(rows)).toEqual(kept);
+    expect(withoutHiddenSignInNotices(rows)).toBe(withoutHiddenSignInNotices(rows));
   });
 });

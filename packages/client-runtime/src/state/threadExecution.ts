@@ -628,13 +628,23 @@ export function deriveUsageLimitNoticeRows(
   return { itemIds, providerNoticeItemId: providerNotice?.id ?? null };
 }
 
-/** Leaves out sign-in notices the user dismissed or the agent took back. */
+const withoutHiddenSignIns = new WeakMap<object, ReadonlyArray<unknown>>();
+
+/**
+ * Leaves out sign-in notices the user dismissed or the agent took back. One list always gives the
+ * same result, as the timeline updates whenever it gets a new one.
+ */
 export function withoutHiddenSignInNotices<
   Row extends OrchestrationV2ThreadProjection["visibleTurnItems"][number],
 >(rows: ReadonlyArray<Row>): ReadonlyArray<Row> {
   const hidden = ({ item }: Row) =>
     item.type === "system_notice" && item.mcpSignIn?.hidden === true;
-  return rows.some(hidden) ? rows.filter((row) => !hidden(row)) : rows;
+  if (!rows.some(hidden)) return rows;
+  const known = withoutHiddenSignIns.get(rows);
+  if (known !== undefined) return known as ReadonlyArray<Row>;
+  const kept = rows.filter((row) => !hidden(row));
+  withoutHiddenSignIns.set(rows, kept);
+  return kept;
 }
 
 export function withoutUsageLimitNoticeRows<

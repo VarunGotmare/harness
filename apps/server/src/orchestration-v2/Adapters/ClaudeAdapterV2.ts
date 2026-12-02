@@ -6417,7 +6417,15 @@ type ClaudeMcpSignInNotice = Extract<OrchestrationV2TurnItem, { type: "system_no
   >;
 };
 
-const McpSignInsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+/** `name` is a hash; `at` is when the server was last seen without a sign-in. */
+const ClaudeMcpSignInRecord = Schema.Struct({ name: Schema.String, at: Schema.Finite });
+type ClaudeMcpSignInRecord = typeof ClaudeMcpSignInRecord.Type;
+const McpSignInsJson = Schema.fromJsonString(Schema.Record(Schema.String, ClaudeMcpSignInRecord));
+const MAX_MCP_SIGN_INS = 200;
+const MCP_SIGN_IN_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+const MCP_SIGN_IN_REFRESH_MS = 24 * 60 * 60 * 1000;
+/** A server that never settles may hold back another's notice for this many checks. */
+const MAX_MCP_SIGN_IN_WAITS = 2;
 const decodeMcpSignIns = Schema.decodeEffect(McpSignInsJson);
 const encodeMcpSignIns = Schema.encodeEffect(McpSignInsJson);
 
@@ -6602,40 +6610,60 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       Effect.provideService(Path.Path, path),
     );
 
-  // Servers already asked about, by key, in any thread. A connected server is forgotten, so losing
-  // its sign-in later is announced again. Saved, so a restart does not ask again.
+  // Servers already asked about, by key, in any thread. A server that connects, or whose connected
+  // copy is seen, is forgotten: losing it later is announced again, after a restart too. Saved as
+  // hashes and times only.
   const mcpSignInsFile = adapterOptions.mcpSignInsFile;
-  const announcedMcpSignIns = new Map<string, string>(
+  const announcedMcpSignIns = new Map(
     mcpSignInsFile === undefined
       ? []
       : yield* fileSystem.readFileString(mcpSignInsFile).pipe(
           Effect.flatMap(decodeMcpSignIns),
           Effect.map((saved) => Object.entries(saved)),
-          Effect.orElseSucceed((): Array<[string, string]> => []),
+          Effect.orElseSucceed((): Array<[string, ClaudeMcpSignInRecord]> => []),
         ),
   );
-  const saveMcpSignIns =
-    mcpSignInsFile === undefined
-      ? Effect.void
-      : Effect.suspend(() =>
-          encodeMcpSignIns(Object.fromEntries(announcedMcpSignIns)).pipe(
-            Effect.flatMap((contents) =>
-              writeFileStringAtomically({ filePath: mcpSignInsFile, contents }),
-            ),
-          ),
-        ).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-          Effect.ignore({ log: true }),
-        );
+  const pruneMcpSignIns = (now: number) => {
+    const kept = [...announcedMcpSignIns]
+      .filter(([, record]) => now - record.at < MCP_SIGN_IN_EXPIRY_MS)
+      .sort(([, left], [, right]) => left.at - right.at)
+      .slice(-MAX_MCP_SIGN_INS);
+    announcedMcpSignIns.clear();
+    for (const [key, record] of kept) announcedMcpSignIns.set(key, record);
+  };
+  const mcpSignInSaves = yield* Semaphore.make(1);
+  // One at a time, each writing the state as it is then, so an older save never lands last.
+  const saveMcpSignIns = mcpSignInSaves.withPermit(
+    Effect.gen(function* () {
+      pruneMcpSignIns(yield* Clock.currentTimeMillis);
+      if (mcpSignInsFile === undefined) return;
+      const contents = yield* encodeMcpSignIns(Object.fromEntries(announcedMcpSignIns));
+      yield* writeFileStringAtomically({ filePath: mcpSignInsFile, contents });
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.ignore({ log: true }),
+    ),
+  );
   // Each native thread's notices, to take back if a connected copy turns up. Outlives sessions:
   // idle release reopens one every few minutes.
-  const shownMcpSignIns = new Map<string, ClaudeMcpSignInNotice>();
+  const shownMcpSignIns = new Map<
+    string,
+    {
+      readonly notice: ClaudeMcpSignInNotice;
+      readonly nativeThreadId: string;
+      /** The process that reported it: one that never reconnected has nothing new to say. */
+      readonly query: ClaudeLiveQueryContext["query"];
+    }
+  >();
+  // Checks spent waiting for a pending server, by thread and key.
+  const mcpSignInWaits = new Map<string, number>();
+  const hashMcpSignIn = (value: string) =>
+    NodeCrypto.createHash("sha256").update(value).digest("base64url");
   // Hashed, as an address can hold a secret. Without one, the same name may be another server.
-  const mcpSignInKey = (nativeThreadId: string, status: ClaudeMcpServerStatus) =>
-    NodeCrypto.createHash("sha256")
-      .update(`${status.name}\u0000${mcpServerAddress(status) ?? nativeThreadId}`)
-      .digest("base64url");
+  // A thread that loads fewer servers can miss a connected copy, so it speaks only for its kind.
+  const mcpSignInKey = (status: ClaudeMcpServerStatus, place: string, loads: "lean" | "all") =>
+    hashMcpSignIn([status.name, place, loads].join("\u0000"));
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -9710,38 +9738,80 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             Effect.orElseSucceed((): ReadonlyArray<ClaudeMcpServerStatus> => []),
           );
           liveQuery.checkMcpSignIns = statuses.some((status) => status.status === "pending");
+          const { nativeThreadId, query } = liveQuery;
+          const loads = loadsLean(adapterOptions.settings, context.input.appThread)
+            ? "lean"
+            : "all";
+          const checkedAt = yield* Clock.currentTimeMillis;
+          const hide = Effect.fnUntraced(function* (notice: ClaudeMcpSignInNotice) {
+            yield* emitProviderEvent({
+              type: "turn_item.updated",
+              driver: CLAUDE_PROVIDER,
+              turnItem: {
+                ...notice,
+                mcpSignIn: { ...notice.mcpSignIn, hidden: true },
+                updatedAt: yield* DateTime.now,
+              },
+            });
+          });
           let changed = false;
           for (const status of statuses) {
-            const key = mcpSignInKey(liveQuery.nativeThreadId, status);
-            const shownKey = `${liveQuery.nativeThreadId}\u0000${key}`;
+            const address = mcpServerAddress(status);
+            const key = mcpSignInKey(status, address ?? nativeThreadId, loads);
+            const shownKey = `${nativeThreadId}\u0000${key}`;
             if (status.status === "connected") {
-              changed = announcedMcpSignIns.delete(key) || changed;
-              shownMcpSignIns.delete(shownKey);
+              for (const place of new Set([address ?? nativeThreadId, nativeThreadId])) {
+                for (const kind of ["lean", "all"] as const) {
+                  const settled = mcpSignInKey(status, place, kind);
+                  changed = announcedMcpSignIns.delete(settled) || changed;
+                  shownMcpSignIns.delete(`${nativeThreadId}\u0000${settled}`);
+                  mcpSignInWaits.delete(`${nativeThreadId}\u0000${settled}`);
+                }
+              }
             }
             // Every claude.ai connector the user never connected reports this too.
             if (status.status !== "needs-auth" || status.scope === "claudeai") continue;
             const twin = mcpSignInTwin(status, statuses);
             const shown = shownMcpSignIns.get(shownKey);
-            if (twin === "connected" && shown !== undefined) {
+            if (twin !== "pending") mcpSignInWaits.delete(shownKey);
+            if (twin === "connected") {
+              // A copy only this project has says nothing about the others.
+              const shared = statuses.filter(
+                (other) =>
+                  other === status || (other.scope !== "project" && other.scope !== "local"),
+              );
+              if (shown !== undefined || mcpSignInTwin(status, shared) === "connected") {
+                changed = announcedMcpSignIns.delete(key) || changed;
+              }
               shownMcpSignIns.delete(shownKey);
-              changed = announcedMcpSignIns.delete(key) || changed;
-              yield* emitProviderEvent({
-                type: "turn_item.updated",
-                driver: CLAUDE_PROVIDER,
-                turnItem: {
-                  ...shown,
-                  mcpSignIn: { ...shown.mcpSignIn, hidden: true },
-                  updatedAt: yield* DateTime.now,
-                },
-              });
+              if (shown !== undefined) yield* hide(shown.notice);
+              continue;
             }
-            // A pending twin is asked about again once it settles.
-            if (twin !== "none" || shown !== undefined || announcedMcpSignIns.has(key)) continue;
-            announcedMcpSignIns.set(key, status.name);
+            const record = announcedMcpSignIns.get(key);
+            if (record !== undefined && checkedAt - record.at < MCP_SIGN_IN_EXPIRY_MS) {
+              if (checkedAt - record.at > MCP_SIGN_IN_REFRESH_MS) {
+                announcedMcpSignIns.set(key, { ...record, at: checkedAt });
+                changed = true;
+              }
+              continue;
+            }
+            if (shown?.query === query) continue;
+            if (twin === "pending") {
+              // Asked about again once it settles, but not forever. A copy that connects later
+              // still takes the notice back.
+              const waits = mcpSignInWaits.get(shownKey) ?? 0;
+              if (waits < MAX_MCP_SIGN_IN_WAITS) {
+                mcpSignInWaits.set(shownKey, waits + 1);
+                continue;
+              }
+              mcpSignInWaits.delete(shownKey);
+            }
+            if (shown !== undefined) yield* hide(shown.notice);
+            announcedMcpSignIns.set(key, { name: hashMcpSignIn(status.name), at: checkedAt });
             changed = true;
-            const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
+            const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${hashMcpSignIn(status.name)}`;
             const now = yield* DateTime.now;
-            const label = mcpServerLabel(status.name);
+            const label = mcpServerLabel(status.name, status.scope);
             const turnItem: ClaudeMcpSignInNotice = {
               id: idAllocator.derive.turnItemFromProviderItem({
                 driver: CLAUDE_PROVIDER,
@@ -9762,13 +9832,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               type: "system_notice",
               status: "completed",
               title: `${label} needs a sign-in`,
-              message: mcpSignInMessage(status.name),
+              message: mcpSignInMessage(status.name, status.scope),
               mcpSignIn: { server: status.name, label },
               startedAt: now,
               completedAt: now,
               updatedAt: now,
             };
-            shownMcpSignIns.set(shownKey, turnItem);
+            shownMcpSignIns.set(shownKey, { notice: turnItem, nativeThreadId, query });
             yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CLAUDE_PROVIDER,
@@ -14896,14 +14966,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     context.claudeCodeVersion = message.claude_code_version;
                   }
                   if (message.type === "system" && message.subtype === "init") {
-                    const announcedMcpNames = new Set(announcedMcpSignIns.values());
+                    const announcedMcpNames = new Set(
+                      Array.from(announcedMcpSignIns.values(), (record) => record.name),
+                    );
+                    for (const shown of shownMcpSignIns.values()) {
+                      if (shown.nativeThreadId === context.nativeThreadId) {
+                        announcedMcpNames.add(hashMcpSignIn(shown.notice.mcpSignIn.server));
+                      }
+                    }
                     // Recorded frames from older CLIs can omit the list.
                     context.checkMcpSignIns = (message.mcp_servers ?? []).some(
                       (server) =>
                         ((server.status === "pending" || server.status === "needs-auth") &&
                           // claude.ai connectors the user never connected need a sign-in too.
                           !server.name.startsWith("claude.ai ")) ||
-                        (server.status === "connected" && announcedMcpNames.has(server.name)),
+                        (server.status === "connected" &&
+                          announcedMcpNames.has(hashMcpSignIn(server.name))),
                     );
                   }
                   if (

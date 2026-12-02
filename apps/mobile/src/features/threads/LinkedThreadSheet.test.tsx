@@ -3,7 +3,14 @@ import {
   followLinkedThread,
   type LinkedThreadView as LinkedThreadState,
 } from "@t3tools/client-runtime/linked-thread";
-import { EnvironmentId, type OrchestrationV2ThreadHistoryPage } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2ThreadHistoryPage,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -132,3 +139,71 @@ it.effect(
       }
     }).pipe(Effect.scoped),
 );
+
+it("leaves out a sign-in notice that was dismissed", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const now = DateTime.makeUnsafe("2026-10-23T10:00:00.000Z");
+  const threadId = v2Projection.thread.id;
+  const visibleTurnItems = ["dismissed-server", "open-server"].map((server, position) => {
+    const item: OrchestrationV2TurnItem = {
+      id: TurnItemId.make(server),
+      threadId,
+      runId: RunId.make("run-1"),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: position,
+      status: "completed",
+      title: `${server} needs a sign-in`,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "system_notice",
+      message: `${server} needs a sign-in.`,
+      mcpSignIn: { server, ...(position === 0 ? { hidden: true } : {}) },
+    };
+    return {
+      position,
+      visibility: "local" as const,
+      sourceThreadId: threadId,
+      sourceItemId: item.id,
+      item,
+    };
+  });
+  vi.mocked(useLinkedThreadView).mockReturnValue({
+    view: {
+      thread: {
+        projection: { ...v2Projection, visibleTurnItems },
+        historyCursor: null,
+        hasMoreHistory: false,
+      },
+      history: { loading: false, failed: false, load: () => {} },
+    } as unknown as LinkedThreadState,
+    error: null,
+    retry() {},
+  });
+  try {
+    act(() =>
+      root.render(
+        <LinkedThreadView
+          target={{
+            viaEnvironmentId: EnvironmentId.make("via"),
+            environmentId: EnvironmentId.make("linked"),
+            threadId,
+            label: "Linked test environment",
+            title: null,
+          }}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("open-server");
+    expect(container.textContent).not.toContain("dismissed-server");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
