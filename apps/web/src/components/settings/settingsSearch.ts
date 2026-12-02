@@ -745,6 +745,27 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
   },
   {
+    id: "claude-compact-normal",
+    title: msg("Normal chats"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("claude auto compact context tokens limit when to compact usage memory")],
+  },
+  {
+    id: "claude-compact-space",
+    title: msg("Space main chats"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("claude auto compact context tokens limit when to compact usage memory")],
+  },
+  {
+    id: "claude-compact-delegated",
+    title: msg("Crew task threads"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("claude auto compact context tokens limit when to compact usage memory")],
+  },
+  {
     id: "auto-settle-merged-threads",
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",

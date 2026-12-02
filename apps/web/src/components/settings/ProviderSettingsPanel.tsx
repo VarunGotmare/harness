@@ -109,6 +109,7 @@ import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSectio
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
+import { ClaudeCompactionSettings } from "./ClaudeCompactionSettings";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
@@ -1164,6 +1165,8 @@ export function EnvironmentProviderSettings({
           readOnly={readOnly}
         />
       ) : null}
+
+      <ClaudeCompactionSettings />
 
       <SettingsSection title={gt("Advanced")}>
         <SettingsRow

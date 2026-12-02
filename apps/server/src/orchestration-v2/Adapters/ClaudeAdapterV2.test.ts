@@ -125,6 +125,7 @@ import {
   makeProviderFailure,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -1009,27 +1010,28 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(ClaudeAdapterV2.withDelegatedTaskListLine("/compact", first), "/compact");
   });
 
-  it("compacts a Space main chat or delegated thread sooner unless the user chose a smaller window", () => {
+  it("sends the window resolved for a thread, or leaves it to Claude", () => {
     const lineage = { parentThreadId: null, relationshipToParent: null } as never;
     const delegated = { parentThreadId: "parent", relationshipToParent: "subagent" } as never;
-    assert.isTrue(ClaudeAdapterV2.compactsEarly({ lineage, tags: ["vzn:coordinator"] }));
-    assert.isTrue(ClaudeAdapterV2.compactsEarly({ lineage: delegated }));
-    assert.isFalse(ClaudeAdapterV2.compactsEarly({ lineage }));
-    const cap = String(ClaudeAdapterV2.EARLY_COMPACT_WINDOW);
-    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", true), cap);
-    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("800000", true), cap);
-    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("150000", true), "150000");
-    assert.strictEqual(ClaudeAdapterV2.capAutoCompactWindow("", false), "");
-    const env = (
+    const kind = ClaudeAdapterV2.claudeCompactThreadKind;
+    assert.strictEqual(kind({ lineage, tags: ["vzn:coordinator"] }), "space");
+    assert.strictEqual(kind({ lineage: delegated }), "delegated");
+    assert.strictEqual(kind({ lineage }), "normal");
+    const settings = (autoCompactWindow: string) =>
       ClaudeAdapterV2.makeClaudeQueryOptions({
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-        nativeThreadId: "native-thread-claude-space-main-chat",
+        nativeThreadId: "native-thread-claude-compact-window",
         resume: false,
         cwd: "/workspace",
-        autoCompactWindow: cap,
-      }).settings as { readonly env?: Record<string, string> }
-    ).env;
-    assert.strictEqual(env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, cap);
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "400000" },
+        autoCompactWindow,
+      }).settings as
+        | { readonly autoCompactWindow?: number; readonly env?: Record<string, string> }
+        | undefined;
+    assert.strictEqual(settings("633000")?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "633000");
+    // A live session could not move back below a flag setting.
+    assert.isUndefined(settings("633000")?.autoCompactWindow);
+    assert.isUndefined(settings("")?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
   });
 
   it("tells only delegated children how to report back to a parent", () => {
@@ -4130,7 +4132,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-        settings: options?.settings ?? DEFAULT_CLAUDE_SETTINGS,
+        // An empty home keeps this machine's own Claude settings out of the test.
+        settings: options?.settings ?? { ...DEFAULT_CLAUDE_SETTINGS, homePath: attachmentsDir },
         ...(options?.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog }),
         environment: options?.environment ?? {},
         attachmentsDir,
@@ -12131,6 +12134,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     { autoCompactWindow: "200000", model: "claude-sonnet-4-6", threshold: undefined },
     { autoCompactWindow: "650000", model: "claude-sonnet-4-6", threshold: undefined },
     { autoCompactWindow: "650000", model: "uncatalogued-model", threshold: 617_000 },
+    { autoCompactWindow: "", model: "uncatalogued-model", threshold: undefined },
+    { autoCompactWindow: "", model: "claude-opus-5-5", threshold: 600_000 },
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
@@ -12175,19 +12180,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":"invalid"}',
-      threshold: undefined,
+      threshold: 600_000,
     },
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":500000,}',
-      threshold: undefined,
+      threshold: 600_000,
     },
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
       userSettings: '{/* invalid */ "autoCompactWindow":500000}',
-      threshold: undefined,
+      threshold: 600_000,
     },
     {
       autoCompactWindow: "",
@@ -12496,6 +12501,73 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         Layer.mergeAll(
           IdAllocator.layer,
           McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("moves a live session to a changed compaction point on its next turn", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-home-" });
+      const settings = yield* ServerSettingsService;
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+      });
+      const opened: Array<ReturnType<typeof harness.getOpenedOptions>> = [];
+      for (const [ordinal, point] of [null, 300_000, 300_000, null].entries()) {
+        yield* settings.updateSettings({ claudeCompactNormalAt: point });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`attempt-compact-point-${ordinal}`),
+            providerTurnOrdinal: ordinal + 1,
+            text: "Continue.",
+            attachments: [],
+            modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+          }),
+        );
+        opened.push(harness.getOpenedOptions());
+        yield* Queue.offer(
+          harness.sdkMessages,
+          usageSnapshotFrame(
+            `msg_point_${ordinal}`,
+            `00000000-0000-4000-8000-00000000082${ordinal}`,
+            { ...zeroUsage, input_tokens: 1_000, output_tokens: 10 },
+          ),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: `00000000-0000-4000-8000-00000000083${ordinal}`,
+            result: "Done.",
+          }),
+        );
+        assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
+      }
+      assert.strictEqual(new Set(opened).size, 1, "the session is never restarted");
+      assert.deepEqual(harness.liveSelectionChanges, [
+        { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "333000" } },
+        { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "633000" } },
+      ]);
+      assert.deepEqual(
+        harness.events.flatMap((event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
+            ? [event.providerTurn.tokenUsage.autoCompactThreshold]
+            : [],
+        ),
+        [600_000, 300_000, 300_000, 600_000],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ServerSettingsService.layerTest(),
           NodeServices.layer,
           NodeCrypto.layer,
         ),

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -1846,7 +1847,7 @@ function ContextCompactionTimelineRow({
       ) : null}
     </span>
   );
-  return (
+  const divider = (
     <div
       role="separator"
       aria-label={row.failure ? `${label}: ${row.failure}` : label}
@@ -1865,6 +1866,37 @@ function ContextCompactionTimelineRow({
       </span>
       <span className={cn("h-px flex-1", row.failed ? "bg-destructive/30" : "bg-border/70")} />
     </div>
+  );
+  if (!row.tip) return divider;
+  return (
+    <div>
+      {divider}
+      <p className="text-center text-2xs leading-4 text-muted-foreground/80">
+        <CompactionTip tip={row.tip} />
+      </p>
+    </div>
+  );
+}
+
+function CompactionTip({
+  tip,
+}: {
+  tip: NonNullable<Extract<TimelineRow, { kind: "context-compaction" }>["tip"]>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  return (
+    <>
+      {tip.at ? <>{gt("Compacted at about {tokens}.", { tokens: tip.at })} </> : null}
+      <Link
+        to="/settings/providers"
+        search={{ machine: ctx.activeThreadEnvironmentId }}
+        hash={tip.setting === "idle" ? "compact-idle-threads" : "when-to-compact"}
+        className="rounded-sm underline decoration-border underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        {gt("Change when this happens")}
+      </Link>
+    </>
   );
 }
 

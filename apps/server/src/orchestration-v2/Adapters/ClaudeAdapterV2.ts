@@ -101,6 +101,8 @@ import {
   formatClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
 import {
+  CLAUDE_AUTO_COMPACT_RESERVE_TOKENS,
+  type ClaudeCompactThreadKind,
   type AgentFeedbackMode,
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -220,6 +222,11 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import {
+  CLAUDE_DEFAULT_COMPACT_WINDOW,
+  claudeCompactWindow,
+  resolveClaudeCompactSetting,
+} from "../../provider/claudeCompactWindow.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
@@ -308,40 +315,20 @@ function claudePromptCacheTtlMs(
   return undefined;
 }
 
-// Claude caps the window at the model's context, so a setting at or above it never applies.
-// Below that, Claude compacts 33,000 tokens short of the window: Claude Code 2.1.305's
-// getContextUsage reports a 150,000 window as a 117,000 threshold, for every catalog model.
-const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
-
-// Claude Code's isEnvTruthy.
-function isClaudeEnvTruthy(value: string | undefined): boolean {
-  return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-}
-
-// A Space main chat lives for days and a delegated thread runs hundreds of calls, and both re-read
-// their whole context on every call, so on a 1M model they compact far sooner than Claude's
-// default; a smaller window the user set still wins.
-export const EARLY_COMPACT_WINDOW = 200_000;
-
-/** A Space main chat or a delegated thread, which compact at EARLY_COMPACT_WINDOW. */
-export function compactsEarly(
+/** Which compaction setting a thread follows. */
+export function claudeCompactThreadKind(
   thread: Pick<OrchestrationV2AppThread, "lineage" | "tags" | "delegatedFrom">,
-): boolean {
-  return isSpaceOrchestrator(thread) || isDelegatedAppThread(thread);
+): ClaudeCompactThreadKind {
+  if (isSpaceOrchestrator(thread)) return "space";
+  return isDelegatedAppThread(thread) ? "delegated" : "normal";
 }
 
-/** The compaction window for a thread, from the user's ("" is Claude's default). */
-export function capAutoCompactWindow(window: string, compactEarly: boolean): string {
-  if (!compactEarly) return window;
-  const tokens = Number(window);
-  return window !== "" && tokens > 0 && tokens <= EARLY_COMPACT_WINDOW
-    ? window
-    : String(EARLY_COMPACT_WINDOW);
-}
-
+// Claude caps the window at the model's context, so a window at or above it never applies. An unknown
+// model may hold less than VZN's default, so only a window the user chose is reported for one.
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
   const windowTokens = Number(autoCompactWindow);
-  return windowTokens > 0 && (maxTokens === null || windowTokens < maxTokens)
+  return windowTokens > 0 &&
+    (maxTokens === null ? windowTokens !== CLAUDE_DEFAULT_COMPACT_WINDOW : windowTokens < maxTokens)
     ? { autoCompactThreshold: windowTokens - CLAUDE_AUTO_COMPACT_RESERVE_TOKENS }
     : {};
 }
@@ -2787,7 +2774,7 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   /** False for a top-level thread, which never reports back to a parent. */
   readonly delegated?: boolean;
-  /** Replaces the provider's Auto-compact setting, for a thread that compacts sooner. */
+  /** The window this thread compacts at, in place of the provider's setting. "" is Claude's own. */
   readonly autoCompactWindow?: string;
   /** The user's crew agents: a native `Agent` run of one is denied in favour of delegate_task. */
   readonly crewAgents?: ReadonlyArray<CrewMember>;
@@ -2849,13 +2836,6 @@ export function makeClaudeQueryOptions(input: {
     configuredCompactWindow === undefined || configuredCompactWindow.length === 0
       ? undefined
       : configuredCompactWindow;
-  const compactQuerySettings =
-    autoCompactWindow === undefined
-      ? querySettings
-      : ({
-          ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
-          autoCompactWindow: Number(autoCompactWindow),
-        } as ClaudeSdkSettings);
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
   // pins the alias to itself.
   const aliasOverrideEnv =
@@ -2870,14 +2850,15 @@ export function makeClaudeQueryOptions(input: {
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
       autoCompactWindow === undefined) ||
-    typeof compactQuerySettings === "string"
-      ? compactQuerySettings
+    typeof querySettings === "string"
+      ? querySettings
       : ({
-          ...compactQuerySettings,
+          ...querySettings,
           env: {
-            ...compactQuerySettings?.env,
+            ...querySettings?.env,
             ...aliasOverrideEnv,
-            // Claude Code ranks this env var above the autoCompactWindow setting.
+            // Ranks above the autoCompactWindow settings, and unlike them a live session follows a
+            // later change of it.
             ...(autoCompactWindow === undefined
               ? {}
               : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow }),
@@ -4172,16 +4153,6 @@ const decodeClaudeSubagentCacheSettings = Schema.decodeUnknownEffect(
     ),
   ),
 );
-const decodeClaudeCompactSettings = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      autoCompactEnabled: Schema.optionalKey(Schema.Unknown),
-      autoCompactWindow: Schema.optionalKey(Schema.Unknown),
-      modelSettings: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-);
-const decodeClaudeCompactWindow = Schema.decodeUnknownOption(Schema.Int);
 const decodeClaudeEnvSettings = Schema.decodeUnknownEffect(
   fromLenientJson(
     Schema.StructWithRest(
@@ -5799,7 +5770,7 @@ interface ActiveClaudeTurnContext {
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
-  readonly autoCompactWindow: string;
+  autoCompactWindow: string;
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   nativeMessageCursor: string | null;
@@ -5961,6 +5932,10 @@ interface ClaudeLiveQueryContext {
   readonly nativeThreadId: string;
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
+  // The window this process compacts at, and the flag env it was opened with, which a live change
+  // of the window must send again.
+  autoCompactWindow: string;
+  readonly flagEnv: Record<string, string>;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
   selection: CompiledClaudeModelSelection;
@@ -6551,81 +6526,24 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       Effect.map(claudeToolSearchOverride),
     );
 
+  /** The window to send Claude, or "" to leave it to Claude. */
   const resolveAutoCompactWindow = Effect.fn("ClaudeAdapterV2.resolveAutoCompactWindow")(function* (
     cwd: string | null,
     modelSelection: ModelSelection,
     launchArgSettings: ClaudeSdkSettings | undefined,
-    compactEarly = false,
+    appThread: OrchestrationV2AppThread,
   ) {
-    const window = yield* resolveConfiguredCompactWindow(cwd, modelSelection, launchArgSettings);
-    return window === null ? "" : capAutoCompactWindow(window, compactEarly);
-  });
-
-  /** The window Claude compacts at ("" for its default), or null with auto-compaction off. */
-  const resolveConfiguredCompactWindow = Effect.fnUntraced(function* (
-    cwd: string | null,
-    modelSelection: ModelSelection,
-    launchArgSettings: ClaudeSdkSettings | undefined,
-  ) {
-    // With auto-compaction off Claude never compacts, so there is no threshold to report.
-    for (const name of ["DISABLE_COMPACT", "DISABLE_AUTO_COMPACT"]) {
-      const value = yield* resolveClaudeEnv(cwd, launchArgSettings, name);
-      if (isClaudeEnvTruthy(value)) return null;
-    }
-    const launchEnabled = launchArgSettings?.autoCompactEnabled;
-    let autoCompactEnabled = typeof launchEnabled === "boolean" ? launchEnabled : undefined;
-    for (const settingsFile of yield* settingsFilesByPrecedence(cwd)) {
-      if (autoCompactEnabled !== undefined) break;
-      const settings = yield* fileSystem.readFileString(settingsFile).pipe(
-        Effect.flatMap(decodeClaudeCompactSettings),
-        Effect.orElseSucceed(() => undefined),
-      );
-      if (typeof settings?.autoCompactEnabled === "boolean") {
-        autoCompactEnabled = settings.autoCompactEnabled;
-      }
-    }
-    if (autoCompactEnabled === false) return null;
-    if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
-    const validWindow = (value: unknown) => {
-      const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
-      return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
-        ? String(selected)
-        : undefined;
-    };
-    // Claude gives CLAUDE_CODE_AUTO_COMPACT_WINDOW precedence over the autoCompactWindow keys.
-    const envValue = yield* resolveClaudeEnv(
-      cwd,
+    const setting = yield* resolveClaudeCompactSetting({
+      autoCompactWindow: adapterOptions.settings.autoCompactWindow,
       launchArgSettings,
-      "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    );
-    const envWindow = envValue === undefined ? undefined : validWindow(Number(envValue));
-    if (envWindow !== undefined) return envWindow;
-    const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
-    const windowFrom = (settings: unknown) => {
-      if (typeof settings !== "object" || settings === null) return undefined;
-      const models = Reflect.get(settings, "modelSettings");
-      const modelSetting =
-        typeof models === "object" && models !== null ? Reflect.get(models, model) : undefined;
-      const modelWindow =
-        typeof modelSetting === "object" && modelSetting !== null
-          ? Reflect.get(modelSetting, "autoCompactWindow")
-          : undefined;
-      return modelWindow === "auto"
-        ? ""
-        : (validWindow(modelWindow) ?? validWindow(Reflect.get(settings, "autoCompactWindow")));
-    };
-    const launchWindow = windowFrom(launchArgSettings);
-    if (launchWindow !== undefined) return launchWindow;
-    for (const settingsFile of yield* settingsFilesByPrecedence(cwd)) {
-      const settings = yield* fileSystem.readFileString(settingsFile).pipe(
-        Effect.flatMap(decodeClaudeCompactSettings),
-        Effect.orElseSucceed(() => undefined),
-      );
-      const value = windowFrom(settings);
-      if (value !== undefined) return value;
-    }
-    return "";
+      settingsFiles: yield* settingsFilesByPrecedence(cwd),
+      resolveEnv: (name) => resolveClaudeEnv(cwd, launchArgSettings, name),
+      model: compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, ""),
+    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+    const points = Option.isSome(serverSettings)
+      ? yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => ({})))
+      : {};
+    return claudeCompactWindow(setting, claudeCompactThreadKind(appThread), points);
   });
 
   const userInvocableSkills = (cwd: string | null) =>
@@ -12543,6 +12461,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ? {}
                   : { beforeTokenCount: message.compact_metadata.pre_tokens }),
                 ...(afterTokenCount === undefined ? {} : { afterTokenCount }),
+                ...(message.compact_metadata.trigger === "auto" ? { automatic: true } : {}),
               },
             });
             context.compaction = null;
@@ -14417,6 +14336,37 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           live.selection = selection;
         });
 
+        // Moves a running process to the window its thread should compact at now, so a settings or
+        // model change needs no restart. A failure keeps the old window until the next turn.
+        const applyCompactWindowLive = Effect.fnUntraced(function* (
+          live: ClaudeLiveQueryContext,
+          modelSelection: ModelSelection,
+          appThread: OrchestrationV2AppThread,
+        ) {
+          const window = yield* resolveAutoCompactWindow(
+            live.settingsCwd,
+            modelSelection,
+            live.launchArgSettings,
+            appThread,
+          );
+          if (window === live.autoCompactWindow) return;
+          yield* live.query
+            .applyFlagSettings({
+              // An empty value returns to Claude's own window; leaving the key out would keep the old one.
+              env: { ...live.flagEnv, CLAUDE_CODE_AUTO_COMPACT_WINDOW: window },
+            })
+            .pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  live.autoCompactWindow = window;
+                }),
+              ),
+              Effect.catch((cause) =>
+                Effect.logWarning("orchestration-v2.claude-live-compact-window-failed", { cause }),
+              ),
+            );
+        });
+
         const openQuery = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           nativeThreadId: string,
@@ -14542,6 +14492,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !replaceStaleProcess &&
             existing.selection.queryIdentity === compiledSelection.queryIdentity
           ) {
+            yield* applyCompactWindowLive(existing, turnInput.modelSelection, turnInput.appThread);
             // A denied ExitPlanMode leaves Claude in plan mode. Restore only from plan:
             // Auto/default may reflect a policy restriction that forbids restoring bypass.
             if (existing.permissionMode === "plan" && existing.openedPermissionMode !== "plan") {
@@ -14589,7 +14540,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             toolSearchOverride,
             threadSections,
             crew,
-            spaceCompactWindow,
+            autoCompactWindow,
           ] = yield* Effect.all(
             [
               readClaudeAppendSystemPromptFile({
@@ -14608,14 +14559,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
               ),
-              compactsEarly(turnInput.appThread)
-                ? resolveAutoCompactWindow(
-                    turnInput.runtimePolicy.cwd,
-                    turnInput.modelSelection,
-                    launchArgSettings,
-                    true,
-                  )
-                : Effect.succeed(""),
+              resolveAutoCompactWindow(
+                turnInput.runtimePolicy.cwd,
+                turnInput.modelSelection,
+                launchArgSettings,
+                turnInput.appThread,
+              ),
             ],
             { concurrency: "unbounded" },
           );
@@ -14667,7 +14616,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             attachmentsDir,
             settings: adapterOptions.settings,
             delegated: isDelegatedAppThread(turnInput.appThread),
-            ...(spaceCompactWindow === "" ? {} : { autoCompactWindow: spaceCompactWindow }),
+            autoCompactWindow,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -14776,6 +14725,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             nativeThreadId,
             settingsCwd: turnInput.runtimePolicy.cwd,
             launchArgSettings,
+            autoCompactWindow,
+            flagEnv:
+              typeof queryOptions.settings === "object" ? (queryOptions.settings.env ?? {}) : {},
             query: querySession,
             queryPolicyKey,
             selection: compiledSelection,
@@ -15109,6 +15061,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(Path.Path, path),
                     );
             const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
+            // Lets a query that has already ended be noticed before the turn starts on it.
+            yield* Effect.yieldNow;
             // A resumed turn re-offers nothing new, so its update waits for the next prompt.
             const instructionUpdate =
               promptMessage === null || turnInput.resume
@@ -15126,16 +15080,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               instructionUpdate !== undefined &&
               (instructionUpdate.note === null || userMessage !== promptMessage);
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
-            const autoCompactWindow = yield* resolveAutoCompactWindow(
-              querySession.settingsCwd,
-              turnInput.modelSelection,
-              querySession.launchArgSettings,
-              compactsEarly(turnInput.appThread),
-            );
             const context: ActiveClaudeTurnContext = {
               input: turnInput,
-              autoCompactWindow,
               queryPolicy: querySession.queryPolicy,
+              autoCompactWindow: querySession.autoCompactWindow,
               nativeThreadId,
               nativeTurnId,
               nativeMessageCursor: null,
@@ -15707,6 +15655,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* backgroundForegroundSubagents(existing, backgroundDeadline);
             if (liveSteerSelection !== undefined) {
               yield* applySelectionLive(existing, liveSteerSelection);
+            }
+            if (liveSteerSelection !== undefined && turnInput.modelSelection !== undefined) {
+              yield* applyCompactWindowLive(
+                existing,
+                turnInput.modelSelection,
+                currentTurn.input.appThread,
+              );
+              currentTurn.autoCompactWindow = existing.autoCompactWindow;
             }
             // The turn can end while the moves or the selection change are answered.
             // A steer offered then would start a new turn the orchestrator never

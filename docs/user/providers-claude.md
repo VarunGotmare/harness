@@ -19,7 +19,11 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 ## Compact long conversations
 
-- **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
+- **When to compact**: Claude chats compact at about 600,000 tokens by default. Change it in **Settings → Providers → When to compact**, with one slider each for normal chats, Space main chats and crew task threads (100K to 967K). A higher number remembers more but uses more of your plan. Changes apply from each chat's next turn and keep its context.
+  - A slider you have set wins over your Claude settings, but not over auto-compaction being off.
+  - Until you set it, normal chats follow `autoCompactWindow`, per-model `modelSettings` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from your Claude settings, environment or launch arguments. Space main chats and crew task threads follow a smaller value and cap a larger one at 600K. Claude compacts 33,000 tokens short of those window values.
+  - Models with a smaller limit, such as 200K ones, compact at their own limit.
+  - An older **Auto-compact after** value on a Claude instance still counts like a Claude setting. Clear it there to use VZN's default.
 - **Manual compaction**: Send `/compact` in chat.
 - **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):
   - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
@@ -28,7 +32,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 ## Threads an agent hands work to
 
-- **Compaction**: Threads an agent hands work to compact at 200,000 tokens, like a Space's main chat, unless **Auto-compact after** is set lower.
+- **Compaction**: Threads an agent hands work to compact at about 600,000 tokens. Change it with **Crew task threads** under [When to compact](#compact-long-conversations).
 - **Delegated threads load**: By default (**Only what they need**) those threads start without your claude.ai connectors and the Artifact tool, which they rarely use and which add to every call. Choose **Everything** in the Claude instance settings if they need a connector. Connectors from your own Claude config and the project's `.mcp.json` still load.
 
 ## Steering, usage limits, and tasks

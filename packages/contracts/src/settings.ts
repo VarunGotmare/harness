@@ -847,6 +847,26 @@ export const CodexSettings = makeProviderSettingsSchema(
 );
 export type CodexSettings = typeof CodexSettings.Type;
 
+// Compaction points are the context size a Claude thread compacts at. Claude takes a window instead
+// and compacts 33,000 tokens short of it: Claude Code's getContextUsage reports a 633,000 window as
+// a 600,000 threshold. A model with a smaller context compacts at its own limit.
+export const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
+export const CLAUDE_COMPACT_POINT_DEFAULT = 600_000;
+export const CLAUDE_COMPACT_POINT_MIN = 100_000;
+/** The largest window Claude accepts, 1,000,000, less the reserve. */
+export const CLAUDE_COMPACT_POINT_MAX = 967_000;
+export const ClaudeCompactPoint = Schema.Int.check(
+  Schema.isBetween({ minimum: CLAUDE_COMPACT_POINT_MIN, maximum: CLAUDE_COMPACT_POINT_MAX }),
+);
+
+/** The kinds of Claude thread that each have their own compaction point. */
+export const CLAUDE_COMPACT_POINT_KEYS = {
+  normal: "claudeCompactNormalAt",
+  space: "claudeCompactSpaceAt",
+  delegated: "claudeCompactDelegatedAt",
+} as const;
+export type ClaudeCompactThreadKind = keyof typeof CLAUDE_COMPACT_POINT_KEYS;
+
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
 
 export const IDLE_COMPACTION_MODES = [
@@ -918,10 +938,12 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Auto-compact after",
         description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
+          "Replaced by the sliders under Providers > When to compact. Used only for a slider you have not set. Clear it to use VZN's default.",
         providerSettingsForm: {
           placeholder: "e.g. 300000",
           clearWhenEmpty: "omit",
+          // Shown only while an older saved value is left to clear.
+          visibleWhen: { field: "autoCompactWindow", values: [] },
         },
       }),
     ),
@@ -1601,6 +1623,16 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
+  // Null until the user moves that slider; see CLAUDE_COMPACT_POINT_KEYS.
+  claudeCompactNormalAt: Schema.NullOr(ClaudeCompactPoint).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  claudeCompactSpaceAt: Schema.NullOr(ClaudeCompactPoint).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  claudeCompactDelegatedAt: Schema.NullOr(ClaudeCompactPoint).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snoozePresets: SnoozePresetSettings.pipe(
@@ -2054,6 +2086,9 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
+  claudeCompactNormalAt: Schema.optionalKey(Schema.NullOr(ClaudeCompactPoint)),
+  claudeCompactSpaceAt: Schema.optionalKey(Schema.NullOr(ClaudeCompactPoint)),
+  claudeCompactDelegatedAt: Schema.optionalKey(Schema.NullOr(ClaudeCompactPoint)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),

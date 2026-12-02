@@ -22,6 +22,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
   createClaudeAdapterV2,
+  readClaudeLaunchArgSettings,
   resolveClaudeModeAvailability,
   type ClaudeAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -59,6 +60,7 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
+import { readServerClaudeCompaction } from "../claudeCompactWindow.ts";
 import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
@@ -277,6 +279,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
+    const readLaunchArgSettings = readClaudeLaunchArgSettings({
+      settings: effectiveConfig,
+      cwd: null,
+      fileSystem,
+      path,
+    }).pipe(Effect.orElseSucceed(() => undefined));
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
         modelCatalog.pipe(
@@ -301,7 +309,19 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               ? Cache.invalidateAll(capabilitiesProbeCache)
               : Effect.void,
           ),
-          Effect.map(stampIdentity),
+          Effect.flatMap((provider) =>
+            readLaunchArgSettings.pipe(
+              Effect.flatMap((launchArgSettings) =>
+                readServerClaudeCompaction({
+                  autoCompactWindow: effectiveConfig.autoCompactWindow,
+                  launchArgSettings,
+                  settingsFile: path.join(configDir, "settings.json"),
+                  environment: processEnv,
+                }),
+              ),
+              Effect.map((claudeCompaction) => stampIdentity({ ...provider, claudeCompaction })),
+            ),
+          ),
         ),
       ),
       // Disabled, failed version checks and interruption never reach the probe.

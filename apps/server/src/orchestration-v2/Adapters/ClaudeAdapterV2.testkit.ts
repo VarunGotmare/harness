@@ -434,6 +434,16 @@ async function waitForReplayDelay(afterMs: number, signal: AbortSignal): Promise
   }
 }
 
+// The compaction window follows this machine's Claude settings, which transcripts do not record.
+function withoutCompactWindow(
+  settings: NonNullable<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]>,
+) {
+  if (typeof settings === "string" || settings.env === undefined) return settings;
+  const { env, ...rest } = settings;
+  const { CLAUDE_CODE_AUTO_COMPACT_WINDOW: _window, ...restEnv } = env;
+  return Object.keys(restEnv).length === 0 ? rest : { ...rest, env: restEnv };
+}
+
 function stableClaudeQueryOptions(
   options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions,
 ): ClaudeAdapterV2.ClaudeAgentSdkQueryOptions {
@@ -443,7 +453,7 @@ function stableClaudeQueryOptions(
     permissionMode: options.permissionMode,
     ...(options.allowedTools === undefined ? {} : { allowedTools: options.allowedTools }),
     ...(options.disallowedTools === undefined ? {} : { disallowedTools: options.disallowedTools }),
-    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    ...(options.settings === undefined ? {} : { settings: withoutCompactWindow(options.settings) }),
     ...(options.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
       : {}),
