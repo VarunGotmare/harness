@@ -1,0 +1,67 @@
+name: Install APT packages
+description: Runs an install command with its .deb downloads cached, so a slow Ubuntu mirror can't hold a job for minutes.
+inputs:
+  name:
+    description: Cache name. Jobs that run the same install share one.
+    required: true
+  run:
+    description: Install command. It may call apt-get itself, as `playwright install --with-deps` does.
+    required: true
+  working-directory:
+    description: Where to run the command
+    required: false
+    default: "."
+# apt checks only the size of a file it already has, so verify.sh compares each restored file with
+# the SHA256 in Ubuntu's signed index first. The save comes right after the install, before the
+# job runs any test.
+runs:
+  using: composite
+  steps:
+    - name: Use a cacheable package directory
+      id: apt
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir="$HOME/.cache/apt-packages"
+        mkdir -p "$dir"
+        printf 'Dir::Cache::archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$dir" \
+          | sudo tee /etc/apt/apt.conf.d/90-package-cache > /dev/null
+        # A saved cache never changes, so a new one starts each week and on each runner image.
+        echo "prefix=${ImageOS:-linux}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore packages
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/apt-packages/*.deb
+        key: apt-${{ inputs.name }}-v3-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-${{ steps.apt.outputs.week }}
+        restore-keys: |
+          apt-${{ inputs.name }}-v3-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-
+          apt-${{ inputs.name }}-v3-${{ runner.arch }}-
+
+    - name: Verify packages
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        "$GITHUB_ACTION_PATH/verify.sh" "$HOME/.cache/apt-packages"
+
+    - name: Install
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INSTALL: ${{ inputs.run }}
+      run: bash -euo pipefail -c "$INSTALL"
+
+    - name: Drop packages this job did not install
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/verify.sh" "$HOME/.cache/apt-packages" installed'
+
+    - name: Save packages
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/apt-packages/*.deb
+        key: ${{ steps.restore.outputs.cache-primary-key }}
