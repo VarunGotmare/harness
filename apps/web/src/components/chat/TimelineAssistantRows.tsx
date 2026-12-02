@@ -25,7 +25,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { extractLeadCards } from "../vzn/leadCards";
+import { extractLeadCards } from "@t3tools/shared/leadCards";
 import { extractStatusBlock } from "../vzn/statusList";
 import { splitPullRequestLine } from "../vzn/updateIndex";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
@@ -81,7 +81,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     return (
       <div className="min-w-0">
         {cards.length === 0 && line === null ? null : (
-          <div className="mb-1.5 px-1">
+          <div className="mb-1.5 px-1 empty:hidden">
             <VznReplyCards
               messageId={row.message.id}
               createdAt={row.message.createdAt}

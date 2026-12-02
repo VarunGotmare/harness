@@ -4,8 +4,10 @@
  * A block that is not valid JSON of a known shape stays as it was.
  */
 
-import { decodeLeadCard, gitHubLinkTarget, RELEASE_STEP_IDS } from "./leadCards.ts";
-import { isSafeReportPath, stripHiddenCharacters } from "./leadPaths.ts";
+import { CARD_REVIEW_OFFSET } from "./cardTaps.ts";
+import { decodeLeadCard, gitHubLinkTarget, RELEASE_STEP_IDS, type LeadCard } from "./leadCards.ts";
+import { plain, unreadableUpdateMarkdown } from "./leadText.ts";
+import { isSafeReportPath } from "./leadPaths.ts";
 
 const LEAD_BLOCK =
   /^[ \t]*```[ \t]*(vzn-status|vzn-card)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```[ \t]*$/gm;
@@ -16,19 +18,6 @@ type Json = Readonly<Record<string, unknown>>;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** One plain line: no markup, no newlines, Markdown punctuation escaped. */
-function plain(value: unknown, max = 240): string | null {
-  if (typeof value !== "string") return null;
-  // Stripped again after the cut, which may split an emoji that hides its parts.
-  const line = stripHiddenCharacters(
-    stripHiddenCharacters(value.replace(/[\t\r\n\u2028\u2029]+/g, " "))
-      .replace(/[<>]/g, "")
-      .trim()
-      .slice(0, max),
-  );
-  return line === "" ? null : line.replace(/([\\`*_[\]#|~])/g, "\\$1");
-}
 
 const list = (value: unknown): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value.slice(0, MAX_ITEMS) : [];
@@ -102,22 +91,6 @@ function pullRequestLine(url: string | undefined): ReadonlyArray<string> {
   return pr === null ? [] : ["", `[${text(pr.repo)}#${pr.name}](${url})`];
 }
 
-/**
- * What to show for an `update` block that can't be drawn as a card, so its JSON never does: its own
- * text, else a short note. Null when the block is not an update, whose rules stay their own.
- */
-export function unreadableUpdateMarkdown(body: string): string | null {
-  if (!/"type"\s*:\s*"update"/.test(body)) return null;
-  const field = /"text"\s*:\s*("(?:[^"\\\r\n]|\\.)*")/.exec(body)?.[1];
-  let value: unknown = null;
-  try {
-    value = field === undefined ? null : JSON.parse(field);
-  } catch {
-    // The note below stands in.
-  }
-  return plain(value, 120) ?? "An update could not be shown.";
-}
-
 function strictCardMarkdown(value: Json): string | null {
   const card = decodeLeadCard(value);
   switch (card?.type) {
@@ -170,7 +143,14 @@ function strictCardMarkdown(value: Json): string | null {
   }
 }
 
-function cardMarkdown(card: Json): string | null {
+/** What was picked on one card: its option, and for a pull request whether a review was asked. */
+interface CardChoice {
+  readonly card: LeadCard | null;
+  readonly option?: number | undefined;
+  readonly review?: boolean;
+}
+
+function cardMarkdown(card: Json, picked?: CardChoice): string | null {
   switch (card.type) {
     case "handoff": {
       const items = list(card.items)
@@ -186,12 +166,24 @@ function cardMarkdown(card: Json): string | null {
       const result = plain(card.result);
       if (!result) return null;
       const pr = typeof card.pr === "string" ? PR_URL.exec(card.pr) : null;
-      return pr ? `✓ ${result} ([${plain(pr[1])}#${pr[2]}](${pr[0]}))` : `✓ ${result}`;
+      return [
+        pr ? `✓ ${result} ([${plain(pr[1])}#${pr[2]}](${pr[0]}))` : `✓ ${result}`,
+        ...(picked?.review ? ["✓ You chose: Review"] : []),
+        ...(picked?.option === undefined ? [] : ["✓ You chose: Merge"]),
+      ].join("\n");
     }
     case "needs_you": {
       const question = plain(card.question);
       if (!question) return null;
-      const options = list(card.options).flatMap((option) => plain(option, 60) ?? []);
+      const decoded = picked?.card?.type === "needs_you" ? picked.card : null;
+      const options =
+        decoded === null
+          ? list(card.options).flatMap((option) => plain(option, 60) ?? [])
+          : [...decoded.options, ...(decoded.moreOptions ?? [])].flatMap(
+              (option) => plain(option) ?? [],
+            );
+      const chosen = picked?.option === undefined ? undefined : options[picked.option];
+      if (chosen !== undefined) return `**Needs you:** ${question}\n✓ You chose: ${chosen}`;
       return [`**Needs you:** ${question}`, ...(options.length ? [options.join(" · ")] : [])].join(
         "\n",
       );
@@ -228,13 +220,16 @@ function cardMarkdown(card: Json): string | null {
 
 /**
  * The reply with each lead block swapped for its readable Markdown. `isCard` limits that to the
- * blocks a client drew, so its copy button leaves the ones it showed as text alone.
+ * blocks a client drew, so its copy button leaves the ones it showed as text alone. `choices` has
+ * the option picked on each answered card, by the card's place among the reply's valid cards.
  */
 export function leadBlocksToMarkdown(
   text: string,
   isCard: (block: string) => boolean = () => true,
+  choices?: ReadonlyMap<number, number>,
 ): string {
-  if (!text.includes("```vzn-")) return text;
+  if (!/```[ \t]*vzn-/.test(text)) return text;
+  let cardIndex = 0;
   return text.replace(LEAD_BLOCK, (block, fence: string, body: string) => {
     if (!isCard(block)) return block;
     let parsed: unknown;
@@ -245,7 +240,17 @@ export function leadBlocksToMarkdown(
     }
     if (!isObject(parsed)) return block;
     if (fence === "vzn-status") return statusMarkdown(parsed) ?? block;
-    return cardMarkdown(parsed) ?? unreadableUpdateMarkdown(body) ?? block;
+    const card = decodeLeadCard(parsed);
+    const index = card === null ? -1 : cardIndex++;
+    return (
+      cardMarkdown(parsed, {
+        card,
+        option: choices?.get(index),
+        review: choices?.has(index + CARD_REVIEW_OFFSET) === true && card !== null,
+      }) ??
+      unreadableUpdateMarkdown(body) ??
+      block
+    );
   });
 }
 

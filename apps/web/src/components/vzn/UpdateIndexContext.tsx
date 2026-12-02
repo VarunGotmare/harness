@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { createContext, use, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
 import { environmentThreadShells } from "../../state/threads";
@@ -91,16 +91,26 @@ export function UpdateIndexProvider(props: {
       }),
     ),
   );
-  const index = indexFromText(snapshotText, linksText, threadId);
-  const value: UpdateIndexValue = {
-    index,
-    showLiveCard: (key) => {
-      const group = index.groups.get(key);
-      if (group === undefined) return;
-      onShowMessage(group.liveMessageId);
-      const root = getRoot();
-      if (root !== null) focusLiveCard(root, key);
-    },
+  // The timeline passes new handlers as it streams; the cards keep one that calls the latest.
+  const handlers = useRef({ onShowMessage, getRoot });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest handlers for clicks without redrawing the cards
+  useEffect(() => {
+    handlers.current = { onShowMessage, getRoot };
+  });
+  const showLiveCard = (index: UpdateIndex, key: string) => {
+    const group = index.groups.get(key);
+    if (group === undefined) return;
+    handlers.current.onShowMessage(group.liveMessageId);
+    const root = handlers.current.getRoot();
+    if (root !== null) focusLiveCard(root, key);
   };
-  return <UpdateIndexCtx value={value}>{props.children}</UpdateIndexCtx>;
+  const inputs = JSON.stringify([snapshotText, linksText, threadId]);
+  const read = () => {
+    const index = indexFromText(snapshotText, linksText, threadId);
+    const value: UpdateIndexValue = { index, showLiveCard: (key) => showLiveCard(index, key) };
+    return { inputs, value };
+  };
+  const [held, setHeld] = useState(read);
+  if (held.inputs !== inputs) setHeld(read());
+  return <UpdateIndexCtx value={held.value}>{props.children}</UpdateIndexCtx>;
 }

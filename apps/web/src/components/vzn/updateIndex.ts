@@ -1,10 +1,16 @@
-import type { LeadCard, ReleaseCard, ReviewCard, UpdateCard } from "@t3tools/shared/leadCards";
+import {
+  extractLeadCards,
+  type LeadCard,
+  type ReleaseCard,
+  type ReviewCard,
+  type UpdateCard,
+} from "@t3tools/shared/leadCards";
+import { PULL_REQUEST_LINE_INDEX } from "@t3tools/shared/cardTaps";
 import { parsePullRequestLine, pullRequestKey } from "@t3tools/shared/pullRequestLine";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 
 import type { TimelineEntry } from "../../session-logic";
-import { extractLeadCards } from "./leadCards";
 import { extractStatusBlock } from "./statusList";
 
 /**
@@ -30,6 +36,8 @@ export interface Mention {
   readonly messageId: string;
   readonly at: string;
   readonly card: MentionCard;
+  /** Which of the reply's cards it is, as a tap on it counts them. */
+  readonly cardIndex: number;
 }
 
 export type UpdateGroupKind = "pullRequest" | "task" | "release";
@@ -82,15 +90,15 @@ export function splitPullRequestLine(text: string): {
 export function mentionCards(
   cards: ReadonlyArray<LeadCard>,
   line: LineMention | null,
-): ReadonlyArray<MentionCard> {
-  const mentions: MentionCard[] = [];
-  for (const card of cards) {
-    if (card.type === "update" || card.type === "release") mentions.push(card);
+): ReadonlyArray<Pick<Mention, "card" | "cardIndex">> {
+  const mentions: Array<Pick<Mention, "card" | "cardIndex">> = [];
+  for (const [cardIndex, card] of cards.entries()) {
+    if (card.type === "update" || card.type === "release") mentions.push({ card, cardIndex });
     else if ((card.type === "done" || card.type === "review") && card.pr !== undefined) {
-      mentions.push(card);
+      mentions.push({ card, cardIndex });
     }
   }
-  if (line !== null) mentions.push(line);
+  if (line !== null) mentions.push({ card: line, cardIndex: PULL_REQUEST_LINE_INDEX });
   return mentions;
 }
 
@@ -114,10 +122,10 @@ function messageMentions(message: MessageLike): ReadonlyArray<Mention> {
   const known = parsedMessages.get(message);
   if (known !== undefined) return known;
   const { cards, text } = extractLeadCards(extractStatusBlock(message.text).text);
-  const mentions = mentionCards(cards, splitPullRequestLine(text).line).map((card) => ({
+  const mentions = mentionCards(cards, splitPullRequestLine(text).line).map((mention) => ({
     messageId: message.id,
     at: message.createdAt,
-    card,
+    ...mention,
   }));
   parsedMessages.set(message, mentions);
   return mentions;

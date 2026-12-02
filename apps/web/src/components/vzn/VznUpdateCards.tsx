@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { CARD_REVIEW_OFFSET, cardTapText } from "@t3tools/shared/cardTaps";
 import { gitHubLinkTarget, type LeadCard, type ReviewCard } from "@t3tools/shared/leadCards";
 import { pullRequestKey } from "@t3tools/shared/pullRequestLine";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -31,7 +32,9 @@ import { threadLane } from "./lanes";
 import { pullRequestAction } from "./leadCards";
 import { liveCardState, type LiveCardState } from "./liveCardState";
 import { shipBurst } from "./ShipMoment";
-import { useAgentName, useSend, VznLeadCards } from "./VznLeadCards";
+import { ChoiceLine } from "./ChoiceLine";
+import { useAgentName, VznLeadCards } from "./VznLeadCards";
+import { useCardTap } from "./useCardTap";
 import { CardNext, CardSteps, checksCounts, useChecksText, type CardStep } from "./VznCardSteps";
 import { useOpenThread, useProjectThread, useReportsToLead } from "./VznReplyThread";
 import { useVznAgents } from "./useAgentWorkspace";
@@ -71,17 +74,19 @@ export function VznReplyCards(props: {
     context !== null && own !== undefined
       ? context.index
       : buildUpdateIndex(
-          mentionCards(props.cards, props.line).map((card) => ({
+          mentionCards(props.cards, props.line).map((mention) => ({
             messageId: props.messageId,
             at: props.createdAt,
-            card,
+            ...mention,
           })),
           { anchors: [], tasks: [] },
           threadRef?.threadId ?? null,
         );
   const groups = own ?? index.byMessage.get(props.messageId) ?? [];
   const rest =
-    props.updatesOnly === true ? [] : props.cards.filter((card) => !foldsIntoGroup(card, index));
+    props.updatesOnly === true
+      ? []
+      : [...props.cards.entries()].filter(([, card]) => !foldsIntoGroup(card, index));
   return (
     <>
       {groups.length === 0 ? null : (
@@ -91,14 +96,31 @@ export function VznReplyCards(props: {
           ))}
         </div>
       )}
-      {rest.length === 0 ? null : <VznLeadCards cards={rest} />}
+      {rest.length === 0 ? null : (
+        <VznLeadCards
+          cards={rest.map(([, card]) => card)}
+          indexes={rest.map(([position]) => position)}
+          sourceId={props.messageId}
+        />
+      )}
     </>
   );
 }
 
 function GroupCard({ entry }: { readonly entry: MessageGroup }) {
   const { group, mention, live } = entry;
-  if (!live) return <MentionRow group={group} mention={mention} />;
+  if (!live) {
+    return (
+      <div className="min-w-0">
+        <MentionRow group={group} mention={mention} />
+        {group.kind === "pullRequest"
+          ? group.mentions
+              .filter(({ messageId }) => messageId === mention.messageId)
+              .map((each) => <TapLines key={each.cardIndex} mention={each} />)
+          : null}
+      </div>
+    );
+  }
   switch (group.kind) {
     case "pullRequest":
       return <PullRequestCard group={group} mention={mention} />;
@@ -107,7 +129,11 @@ function GroupCard({ entry }: { readonly entry: MessageGroup }) {
     case "release":
       return mention.card.type === "release" ? (
         <div data-live-card={group.key} tabIndex={-1} className="[&>[data-lead-cards]]:mt-0">
-          <VznLeadCards cards={[mention.card]} />
+          <VznLeadCards
+            cards={[mention.card]}
+            indexes={[mention.cardIndex]}
+            sourceId={mention.messageId}
+          />
         </div>
       ) : null;
   }
@@ -158,12 +184,46 @@ function useMentionText() {
   };
 }
 
+/** Owner and repository always, and the host too unless it is GitHub. */
 const shortName = (url: string): string => {
   const target = gitHubLinkTarget(url);
-  if (target !== null) return `${target.repo.split("/").at(-1)} #${target.name}`;
-  const match = /\/([^/]+)\/pull\/(\d+)\/?$/.exec(url);
+  if (target !== null) return `${target.repo} #${target.name}`;
+  const match = /^https?:\/\/([^\s?#]+)\/pull\/(\d+)\/?$/.exec(url);
   return match === null ? url : `${match[1]} #${match[2]}`;
 };
+
+/** What was tapped on a card that now draws as one line, so a tap never goes unseen. */
+function TapLines({
+  mention,
+  reviewShown,
+}: {
+  readonly mention: Mention;
+  readonly reviewShown?: boolean;
+}) {
+  const gt = useGT();
+  const merge = useCardTap(mention.messageId, mention.cardIndex);
+  const review = useCardTap(mention.messageId, mention.cardIndex + CARD_REVIEW_OFFSET);
+  return (
+    <>
+      <ChoiceLine
+        label={
+          review.chosen === null || reviewShown === true
+            ? undefined
+            : gt("Review", { $context: "verb, reviews a pull request" })
+        }
+        choice={review}
+      />
+      <ChoiceLine
+        label={
+          merge.chosen === null
+            ? undefined
+            : gt("Merge", { $context: "verb, merges a pull request" })
+        }
+        choice={merge}
+      />
+    </>
+  );
+}
 
 /** An older mention: one line that leads to the live card. */
 function MentionRow({
@@ -177,7 +237,6 @@ function MentionRow({
   const context = useUpdateIndex();
   const text = useMentionText()(mention.card);
   const Icon = MENTION_ICON[mentionIconKey(mention.card)];
-  const number = group.url === null ? null : /\/pull\/(\d+)/.exec(group.url)?.[1];
   return (
     <button
       type="button"
@@ -186,7 +245,11 @@ function MentionRow({
       className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border/60 px-2.5 py-1.5 text-start text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <Icon className="size-3.5 shrink-0" aria-hidden />
-      {number ? <span className="shrink-0 font-medium tabular-nums">#{number}</span> : null}
+      {group.url === null ? null : (
+        <span className="max-w-2/5 shrink-0 truncate font-medium tabular-nums">
+          {shortName(group.url)}
+        </span>
+      )}
       <span className="min-w-0 flex-1 truncate" data-thread-find-text="true">
         {text}
       </span>
@@ -273,9 +336,24 @@ function CardHeader(props: {
   );
 }
 
-function newestReview(group: UpdateGroup): ReviewCard | null {
-  const card = group.mentions.findLast((mention) => mention.card.type === "review")?.card;
-  return card?.type === "review" ? card : null;
+const reviewWeight = (card: ReviewCard) =>
+  (card.high ?? 0) > 0 ? 3 : card.verdict === "blocked" ? 2 : card.verdict === "changes" ? 1 : 0;
+
+/** Each reviewer's newest review, and of those the most serious: an approval replaces only its own. */
+function standingReview(group: UpdateGroup): ReviewCard | null {
+  const byReviewer = new Map<string, ReviewCard>();
+  for (const { card } of group.mentions) {
+    if (card.type !== "review") continue;
+    const reviewer = card.reviewer.trim().toLowerCase();
+    // Set again at the end, so the newest wins between equals.
+    byReviewer.delete(reviewer);
+    byReviewer.set(reviewer, card);
+  }
+  let standing: ReviewCard | null = null;
+  for (const card of byReviewer.values()) {
+    if (standing === null || reviewWeight(card) >= reviewWeight(standing)) standing = card;
+  }
+  return standing;
 }
 
 function PullRequestCard({
@@ -304,7 +382,15 @@ function PullRequestCard({
     return <UnlinkedCard group={group} mention={mention} url={url} />;
   }
   if (link.snapshot === null) return <LoadingCard group={group} link={link} />;
-  return <LinkedCard group={group} link={link} anchorId={anchor.id} anchorTitle={anchor.title} />;
+  return (
+    <LinkedCard
+      group={group}
+      mention={mention}
+      link={link}
+      anchorId={anchor.id}
+      anchorTitle={anchor.title}
+    />
+  );
 }
 
 /** Only the link is known: no title, state or buttons that claim more. */
@@ -377,10 +463,9 @@ function LoadingCard(props: { readonly group: UpdateGroup; readonly link: Thread
   );
 }
 
-const NO_REVIEW: ReviewCard | null = null;
-
 function LinkedCard(props: {
   readonly group: UpdateGroup;
+  readonly mention: Mention;
   readonly link: ThreadPullRequestLink;
   readonly anchorId: string;
   readonly anchorTitle: string;
@@ -391,11 +476,12 @@ function LinkedCard(props: {
   const { agents } = useVznAgents();
   const agentName = useAgentName();
   const checksText = useChecksText();
-  const { run, sent, disabled } = useSend();
+  const { mention } = props;
+  const ask = useCardTap(mention.messageId, mention.cardIndex + CARD_REVIEW_OFFSET);
   const delegated = useReportsToLead() !== null;
   const { presentation } = useEnvironmentPresentation(ctx.activeThreadEnvironmentId);
   const { group, link } = props;
-  const review = newestReview(group) ?? NO_REVIEW;
+  const review = standingReview(group);
   const { snapshot } = link;
   const state = liveCardState({
     link,
@@ -453,7 +539,7 @@ function LinkedCard(props: {
       label: gt("Review", { $context: "a step of a pull request" }),
       status: state.status.review,
       detail: reviewText(gt, state, reviewer, delegated),
-      note: isAgentReview(state) ? gt("Not a GitHub approval") : undefined,
+      note: review !== null && isAgentReview(state) ? gt("Not a GitHub approval") : undefined,
     },
     {
       id: "checks",
@@ -527,9 +613,14 @@ function LinkedCard(props: {
             {state.canAskReview && ctx.onSendAppMessage !== undefined ? (
               <Button
                 size="xs"
-                variant={sent === reviewMessage ? "default" : "outline"}
-                disabled={disabled}
-                onClick={() => void run(reviewMessage)}
+                variant={ask.chosen === null ? "outline" : "default"}
+                disabled={ask.disabled}
+                onClick={() =>
+                  void ask.tap(
+                    0,
+                    cardTapText({ choice: reviewMessage, card: name, threadId: props.anchorId }),
+                  )
+                }
                 title={gt("Sends: {message}", { message: reviewMessage })}
               >
                 {gt("Review", { $context: "verb, reviews a pull request" })}
@@ -538,6 +629,19 @@ function LinkedCard(props: {
           </CardNext>
         </>
       )}
+      {group.mentions
+        .filter((each) => each.messageId === mention.messageId)
+        .map((each) => (
+          <TapLines key={each.cardIndex} mention={each} reviewShown={each === mention} />
+        ))}
+      <ChoiceLine
+        label={
+          ask.chosen === null
+            ? undefined
+            : gt("Review", { $context: "verb, reviews a pull request" })
+        }
+        choice={ask}
+      />
       <Updates group={group} head={state.head} {...(final ? { openUrl: link.url } : {})} />
     </article>
   );
@@ -579,7 +683,9 @@ function reviewText(gt: GT, state: LiveCardState, name: string, delegated: boole
     case "old-version":
       return gt("New version since review");
     case "unknown-version":
-      return gt("{name} says it looks good, version unknown", { name });
+      return name === ""
+        ? gt("Version unknown", { $context: "the commit a review was for" })
+        : gt("{name} says it looks good, version unknown", { name });
   }
 }
 

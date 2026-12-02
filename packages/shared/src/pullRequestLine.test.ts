@@ -63,3 +63,22 @@ describe("pullRequestKey", () => {
     expect(pullRequestKey("https://github.com/o/r/issues/84")).toBeNull();
   });
 });
+
+describe("lines that only look like the last line", () => {
+  const line = "PR https://github.com/o/r/pull/7, head abc1234, checks passed";
+  it.each([
+    ["an HTML comment", `<!--\n${line}`],
+    ["an HTML comment over a blank line", `<!-- hidden\n\n${line}`],
+    ["a quote that continues", `> quoted\nmore of it\n${line}`],
+    ["a raw HTML block", `<pre>\n\n${line}`],
+  ])("leaves one in %s as text", (_name, text) => {
+    expect(parsePullRequestLine(text)).toBeNull();
+  });
+  it.each([
+    ["a closed comment", `<!-- hidden -->\n\n${line}`],
+    ["a quote that ended", `> quoted\n\nMine.\n${line}`],
+    ["a closed raw block", `<pre>x</pre>\n\n${line}`],
+  ])("reads one after %s", (_name, text) => {
+    expect(parsePullRequestLine(text)?.number).toBe(7);
+  });
+});

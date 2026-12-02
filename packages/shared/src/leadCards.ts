@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { hasHiddenCharacters, isSafeReportPath, isSafeScreenshotPath } from "./leadPaths.ts";
+import { unreadableUpdateMarkdown } from "./leadText.ts";
 
 /**
  * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
@@ -49,11 +50,20 @@ const DoneCard = Schema.Struct({
   link: Schema.optional(GitHubLink),
 });
 
+const MAX_DECISION_OPTIONS = 4;
+
+const ExtraOption = PlainLine(240);
+
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),
   threadId: Schema.optional(ThreadIdField),
   question: PlainLine(240),
-  options: Schema.Array(PlainLine(60)).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  options: Schema.Array(PlainLine(60)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_DECISION_OPTIONS),
+  ),
+  /** Options past the button limit, shown as text; see dropInvalidOptionalFields. */
+  moreOptions: Schema.optional(Schema.Array(ExtraOption)),
   link: Schema.optional(GitHubLink),
 });
 
@@ -193,6 +203,7 @@ const isGitHubPullLink = Schema.is(GitHubPullLink);
 const isReviewedHead = Schema.is(ReviewedHead);
 const isReleaseSteps = Schema.is(ReleaseSteps);
 const isAgentName = Schema.is(PlainLine(60));
+const isExtraOption = Schema.is(ExtraOption);
 const isReleaseChange = Schema.is(ReleaseChange);
 
 /** Each card type's optional fields and the check each must pass to stay on the card. */
@@ -254,6 +265,17 @@ function dropInvalidOptionalFields(value: unknown): unknown {
   if (value.type === "release" && Array.isArray(out.changes)) {
     out.changes = out.changes.filter(isReleaseChange).slice(0, MAX_RELEASE_CHANGES);
   }
+  if (value.type === "needs_you") {
+    delete out.moreOptions;
+    if (Array.isArray(out.options) && out.options.length > MAX_DECISION_OPTIONS) {
+      // Only text, so a bad one is left out instead of costing the card its buttons.
+      out.moreOptions = out.options
+        .slice(MAX_DECISION_OPTIONS)
+        .flatMap((option) => (typeof option === "string" ? [option.trim()] : []))
+        .filter(isExtraOption);
+      out.options = out.options.slice(0, MAX_DECISION_OPTIONS);
+    }
+  }
   if (
     value.type === "done" &&
     out.pr === undefined &&
@@ -272,6 +294,39 @@ export function decodeLeadCard(value: unknown): LeadCard | null {
     if (Object.keys(value).some((key) => !Object.hasOwn(ReviewCard.fields, key))) return null;
   }
   return Option.getOrNull(decodeCard(dropInvalidOptionalFields(value)));
+}
+
+/** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
+const CARD_FENCE = "vzn-card";
+const MAX_CARDS = 6;
+
+const CARD_BLOCKS = new RegExp(
+  "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
+  "gm",
+);
+
+/** Every valid `vzn-card` block in a reply, in order, and the reply without them. */
+export function extractLeadCards(text: string): {
+  readonly cards: ReadonlyArray<LeadCard>;
+  readonly text: string;
+} {
+  const cards: LeadCard[] = [];
+  const rest = text.replace(CARD_BLOCKS, (block, body: string) => {
+    if (cards.length >= MAX_CARDS) return unreadableUpdateMarkdown(body) ?? block;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return unreadableUpdateMarkdown(body) ?? block;
+    }
+    const card = decodeLeadCard(parsed);
+    if (card === null) return unreadableUpdateMarkdown(body) ?? block;
+    cards.push(card);
+    return "";
+  });
+  return cards.length === 0
+    ? { cards, text: rest }
+    : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
 }
 
 export type GitHubLinkKind =

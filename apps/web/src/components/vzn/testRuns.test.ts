@@ -1,7 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { testRunArea } from "./actionCards";
+import { testRunArea } from "@t3tools/shared/actionCards";
 import {
   checksStatus,
   deriveLiveActivity,

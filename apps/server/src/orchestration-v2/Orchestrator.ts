@@ -86,6 +86,13 @@ import {
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
+import {
+  CARD_TAP_MESSAGE_ID_PREFIX,
+  cardTapFor,
+  isCardTapMessageId,
+  parseCardTapMessageId,
+} from "@t3tools/shared/cardTaps";
+import { isRealCardTap } from "@t3tools/shared/cardTapTargets";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -7359,6 +7366,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return thread;
   });
 
+  /**
+   * A tap is hidden behind its card, so only the user may send one, for a button a card here really
+   * has. A card takes one tap, so a second device or a late double tap is refused.
+   */
+  const rejectCardTap = Effect.fn("Orchestrator.rejectCardTap")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  ) {
+    if (!command.messageId.startsWith(CARD_TAP_MESSAGE_ID_PREFIX)) return;
+    const refuse = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const tap = parseCardTapMessageId(command.messageId);
+    if (
+      tap === null ||
+      command.createdBy !== "user" ||
+      command.senderThreadId !== undefined ||
+      command.linkedSender !== undefined ||
+      command.guestMessageId !== undefined ||
+      command.context?.guest !== undefined ||
+      command.notification !== undefined ||
+      command.delegatedCompletion !== undefined
+    ) {
+      return yield* refuse("Only the user can tap a card's button.");
+    }
+    // Read in full: the card may be old, or come from the thread this one was forked from.
+    const thread = yield* projectionStore
+      .getThreadProjection(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    // A tap that waited for a running turn comes back with its own message id.
+    const { messageId } = command;
+    const answered = cardTapFor(
+      {
+        runs: thread.runs,
+        messages: thread.messages.filter((message) => message.id !== messageId),
+        visibleTurnItems: thread.visibleTurnItems.filter(
+          ({ item }) => item.type !== "user_message" || item.messageId !== messageId,
+        ),
+      },
+      tap.sourceId,
+      tap.cardIndex,
+    );
+    if (answered !== null) return yield* refuse("This card was already answered.");
+    if (!isRealCardTap(tap, thread)) return yield* refuse("No card here has that button.");
+  });
+
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -7422,6 +7481,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    yield* rejectCardTap(command);
     const activeProviderInstanceId = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     )?.providerInstanceId;
@@ -12865,6 +12925,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "A guest's message cannot be edited. Cancel it instead.",
+      });
+    }
+    // Its card shows the choice, so the message must keep saying that choice.
+    if (isCardTapMessageId(queuedMessage.id)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A tap on a card's button cannot be edited. Remove it instead.",
       });
     }
     const modelSelection = command.modelSelection ?? queuedRunModelSelection(projection, queuedRun);

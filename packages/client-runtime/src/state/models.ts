@@ -92,6 +92,8 @@ export interface ThreadRunSummary {
    * generating while the server settles it.
    */
   readonly turnEnded?: boolean;
+  /** A tap on a card's button started the run, so no message opens it in the timeline. */
+  readonly startedByCardTap?: boolean;
   /**
    * Set while the run is open but its provider has not started a turn, so the
    * provider is still launching and nothing is generating. Clients show it

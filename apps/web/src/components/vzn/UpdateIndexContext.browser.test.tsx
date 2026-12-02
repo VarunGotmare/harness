@@ -1,15 +1,15 @@
 import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import type { TimelineEntry } from "../../session-logic";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
-import { UpdateIndexProvider } from "./UpdateIndexContext";
+import { UpdateIndexProvider, useUpdateIndex } from "./UpdateIndexContext";
 import { linkFixture, PR_KEY, PR_URL } from "./updateCards.test-fixtures";
-import { extractLeadCards } from "./leadCards";
+import { extractLeadCards } from "@t3tools/shared/leadCards";
 import { VznReplyCards } from "./VznUpdateCards";
 
 const threads = vi.hoisted(() => ({ list: [] as unknown[] }));
@@ -126,4 +126,37 @@ it("reads the pull request from its thread, moves the card and focuses it", asyn
   await vi.waitFor(() =>
     expect((document.activeElement as HTMLElement | null)?.dataset.liveCard).toBe(PR_KEY),
   );
+});
+
+it("does not redraw the cards while a reply streams", async () => {
+  threads.list = [
+    { id: "lead", environmentId: "env", projectId: "p", title: "Lead", pullRequests: [] },
+  ];
+  const draws = vi.fn();
+  const Probe = memo(function Probe() {
+    useUpdateIndex();
+    draws();
+    return null;
+  });
+  const probe = <Probe />;
+  const first = message("m1", card("Opened it"));
+  const at = (count: number) => {
+    const entries = [first, message("m2", "word ".repeat(count), true)];
+    return (
+      <UpdateIndexProvider
+        entries={entries as unknown as ReadonlyArray<TimelineEntry>}
+        rows={entries}
+        threadRef={threadRef}
+        environmentId={env}
+        onShowMessage={() => undefined}
+        getRoot={() => null}
+      >
+        {probe}
+      </UpdateIndexProvider>
+    );
+  };
+  await using screen = await render(at(1));
+  const before = draws.mock.calls.length;
+  for (let count = 2; count < 40; count += 1) await screen.rerender(at(count));
+  expect(draws).toHaveBeenCalledTimes(before);
 });

@@ -646,7 +646,7 @@ describe("V2 thread find", () => {
   );
 
   it.effect(
-    "does not search undispatched inputs, cancelled queue rows, or folded question answers",
+    "does not search undispatched inputs, cancelled queue rows, card taps, or folded question answers",
     () =>
       Effect.gen(function* () {
         const projection = yield* setup;
@@ -666,6 +666,7 @@ describe("V2 thread find", () => {
         yield* putItems([
           { ...queued, runId: queuedRunId, inputIntent: "queued_turn" },
           answer,
+          item("card-choice:0:0:n:reply", 4, "needle", "user_message"),
           question,
         ]);
         const event: OrchestrationV2DomainEvent = {

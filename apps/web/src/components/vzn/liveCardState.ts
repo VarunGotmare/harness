@@ -92,12 +92,19 @@ export interface LiveCardState {
 
 type ReviewClaim = Pick<ReviewCard, "verdict" | "high" | "head">;
 
-/** The commit GitHub last reported as the head, or null when no read has named one. */
-function currentHead(link: ThreadPullRequestLink): string | null {
-  return link.snapshot?.headSha ?? link.watch?.headSha ?? null;
+const sameCommit = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The snapshot and the watch read different commits, and nothing says which is newer. */
+function headsDiffer(link: ThreadPullRequestLink): boolean {
+  const saved = link.snapshot?.headSha;
+  const watched = link.watch?.headSha;
+  return saved != null && watched != null && !sameCommit(saved, watched);
 }
 
-const sameCommit = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** The commit GitHub last reported as the head, or null when no read names one for certain. */
+function currentHead(link: ThreadPullRequestLink): string | null {
+  return headsDiffer(link) ? null : (link.snapshot?.headSha ?? link.watch?.headSha ?? null);
+}
 
 function reviewState(
   link: ThreadPullRequestLink,
@@ -109,6 +116,9 @@ function reviewState(
   if (decision === "changes-requested") return { kind: "github-changes" };
   if (claim?.verdict === "blocked") return { kind: "blocked" };
   if (claim?.verdict === "changes") return { kind: "changes" };
+  if (headsDiffer(link)) {
+    return { kind: "unknown-version" };
+  }
   if (decision === "approved") return { kind: "github-approved" };
   if (claim === null) return { kind: "none" };
   if (head === null || claim.head === undefined || claim.head.length < 7) {
@@ -122,6 +132,8 @@ function reviewState(
 function checksState(link: ThreadPullRequestLink, head: string | null): ChecksState {
   const state = link.snapshot?.checksState ?? null;
   if (state === null) return { kind: "unknown" };
+  // A pass may belong to the older of the two commits.
+  if (state === "passing" && headsDiffer(link)) return { kind: "unknown" };
   const { watch } = link;
   const sameHead = (sha: string | null | undefined) =>
     head !== null && sha != null && sameCommit(sha, head);
@@ -270,14 +282,8 @@ export interface ReleaseStepState {
   readonly notReported: boolean;
 }
 
-/** The steps that claim something was verified: an agent's word for them never turns green. */
-const VERIFIED_STEPS: ReadonlySet<ReleaseStepId> = new Set(["checks", "identity"]);
-
-function reportedStatus(id: ReleaseStepId, state: keyof typeof REPORTED_STATUS): StepStatus {
-  return state === "done" && VERIFIED_STEPS.has(id) ? "said" : REPORTED_STATUS[state];
-}
-
-const REPORTED_STATUS = { todo: "todo", now: "now", done: "done", failed: "bad" } as const;
+/** An agent's word for a step never turns it green. */
+const REPORTED_STATUS = { todo: "todo", now: "now", done: "said", failed: "bad" } as const;
 
 /**
  * A release's steps in their fixed order, only those the card names. The Checks step follows the
@@ -304,7 +310,7 @@ export function releaseSteps(
         status: notReported
           ? ("todo" as const)
           : liveChecks === null
-            ? reportedStatus(id, step.state)
+            ? REPORTED_STATUS[step.state]
             : CHECKS_STATUS[liveChecks.kind],
         note: step.note ?? null,
         live: liveChecks,

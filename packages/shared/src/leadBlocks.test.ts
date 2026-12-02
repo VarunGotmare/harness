@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { leadBlocksToMarkdown, reportPathWithin } from "./leadBlocks.ts";
+import { decodeLeadCard } from "./leadCards.ts";
 import { isSafeReportPath } from "./leadPaths.ts";
 
 const fence = (name: string, body: unknown) =>
@@ -71,6 +72,60 @@ describe("leadBlocksToMarkdown", () => {
       expect(leadBlocksToMarkdown(block)).toBe(block);
     }
     expect(leadBlocksToMarkdown("plain reply")).toBe("plain reply");
+  });
+});
+
+describe("decision cards", () => {
+  const card = { type: "needs_you", question: "Which?", options: ["A", "B", "C", "D", "E", "F"] };
+
+  it("keeps four options as buttons and the rest as text", () => {
+    expect(decodeLeadCard(card)).toEqual({
+      type: "needs_you",
+      question: "Which?",
+      options: ["A", "B", "C", "D"],
+      moreOptions: ["E", "F"],
+    });
+    expect(decodeLeadCard({ ...card, options: ["A"], moreOptions: ["X"] })).toEqual({
+      type: "needs_you",
+      question: "Which?",
+      options: ["A"],
+    });
+    expect(leadBlocksToMarkdown(fence("vzn-card", card))).toContain("A · B · C · D · E · F");
+  });
+
+  it("trims and drops bad extra options and shows long ones in full", () => {
+    const long = "L".repeat(240);
+    const options = ["A", "B", "C", "D", `  ${long} `, "", 7, "x\ny", "Z".repeat(241)];
+    const decoded = decodeLeadCard({ ...card, options });
+    expect(decoded).toMatchObject({ options: ["A", "B", "C", "D"], moreOptions: [long] });
+    expect(leadBlocksToMarkdown(fence("vzn-card", { ...card, options }))).toContain(
+      `A · B · C · D · ${long}`,
+    );
+  });
+
+  it("shows what was picked on a pull request", () => {
+    const done = fence("vzn-card", {
+      type: "done",
+      result: "Fixed.",
+      pr: "https://github.com/o/r/pull/5",
+    }).replace("```vzn", "``` vzn");
+    expect(
+      leadBlocksToMarkdown(
+        done,
+        undefined,
+        new Map([
+          [0, 0],
+          [100, 0],
+        ]),
+      ),
+    ).toMatch(/Fixed\..*\n✓ You chose: Review\n✓ You chose: Merge$/);
+  });
+
+  it("shows the choice on the card it was made on", () => {
+    const text = [fence("vzn-card", card), fence("vzn-card", card)].join("\n\n");
+    expect(leadBlocksToMarkdown(text, undefined, new Map([[1, 2]]))).toBe(
+      "**Needs you:** Which?\nA · B · C · D · E · F\n\n**Needs you:** Which?\n✓ You chose: C",
+    );
   });
 });
 

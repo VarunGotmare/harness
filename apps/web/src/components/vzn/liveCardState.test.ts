@@ -168,7 +168,7 @@ describe("release steps", () => {
   it("keeps its own order and never shows a reported check as a pass", () => {
     const read = releaseSteps({ state: "progress", steps }, RELEASE_STEP_IDS, null);
     expect(read.map((step) => [step.id, step.status])).toEqual([
-      ["notes", "done"],
+      ["notes", "said"],
       ["checks", "said"],
       ["identity", "said"],
       ["publish", "todo"],
@@ -187,5 +187,39 @@ describe("release steps", () => {
   it("says when a published release left a step unreported", () => {
     const last = releaseSteps({ state: "published", steps }, RELEASE_STEP_IDS, null).at(-1);
     expect(last).toMatchObject({ id: "publish", notReported: true, status: "todo" });
+  });
+});
+
+describe("two reads that name different commits", () => {
+  const other = "b".repeat(40);
+  const apart = (snapshot = {}) => linkFixture(snapshot, { headSha: other });
+
+  it("is never ready, reviewed or passing, whichever commit is newer", () => {
+    for (const link of [apart(), apart({ reviewDecision: "approved" })]) {
+      for (const review of [null, approve, { verdict: "approve", head: other } as const]) {
+        const state = read(link, review);
+        expect(state.head).toBeNull();
+        expect(state.merge).not.toBe("ready");
+        expect(["ready", "ready-reviewed"]).not.toContain(state.next);
+        expect(state.review.kind).toBe("unknown-version");
+        expect(state.status.review).not.toBe("done");
+        expect(state.checks.kind).toBe("unknown");
+      }
+    }
+  });
+
+  it("still shows a failure and a blocking review", () => {
+    expect(read(apart({ checksState: "failing" })).checks.kind).toBe("failing");
+    expect(read(apart(), { verdict: "blocked" }).review.kind).toBe("blocked");
+  });
+});
+
+describe("release steps an agent reports", () => {
+  it("never turn green on its word", () => {
+    const steps = RELEASE_STEP_IDS.map((id) => ({ id, state: "done" as const }));
+    for (const state of ["progress", "draft", "published"] as const) {
+      const read = releaseSteps({ state, steps }, RELEASE_STEP_IDS, null);
+      expect(read.map((step) => step.status)).not.toContain("done");
+    }
   });
 });

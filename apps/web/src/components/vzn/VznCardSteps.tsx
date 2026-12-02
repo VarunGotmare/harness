@@ -51,6 +51,8 @@ export interface CardStep {
   /** Spins the icon, for work that is running right now. */
   readonly running?: boolean;
   readonly detail: string;
+  /** The state in words for a screen reader, when the detail doesn't say it. */
+  readonly spoken?: string | undefined;
   readonly note?: string | undefined;
   readonly counts?: CheckCounts | null;
   readonly current?: boolean;
@@ -104,6 +106,9 @@ export function CardSteps(props: {
               <span
                 className={cn("block break-words text-muted-foreground", TEXT_TONE[step.status])}
               >
+                {step.spoken === undefined ? null : (
+                  <span className="sr-only">{step.spoken}: </span>
+                )}
                 {step.detail}
               </span>
               {step.note === undefined ? null : (

@@ -38,6 +38,26 @@ function fenceOpen(lines: ReadonlyArray<string>): boolean {
   return open !== null;
 }
 
+/** Whether the next line would continue a quote: one opened since the last blank line. */
+function inQuote(lines: ReadonlyArray<string>): boolean {
+  // The last entry is the empty start of the line itself.
+  for (let at = lines.length - 2; at >= 0; at -= 1) {
+    const line = lines[at] ?? "";
+    if (line.trim() === "") return false;
+    if (/^\s*>/.test(line)) return true;
+  }
+  return false;
+}
+
+/** Whether an HTML comment or a raw block such as `<pre>` is still open. */
+function inRawHtml(text: string): boolean {
+  if (text.lastIndexOf("<!--") > text.lastIndexOf("-->")) return true;
+  const lower = text.toLowerCase();
+  return ["pre", "script", "style", "textarea"].some(
+    (tag) => lower.lastIndexOf(`<${tag}`) > lower.lastIndexOf(`</${tag}`),
+  );
+}
+
 /**
  * The pull request line at the end of a finished message. Null, and so left as the text it is,
  * unless it is the last non-empty line, matches exactly, names a real github.com pull request, and
@@ -58,8 +78,7 @@ export function parsePullRequestLine(text: string): PullRequestLine | null {
   if (note === "") return null;
   const before = trimmed.slice(0, start).split(/\r?\n/);
   if (fenceOpen(before)) return null;
-  // Directly under a quote the line would be part of it.
-  if (/^\s*>/.test(before.at(-2) ?? "")) return null;
+  if (inQuote(before) || inRawHtml(trimmed.slice(0, start))) return null;
   return {
     url,
     repo: target.repo,

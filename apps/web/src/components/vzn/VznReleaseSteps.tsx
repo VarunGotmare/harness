@@ -46,15 +46,9 @@ export function VznReleaseSteps({ card }: { readonly card: ReleaseCard }) {
     identity: gt("Identity", { $context: "a step of a release" }),
     publish: gt("Publish", { $context: "a step of a release" }),
   };
-  const detail = (step: ReleaseStepState) => {
-    if (step.live !== null) {
-      const text = checksText(step.live);
-      return stale ? gt("{text}, at last read", { text }) : text;
-    }
-    if (step.notReported) return gt("Not reported");
-    if (step.note !== null) return step.note;
+  const stateText = (step: ReleaseStepState) => {
     switch (step.status) {
-      case "done":
+      case "said":
         return gt("Reported done");
       case "bad":
         return gt("Failed", { $context: "a step of a release" });
@@ -65,6 +59,14 @@ export function VznReleaseSteps({ card }: { readonly card: ReleaseCard }) {
           ? gt("Stopped", { $context: "a step of a release" })
           : gt("Not yet", { $context: "a step that has not started" });
     }
+  };
+  const detail = (step: ReleaseStepState) => {
+    if (step.live !== null) {
+      const text = checksText(step.live);
+      return stale ? gt("{text}, at last read", { text }) : text;
+    }
+    if (step.notReported) return gt("Not reported");
+    return step.note ?? stateText(step);
   };
   const current =
     card.state === "published"
@@ -80,6 +82,10 @@ export function VznReleaseSteps({ card }: { readonly card: ReleaseCard }) {
           label: names[step.id],
           status: step.live !== null && stale ? "todo" : step.status,
           detail: detail(step),
+          spoken:
+            step.live === null && !step.notReported && step.note !== null
+              ? stateText(step)
+              : undefined,
           counts: step.live === null || stale ? null : checksCounts(step.live),
           current: step === current,
         }))}

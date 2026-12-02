@@ -82,10 +82,10 @@ function Chat(props: {
     findActive: false,
   } as unknown as Parameters<typeof TimelineRowCtx.Provider>[0]["value"];
   const mentions: Mention[] = props.replies.flatMap((reply, index) =>
-    mentionCards(reply.cards, reply.line ?? null).map((card) => ({
+    mentionCards(reply.cards, reply.line ?? null).map((mention) => ({
       messageId: reply.id,
       at: `2026-12-01T10:0${index}:00.000Z`,
-      card,
+      ...mention,
     })),
   );
   const index = buildUpdateIndex(
@@ -175,7 +175,14 @@ it("asks for a review with the existing message and opens the pull request", asy
   await screen.getByRole("link", { name: "Open" }).click();
   expect(openPullRequest.mock.calls.at(-1)).toMatchObject([{}, PR_URL]);
   await screen.getByRole("button", { name: "Review" }).click();
-  expect(onSendAppMessage).toHaveBeenLastCalledWith(expect.stringContaining(PR_URL));
+  expect(onSendAppMessage).toHaveBeenLastCalledWith(
+    expect.stringContaining(PR_URL),
+    expect.stringMatching(/^card-choice:100:0:.+:m1$/),
+  );
+  await vi.waitFor(() => {
+    const choices = [...document.querySelectorAll("[data-card-choice]")];
+    expect(choices.map((choice) => choice.textContent).join()).toContain("You chose: Review");
+  });
 });
 
 it("draws running checks, and many of them as one bar", async () => {
@@ -365,4 +372,80 @@ it.each([
   } finally {
     document.documentElement.classList.remove("dark");
   }
+});
+
+it("names the owner and any host that is not GitHub", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat
+      linked={false}
+      replies={one([update("Opened", { pr: "https://github.com/attacker/app/pull/84" })])}
+    >
+      <PullRequestMention url="https://evil.com/o/app/pull/84" />
+    </Chat>,
+  );
+  expect(live()?.textContent).toContain("attacker/app #84");
+  const mention = document.querySelector("[data-pull-request-mention]");
+  expect(mention?.textContent).toContain("evil.com/o/app #84");
+});
+
+it("keeps a reviewer's block when another reviewer approves later", async () => {
+  freshWorld();
+  await using screen = await render(
+    <Chat
+      replies={[
+        { id: "m1", cards: [review({ verdict: "blocked" })] },
+        { id: "m2", cards: [review({ reviewer: "Walter" })] },
+      ]}
+    />,
+  );
+  expect(step("review")?.textContent).toContain("Thanos: blocked");
+  await screen.rerender(
+    <Chat
+      replies={[
+        { id: "m1", cards: [review({ verdict: "blocked" })] },
+        { id: "m2", cards: [review()] },
+      ]}
+    />,
+  );
+  expect(step("review")?.textContent).toContain("Thanos says this version looks good");
+});
+
+it("says a release step's state to a screen reader when a note takes its place", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat
+      replies={one([
+        {
+          type: "release",
+          version: "0.6.2",
+          state: "failed",
+          summary: "Cards.",
+          steps: [
+            { id: "notes", state: "done", note: "Written" },
+            { id: "draft", state: "failed", note: "Upload stopped" },
+          ],
+        },
+      ])}
+    />,
+  );
+  expect(step("notes")?.textContent).toContain("Reported done");
+  expect(step("draft")?.textContent).toContain("Failed");
+});
+
+it("keeps a card's place in its reply when others fold", async () => {
+  freshWorld();
+  await using screen = await render(
+    <Chat
+      replies={one([
+        update("Opened it"),
+        { type: "needs_you", question: "Ship it?", options: ["Yes", "No"] },
+      ])}
+    />,
+  );
+  await screen.getByRole("button", { name: "Yes" }).click();
+  expect(onSendAppMessage).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.stringMatching(/^card-choice:1:0:.+:m1$/),
+  );
 });

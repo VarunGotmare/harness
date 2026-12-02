@@ -8,7 +8,7 @@ import {
   summaryLines,
   validateDelegateChoices,
   type DelegatedTaskRecord,
-} from "./delegateResults";
+} from "./delegateResults.ts";
 
 const choicesBlock = (value: unknown) => `\`\`\`vzn-choices\n${JSON.stringify(value)}\n\`\`\``;
 

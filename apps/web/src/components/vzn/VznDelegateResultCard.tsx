@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
+import { cardTapText } from "@t3tools/shared/cardTaps";
 import { T, useGT } from "gt-react";
 import { BotIcon, ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import { createContext, use, useState, type ReactNode } from "react";
@@ -15,7 +16,6 @@ import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { ChoiceCard } from "../chat/ChoiceCard";
 import { childTookNewerTurn, delegateChoiceState } from "../chat/choiceCard.logic";
-import { toastManager } from "../ui/toast";
 import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
@@ -25,7 +25,9 @@ import {
   parseDelegatedCompletion,
   type DelegateResult,
   type DelegateResultStatus,
-} from "./delegateResults";
+} from "@t3tools/shared/delegateResults";
+import { ChoiceLine } from "./ChoiceLine";
+import { useCardTap } from "./useCardTap";
 import { PullRequestMention } from "./VznUpdateCards";
 import { useVznAgents } from "./useAgentWorkspace";
 
@@ -106,7 +108,12 @@ export function VznDelegateResultGate(props: {
     props.fallback
   ) : (
     <LaterMessagesCtx
-      value={{ userMessages: laterUserMessages, superseded, offeredAt: props.createdAt }}
+      value={{
+        messageId: props.messageId,
+        userMessages: laterUserMessages,
+        superseded,
+        offeredAt: props.createdAt,
+      }}
     >
       <VznDelegateResultCards results={results} text={props.text} createdAt={props.createdAt} />
     </LaterMessagesCtx>
@@ -115,11 +122,13 @@ export function VznDelegateResultGate(props: {
 
 const LATER_MESSAGE_SEPARATOR = "\u0000";
 const LaterMessagesCtx = createContext<{
+  /** The message that brought the offer. */
+  readonly messageId: string;
   readonly userMessages: ReadonlyArray<string>;
   readonly superseded: boolean;
   /** When the offer arrived; a newer turn in its child thread makes it stale. */
   readonly offeredAt: string;
-}>({ userMessages: [], superseded: false, offeredAt: "" });
+}>({ messageId: "", userMessages: [], superseded: false, offeredAt: "" });
 
 /** The message a parent thread gets when its delegated tasks finish, one compact card per task. */
 function VznDelegateResultCards(props: {
@@ -130,8 +139,8 @@ function VznDelegateResultCards(props: {
   const ctx = use(TimelineRowCtx);
   return (
     <div className="group flex flex-col gap-1.5" data-delegate-results="">
-      {props.results.map((result) => (
-        <DelegateResultCard key={result.taskId} result={result} />
+      {props.results.map((result, index) => (
+        <DelegateResultCard key={result.taskId} result={result} index={index} />
       ))}
       <div className="flex items-center justify-end gap-1 pe-1 text-muted-foreground text-xs tabular-nums">
         {formatShortTimestamp(props.createdAt, ctx.timestampFormat)}
@@ -141,7 +150,13 @@ function VznDelegateResultCards(props: {
   );
 }
 
-function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
+function DelegateResultCard({
+  result,
+  index,
+}: {
+  readonly result: DelegateResult;
+  readonly index: number;
+}) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const { agents } = useVznAgents();
@@ -207,7 +222,7 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
         </p>
       ) : null}
 
-      {result.choices ? <DelegateChoiceCard result={result} /> : null}
+      {result.choices ? <DelegateChoiceCard result={result} index={index} /> : null}
 
       <footer className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {showBody ? (
@@ -264,14 +279,20 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
 
 /**
  * A child's offer of options as a lettered choice card; a pick sends the question and the label
- * shown, nothing else. It reads as answered once that reply is in the chat, and closed once a newer
+ * shown in the background. It reads as answered once that pick is in the chat, and closed once a newer
  * offer replaces it or its child thread took a newer turn, so a stale offer takes no clicks.
  */
-function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
-  const gt = useGT();
+function DelegateChoiceCard({
+  result,
+  index: resultIndex,
+}: {
+  readonly result: DelegateResult;
+  readonly index: number;
+}) {
   const ctx = use(TimelineRowCtx);
   const later = use(LaterMessagesCtx);
-  const [pendingIndex, setPendingIndex] = useState<number | null>(null);
+  const choice = useCardTap(later.messageId, resultIndex);
+  const { chosen, tap } = choice;
   const child = useQuietThreadShell(
     result.childThreadId === null
       ? null
@@ -287,31 +308,23 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
     later.superseded,
     childTookNewerTurn(later.offeredAt, child?.latestRun?.requestedAt),
   );
-  const pick = async (index: number) => {
-    const option = choices.options[index];
-    if (send === undefined || pendingIndex !== null || option === undefined) return;
-    if (state.kind !== "open") return;
-    setPendingIndex(index);
-    try {
-      await send(delegateChoiceMessage(choices, option));
-    } catch (error) {
-      setPendingIndex(null);
-      toastManager.add({
-        type: "error",
-        title: gt("Could not send your choice"),
-        description: error instanceof Error ? error.message : undefined,
-      });
-    }
-  };
-  // The sent reply lands a moment later; until then the picked row shows its check.
+  const picked = chosen === null ? undefined : choices.options[chosen];
   const shown =
-    state.kind === "open" && pendingIndex !== null
-      ? {
-          kind: "answered" as const,
-          index: pendingIndex,
-          label: choices.options[pendingIndex]?.label ?? "",
-        }
+    chosen !== null && picked !== undefined
+      ? { kind: "answered" as const, index: chosen, label: picked.label }
       : state;
+  const pick = (index: number) => {
+    const option = choices.options[index];
+    if (option === undefined || shown.kind !== "open") return;
+    void tap(
+      index,
+      cardTapText({
+        choice: option.label,
+        card: choices.question,
+        threadId: result.childThreadId ?? undefined,
+      }),
+    );
+  };
   return (
     <div className="mt-2" data-delegate-choices="">
       <ChoiceCard
@@ -319,8 +332,9 @@ function DelegateChoiceCard({ result }: { readonly result: DelegateResult }) {
         options={choices.options}
         state={shown}
         disabled={send === undefined}
-        onPick={send === undefined ? undefined : (index) => void pick(index)}
+        onPick={send === undefined ? undefined : pick}
       />
+      <ChoiceLine label={picked?.label} choice={choice} />
     </div>
   );
 }

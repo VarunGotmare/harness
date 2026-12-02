@@ -6,7 +6,7 @@ import {
   TEST_COMMAND,
   type ActionCard,
   type ActionStatus,
-} from "./actionCards";
+} from "@t3tools/shared/actionCards";
 import { commandPhrase, type CommandPhrase, type LiveTranslate } from "./liveStatus";
 
 export type TestRunCard = Extract<ActionCard, { kind: "tests" }>;
