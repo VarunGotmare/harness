@@ -63,6 +63,19 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.15",
+    steps: [
+      {
+        id: "claude-compaction-sliders",
+        icon: TimerIcon,
+        title: msg("Choose when Claude chats compact"),
+        body: msg(
+          "Normal Claude chats now compact at about 600K tokens by default, so long ones can cost less. Space main chats and crew task threads now wait until about 600K too, instead of about 167K, so they remember more but can use more of your plan. Change each in Settings > Providers > When to compact.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.14",
     steps: [
       {
