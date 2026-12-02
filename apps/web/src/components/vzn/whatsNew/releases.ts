@@ -63,6 +63,57 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.16",
+    steps: [
+      {
+        id: "live-pr-cards",
+        icon: LayersIcon,
+        title: msg("Live pull request cards"),
+        body: msg(
+          "On web and desktop, the newest message about a pull request shows one live card with its current state. Older mentions shrink to one line. Phones show update cards as text.",
+        ),
+      },
+      {
+        id: "strict-cards",
+        icon: LayoutDashboardIcon,
+        title: msg("Clearer cards"),
+        body: msg(
+          "Agents get clearer rules for cards, and VZN repairs small mistakes. Cards it can't read show as words.",
+        ),
+      },
+      {
+        id: "quiet-card-taps",
+        icon: ListChecksIcon,
+        title: msg("Quieter card buttons"),
+        body: msg(
+          "Tapping a card's button usually no longer adds a message to the chat. The card shows what you chose instead.",
+        ),
+      },
+      {
+        id: "main-chat-merge",
+        icon: ShieldCheckIcon,
+        title: msg("Merge from a Space's main chat"),
+        body: msg(
+          "A Space's main chat can now merge pull requests in repositories you added. Every merge there waits for your click. Workflows can no longer merge.",
+        ),
+      },
+      {
+        id: "mcp-sign-in-notices",
+        icon: BellIcon,
+        title: msg("Fewer sign-in notices"),
+        body: msg(
+          "VZN skips Claude sign-in notices when it can tell the same server is already connected. You can now dismiss the notices too.",
+        ),
+      },
+      {
+        id: "linux-startup-and-tests",
+        icon: RocketIcon,
+        title: msg("Reliability fixes"),
+        body: msg("Fixed a rare Linux startup bug and made test runs more reliable."),
+      },
+    ],
+  },
+  {
     version: "0.5.15",
     steps: [
       {
