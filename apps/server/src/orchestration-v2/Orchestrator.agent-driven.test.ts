@@ -59,7 +59,7 @@ const asAgent =
             ? undefined
             : { threadId, providerSessionId: "session", providerInstanceId: instanceId },
         client: undefined,
-        capabilities: new Set(["orchestration"]),
+        capabilities: new Set(["orchestration" as const]),
         issuedAt: 0,
       }),
     );
