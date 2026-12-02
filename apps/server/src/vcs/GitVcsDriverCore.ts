@@ -6595,6 +6595,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  // husky and vite-plus point core.hooksPath at a generated, ignored folder such as `.husky/_`,
+  // so a new worktree has no hooks, and commits skip them silently, until its own install runs.
+  const carryGeneratedHooks = Effect.fn("GitVcsDriver.createWorktree.carryHooks")(
+    function* (cwd: string, worktreePath: string) {
+      const hooksPath = yield* readConfigValue(worktreePath, "core.hooksPath");
+      if (hooksPath === null || path.isAbsolute(hooksPath) || hooksPath.startsWith("~")) return;
+      const target = path.resolve(worktreePath, hooksPath);
+      if (yield* fileSystem.exists(target)) return;
+      const sourceRoot = trimAsciiWhitespace(
+        yield* runGitStdout("GitVcsDriver.createWorktree.hooksSource", cwd, [
+          "rev-parse",
+          "--show-toplevel",
+        ]),
+      );
+      const source = path.resolve(sourceRoot, hooksPath);
+      if (source === target || !(yield* fileSystem.exists(source))) return;
+      yield* fileSystem.copy(source, target);
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("could not copy git hooks into a new worktree", { cause }),
+    ),
+  );
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -6816,6 +6839,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           : Effect.void,
       ),
     );
+
+    yield* carryGeneratedHooks(input.cwd, worktreePath);
 
     // worktree add leaves submodules empty, potentially omitting project skills, tools or source.
     // Ask HEAD, because sparse patterns can leave .gitmodules out of the working tree.

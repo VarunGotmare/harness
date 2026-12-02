@@ -1146,9 +1146,9 @@ describe("ClaudeAdapterV2 crew handoff guard", () => {
     const preToolUse = options({ crew: true, computerUse: true }).hooks?.PreToolUse ?? [];
     assert.deepEqual(
       preToolUse.map((matcher) => matcher.matcher),
-      ["^(Agent|Task)$", "mcp__vzn-computer__computer"],
+      ["^Bash$", "^(Agent|Task)$", "mcp__vzn-computer__computer"],
     );
-    const decision = await preToolUse[0]!.hooks[0]!(
+    const decision = await preToolUse[1]!.hooks[0]!(
       {
         hook_event_name: "PreToolUse",
         tool_name: "Agent",
@@ -1165,8 +1165,26 @@ describe("ClaudeAdapterV2 crew handoff guard", () => {
     assert.include(JSON.stringify(decision), "delegate_task");
   });
 
-  it("adds no guard without a crew", () => {
-    assert.isUndefined(options({ crew: false, computerUse: false }).hooks?.PreToolUse);
+  it("adds no crew guard without a crew, but always guards git hooks", async () => {
+    const preToolUse = options({ crew: false, computerUse: false }).hooks?.PreToolUse ?? [];
+    assert.deepEqual(
+      preToolUse.map((matcher) => matcher.matcher),
+      ["^Bash$"],
+    );
+    const decision = await preToolUse[0]!.hooks[0]!(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command: "git commit --no-verify -m wip" },
+        tool_use_id: "tool-2",
+        session_id: "native-thread-claude-crew",
+        transcript_path: "/transcript.jsonl",
+        cwd: "/workspace",
+      },
+      "tool-2",
+      { signal: new AbortController().signal },
+    );
+    assert.include(JSON.stringify(decision), '"permissionDecision":"deny"');
   });
 });
 

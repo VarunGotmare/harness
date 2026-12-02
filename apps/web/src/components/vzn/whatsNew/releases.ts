@@ -56,7 +56,8 @@ export interface WhatsNewRelease {
 }
 
 /**
- * Release notes shown once after an update, newest first. To author a release, add an entry with
+ * Release notes shown once after an update, newest first, and the GitHub release notes that
+ * `scripts/vzn-release.ts` publishes (it refuses a version without one). To author a release, add an entry with
  * the version from apps/desktop/package.json and one step per feature. Anyone who skipped
  * versions sees every release they missed.
  */

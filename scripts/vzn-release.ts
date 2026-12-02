@@ -3,10 +3,12 @@
 // --upload sends this machine's build to a draft release; run it on the Mac and on Windows.
 // --publish makes the draft public once both are on it. Drafts are invisible to installed apps.
 // --ci-check only checks that CI passed on this checkout's commit, which every build needs.
+// Notes come from the What's new entry for the version. To pull a bad release: docs/operations/06_vzn-release-rollback.md.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 const repo = process.env.VZN_RELEASE_REPO ?? "YuvrajxGarg/vzn";
 const releaseDir = NodePath.resolve(process.env.VZN_RELEASE_DIR ?? "release");
@@ -115,6 +117,29 @@ function requireGreenCi() {
   console.log(`CI passed on ${sha.slice(0, 7)}: ${run.url}`);
 }
 
+// Installed apps show these notes in their update prompt, so they come from the same entry as the
+// app's What's new tour. A release without one has nothing to tell people, so it stops here.
+async function releaseNotes() {
+  const file = NodePath.join(
+    import.meta.dirname,
+    "../apps/web/src/components/vzn/whatsNew/releases.ts",
+  );
+  const { WHATS_NEW_RELEASES } = (await import(NodeURL.pathToFileURL(file).href)) as {
+    WHATS_NEW_RELEASES: ReadonlyArray<{
+      version: string;
+      steps: ReadonlyArray<{ title: string; body: string }>;
+    }>;
+  };
+  const entry = WHATS_NEW_RELEASES.find((release) => release.version === version);
+  if (entry === undefined || entry.steps.length === 0) {
+    console.error(
+      `No What's new entry for ${version}. Add one to apps/web/src/components/vzn/whatsNew/releases.ts; it becomes the release notes.`,
+    );
+    process.exit(1);
+  }
+  return entry.steps.map((step) => `- **${step.title}.** ${step.body}`).join("\n");
+}
+
 if (ciCheckOnly) {
   requireGreenCi();
   process.exit(0);
@@ -135,7 +160,9 @@ if (publish) {
     console.error(`${tag} is missing:\n  ${missing.join("\n  ")}`);
     process.exit(1);
   }
-  gh(["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"]);
+  // Drafts made by the CI workflow carry a placeholder, so publishing sets the real notes.
+  const notes = await releaseNotes();
+  gh(["release", "edit", tag, "--repo", repo, "--notes", notes, "--draft=false", "--latest"]);
   console.log(`Published ${tag}: https://github.com/${repo}/releases/tag/${tag}`);
   process.exit(0);
 }
@@ -207,6 +234,7 @@ function verifyMacSignature(zipName: string) {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 }
+const notes = await releaseNotes();
 if (platforms.includes("mac")) verifyMacSignature(`VZN-${version}-arm64.zip`);
 requireGreenCi();
 
@@ -214,6 +242,8 @@ const toUpload = platforms.flatMap((platform) => required[platform]);
 
 console.log(`${tag} → ${repo} (${platforms.join(" + ")} from ${releaseDir})`);
 for (const name of toUpload) console.log(`  ${name}`);
+
+console.log(`\nRelease notes:\n${notes}`);
 
 if (!upload) {
   console.log("\nDry run. Add --upload to send these to a draft release.");
@@ -223,7 +253,6 @@ if (!upload) {
 const existing = readRelease();
 const paths = toUpload.map((name) => NodePath.join(releaseDir, name));
 if (!existing) {
-  const commit = git(["rev-parse", "--short", "HEAD"]);
   gh([
     "release",
     "create",
@@ -235,7 +264,7 @@ if (!existing) {
     "--title",
     `VZN ${version}`,
     "--notes",
-    `VZN ${version}, built from ${commit}.`,
+    notes,
   ]);
 } else {
   if (!existing.isDraft) {
