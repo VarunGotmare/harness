@@ -62,6 +62,35 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.13",
+    steps: [
+      {
+        id: "lead-cards-review-release-screenshots",
+        icon: LayersIcon,
+        title: msg("Three new lead cards"),
+        body: msg(
+          "In a Space's main chat, reviews, releases and screenshots now show as cards, in new and existing chats.",
+        ),
+      },
+      {
+        id: "space-context-counts",
+        icon: BrainIcon,
+        title: msg("Context counts and memory editing"),
+        body: msg(
+          "The context panel counts a Space's instructions and artifacts, and Edit memory opens in the settings window.",
+        ),
+      },
+      {
+        id: "checks-wrap",
+        icon: ListChecksIcon,
+        title: msg("Long check names fit"),
+        body: msg(
+          "Check rows in a progress card wrap onto a new line instead of running past the edge.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.12",
     steps: [
       {
