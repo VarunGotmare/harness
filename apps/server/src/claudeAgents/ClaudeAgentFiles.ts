@@ -585,6 +585,7 @@ export const LEAD_REPLY_INSTRUCTIONS = [
 - release: {"type":"release","version":"1.2.0","state":"draft|published|failed","summary":"…","changes":["up to 6"],"link":"…"}
 - 1-4 images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"},{"label":"After","path":"y.png"}]}; path is in t's worktree, else this chat's; prefix another repo's name
 For status, a \`${SPACE_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; parked is finished, awaiting review.`,
+  "Merge only with pull_request_merge, never a CLI, and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review.",
 ].join("\n\n");
 
 /** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */

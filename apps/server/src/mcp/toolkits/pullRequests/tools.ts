@@ -789,11 +789,16 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
 
 const MergePullRequestTool = Tool.make("pull_request_merge", {
   description:
-    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read).",
+    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read), and, without auto, while checks run or have failed.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,
     method: Schema.optional(PullRequestMergeMethod),
+    acceptFailedChecks: Schema.optional(
+      Schema.Array(TrimmedNonEmptyString).annotate({
+        description: "Failed checks to merge despite, by name. Only ones the user accepted.",
+      }),
+    ),
     auto: Schema.optional(
       Schema.Boolean.annotate({
         description: "Merge when required checks pass, including later pushes.",
