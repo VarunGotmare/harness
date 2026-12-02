@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - mkfifo has no Effect API.
+import * as NodeChildProcess from "node:child_process";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import { reportCards } from "@t3tools/shared/leadBlocks";
@@ -56,7 +59,61 @@ effectIt.layer(NodeServices.layer)("listClaudeInstructionFiles", (it) => {
   );
 });
 
+effectIt.layer(NodeServices.layer)("a rules folder", (it) => {
+  it.effect("is read within limits: links, cycles, pipes and huge files", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = yield* tempFolder;
+      const outside = yield* tempFolder;
+      const rules = `${home}/space/.claude/rules`;
+      yield* write(`${rules}/a.md`, "a");
+      yield* write(`${rules}/sub/z.md`, "z");
+      yield* write(`${outside}/shared/one.md`, "a linked rule Claude loads too");
+      yield* Effect.forEach(
+        Array.from({ length: 400 }, (_, index) => index),
+        (index) => write(`${outside}/large/${String(index).padStart(3, "0")}.md`, "many"),
+        { concurrency: 20 },
+      );
+      yield* fileSystem.symlink(`${outside}/shared`, `${rules}/shared`);
+      yield* fileSystem.symlink(`${outside}/shared`, `${rules}/shared-again`);
+      yield* fileSystem.symlink(rules, `${rules}/loop`);
+      yield* fileSystem.symlink(`${outside}/gone`, `${rules}/dangling`);
+      const huge = yield* fileSystem.open(`${rules}/huge.md`, { flag: "w" });
+      yield* huge.writeAll(new TextEncoder().encode("huge"));
+      yield* huge.truncate(4 * 1024 * 1024 * 1024);
+      NodeChildProcess.execFileSync("mkfifo", [`${rules}/pipe.md`, `${home}/space/CLAUDE.md`]);
+
+      const list = listClaudeInstructionFiles(`${home}/space`, `${home}/.claude`).pipe(
+        Effect.map((files) => files.flatMap((file) => file.relativePath ?? [])),
+      );
+      expect(yield* list).toEqual(
+        ["a.md", "huge.md", "shared/one.md", "sub/z.md"].map((file) => `.claude/rules/${file}`),
+      );
+
+      yield* fileSystem.symlink(`${outside}/large`, `${rules}/0-large`);
+      const limited = yield* list;
+      expect(limited).toHaveLength(100);
+      expect(limited).toContain(".claude/rules/sub/z.md");
+    }).pipe(Effect.scoped),
+  );
+});
+
 effectIt.layer(NodeServices.layer)("listReportFiles", (it) => {
+  it.effect("finds a report behind thousands of images", () =>
+    Effect.gen(function* () {
+      const root = yield* tempFolder;
+      yield* Effect.forEach(
+        Array.from({ length: 2_100 }, (_, index) => index),
+        (index) => write(`${root}/reports/shot-${index}.png`, ""),
+        { concurrency: 20 },
+      );
+      yield* write(`${root}/reports/zz.md`, "last by name");
+      expect((yield* listReportFiles(root, [])).map((report) => report.path)).toEqual([
+        "reports/zz.md",
+      ]);
+    }),
+  );
+
   it.effect("lists reports and card files newest first, once each", () =>
     Effect.gen(function* () {
       const root = yield* tempFolder;
@@ -149,6 +206,38 @@ describe("project notes", () => {
           instructions: "Use pnpm",
           memory: "- First\n- Two from a thread\n",
         });
+      }),
+    );
+
+    it.effect("concurrent saves never lose an edit or report a lost one as saved", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        for (let round = 0; round < 30; round += 1) {
+          const projectId = `race-${round}`;
+          const update = (edit: Parameters<typeof updateProjectMemory>[0]["edit"]) =>
+            updateProjectMemory({ projectId, edit });
+          yield* update({ kind: "append", line: "Base" });
+          const notes = yield* readProjectNotes(projectId);
+          const [, , replaced] = yield* Effect.all(
+            [
+              update({ kind: "append", line: "From a thread" }),
+              writeProjectNotes({ projectId, ...notes, instructions: "Hi", keepMemory: true }),
+              Effect.result(
+                update({ kind: "replace", memory: "- Mine\n", expected: notes.memory }),
+              ),
+              update({ kind: "append", line: "From another" }),
+            ],
+            { concurrency: "unbounded" },
+          );
+          const { memory } = yield* readProjectNotes(projectId);
+          expect(memory).toContain("- From a thread");
+          expect(memory).toContain("- From another");
+          expect(memory.includes("- Mine")).toBe(replaced._tag === "Success");
+        }
+        const home = yield* VznHomeDirectory;
+        expect(
+          (yield* fileSystem.readDirectory(`${home}/project-notes/race-0`)).toSorted(),
+        ).toEqual(["instructions.md", "memory.md", "project.json"]);
       }),
     );
 

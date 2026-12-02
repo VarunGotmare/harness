@@ -13,11 +13,13 @@ import {
   type ClaudeProjectMemoryUpdateInput,
   type ClaudeProjectNotesSetInput,
 } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
@@ -428,6 +430,27 @@ const projectNotesDirectory = Effect.fnUntraced(function* (projectId: string) {
   return path.join(home, "vzn", "projects", projectId);
 });
 
+const notesLocks = new Map<string, { readonly gate: Semaphore.Semaphore; pending: number }>();
+
+/** One writer at a time per notes folder, so what a save checked is still what it replaces. */
+const withNotesLock = <A, E, R>(directory: string, write: Effect.Effect<A, E, R>) =>
+  // Found or made, and counted, in one step: a lock two savers race to make would hold neither back.
+  Effect.suspend(() => {
+    const entry = notesLocks.get(directory) ?? { gate: Semaphore.makeUnsafe(1), pending: 0 };
+    notesLocks.set(directory, entry);
+    entry.pending += 1;
+    return entry.gate
+      .withPermits(1)(write)
+      .pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            entry.pending -= 1;
+            if (entry.pending === 0) notesLocks.delete(directory);
+          }),
+        ),
+      );
+  });
+
 const PreferencesJson = Schema.fromJsonString(ClaudeProjectPreferences);
 const decodePreferences = Schema.decodeUnknownSync(PreferencesJson);
 const encodePreferences = Schema.encodeSync(PreferencesJson);
@@ -465,24 +488,22 @@ export const writeProjectNotes = Effect.fn("ClaudeAgentFiles.writeProjectNotes")
   input: ClaudeProjectNotesSetInput,
 ) {
   if (!PROJECT_ID.test(input.projectId)) return yield* fail("Unknown project.");
-  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* projectNotesDirectory(input.projectId);
   const { projectId: _projectId, instructions, memory, keepMemory, ...preferences } = input;
-  yield* Effect.gen(function* () {
-    yield* fileSystem.makeDirectory(directory, { recursive: true });
-    yield* fileSystem.writeFileString(path.join(directory, "instructions.md"), instructions);
-    if (keepMemory !== true) {
-      yield* fileSystem.writeFileString(path.join(directory, "memory.md"), memory);
-    }
-    yield* fileSystem.writeFileString(
-      path.join(directory, "project.json"),
-      encodePreferences(preferences),
-    );
-  }).pipe(Effect.mapError(() => fail("The project notes could not be saved.")));
-  return keepMemory === true
-    ? yield* readProjectNotes(input.projectId)
-    : { instructions, memory, ...preferences };
+  const write = (name: string, contents: string) =>
+    writeFileStringAtomically({ filePath: path.join(directory, name), contents });
+  return yield* withNotesLock(
+    directory,
+    Effect.gen(function* () {
+      yield* write("instructions.md", instructions);
+      if (keepMemory !== true) yield* write("memory.md", memory);
+      yield* write("project.json", encodePreferences(preferences));
+      return keepMemory === true
+        ? yield* readProjectNotes(input.projectId)
+        : { instructions, memory, ...preferences };
+    }).pipe(Effect.mapError(() => fail("The project notes could not be saved."))),
+  );
 });
 
 const MEMORY_CHANGED = "The project memory changed since it was opened. Nothing was saved.";
@@ -501,22 +522,34 @@ export const updateProjectMemory = Effect.fn("ClaudeAgentFiles.updateProjectMemo
   const file = path.join(directory, "memory.md");
   const edit = input.edit;
   const saveFailed = () => fail("The project memory could not be saved.");
-  const current = (yield* readOptional(fileSystem, file)) ?? "";
-  const next =
-    edit.kind === "append"
-      ? appendMemoryLine(current, edit.line)
-      : edit.kind === "line"
-        ? editMemoryLine(current, edit)
-        : edit.expected !== undefined && edit.expected !== current
-          ? null
-          : edit.memory;
-  if (next === null) return yield* fail(MEMORY_CHANGED);
-  if (next !== current) {
-    yield* fileSystem
-      .makeDirectory(directory, { recursive: true })
-      .pipe(Effect.andThen(fileSystem.writeFileString(file, next)), Effect.mapError(saveFailed));
-  }
-  return yield* readProjectNotes(input.projectId);
+  return yield* withNotesLock(
+    directory,
+    Effect.gen(function* () {
+      // Only a missing file is empty; one that cannot be read must not be written over.
+      const current = yield* fileSystem.readFileString(file).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(""),
+        ),
+        Effect.mapError(saveFailed),
+      );
+      const next =
+        edit.kind === "append"
+          ? appendMemoryLine(current, edit.line)
+          : edit.kind === "line"
+            ? editMemoryLine(current, edit)
+            : edit.expected !== undefined && edit.expected !== current
+              ? null
+              : edit.memory;
+      if (next === null) return yield* fail(MEMORY_CHANGED);
+      if (next !== current) {
+        yield* writeFileStringAtomically({ filePath: file, contents: next }).pipe(
+          Effect.mapError(saveFailed),
+        );
+      }
+      return yield* readProjectNotes(input.projectId);
+    }),
+  );
 });
 
 /** Memory rides in every thread's system prompt in the project, so only its newest lines go in. */

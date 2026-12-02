@@ -14,15 +14,17 @@ export interface SpaceOutput {
   readonly threadId: string;
 }
 
-/** A report file the Space's folder holds, as an output opened through `threadRef`. */
+/** A report file in the Space's folder at `root`, as an output opened beside `threadRef`. */
 export function reportOutput(
   report: VznReportsListResult["reports"][number],
   threadRef: ScopedThreadRef,
+  root: string,
 ): SpaceOutput {
   const item: ArtifactViewerItem = {
     kind: "page",
     threadRef,
     path: report.path,
+    root,
     name: report.title,
     createdAt: report.updatedAt,
   };
@@ -35,10 +37,7 @@ export function reportOutput(
 }
 
 // One report file is one output, whichever thread it was opened or pinned from.
-const identityOf = (output: SpaceOutput) =>
-  output.item.kind === "page"
-    ? `page:${output.item.threadRef.environmentId}:${output.item.path.replace(/^(?:\.\/)+/, "")}`
-    : output.key;
+const identityOf = (output: SpaceOutput) => artifactViewerItemKey(output.item);
 
 /**
  * What a Space's threads made, newest first: its saved artifacts, the report files in its folder,

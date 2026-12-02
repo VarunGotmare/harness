@@ -6,6 +6,7 @@ import {
   type ArtifactPin,
   type ArtifactViewerItem,
   artifactViewerBadge,
+  artifactPageResource,
   artifactViewerItemKey,
   artifactViewerItemName,
   rememberRecentArtifact,
@@ -43,6 +44,25 @@ describe("artifactViewerItemKey", () => {
   it("keeps one identity for every render of a page in a thread", () => {
     expect(artifactViewerItemKey(render("a", "1"))).toBe(artifactViewerItemKey(render("b", "2")));
     expect(artifactViewerItemKey(render("a", "1"))).not.toBe(artifactViewerItemKey(image));
+  });
+});
+
+describe("a Space report page", () => {
+  it("opens from the Space's folder, apart from a worktree's copy", () => {
+    const { item } = reportOutput(
+      { path: "reports/a.html", title: "a.html", updatedAt: "2026-12-01T00:00:00.000Z" },
+      threadRef,
+      "/space",
+    );
+    if (item.kind !== "page") throw new Error("expected a page");
+    expect(artifactPageResource(item)).toEqual({
+      _tag: "draft-workspace-file",
+      cwd: "/space",
+      path: "reports/a.html",
+    });
+    const copy = { ...item, root: undefined };
+    expect(artifactPageResource(copy)).toMatchObject({ _tag: "workspace-file" });
+    expect(artifactViewerItemKey(copy)).not.toBe(artifactViewerItemKey(item));
   });
 });
 
@@ -170,7 +190,7 @@ describe("mergeSpaceOutputs", () => {
   it("keeps the project's artifacts from any thread and lists each report file once", () => {
     const at = (seconds: number) => `1970-01-01T00:00:${String(seconds).padStart(2, "0")}.000Z`;
     const report = (path: string, seconds: number) =>
-      reportOutput({ path, title: path, updatedAt: at(seconds) }, threadRef);
+      reportOutput({ path, title: path, updatedAt: at(seconds) }, threadRef, "/space");
     const archived = scopeThreadRef(threadRef.environmentId, ThreadId.make("archived"));
     const saved = {
       kind: "artifact" as const,
@@ -185,6 +205,7 @@ describe("mergeSpaceOutputs", () => {
       kind: "page" as const,
       threadRef: otherThread,
       path: "reports/a.html",
+      root: "/space",
       name: "a.html",
       createdAt: at(1),
     };

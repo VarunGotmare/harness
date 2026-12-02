@@ -132,6 +132,7 @@ export function ProjectSettingsDialog({
   const [memoryEditor, setMemoryEditor] = useState<MemoryEditorState | null>(() =>
     memoryEntry?.edit ? memoryLineEditor(memoryEntry) : null,
   );
+  const [addingMemory, setAddingMemory] = useState("");
   const [marked, setMarked] = useState<MemoryEntry | null>(memoryEntry ?? null);
   // What the reader was about to do when unsaved changes stopped them.
   const [leaving, setLeaving] = useState<{ readonly go: () => void } | null>(null);
@@ -231,7 +232,7 @@ export function ProjectSettingsDialog({
     }
     // Escape leaves the editor first, then the dialog.
     if (reason === "escape-key" && tab === "memory" && memoryEditor !== null) cancelMemoryEditor();
-    else leave(memoryDirty || draft !== null, onClose);
+    else leave(memoryDirty || addingMemory.trim() !== "" || draft !== null, onClose);
   };
 
   const rename = (value: string) => {
@@ -433,6 +434,8 @@ export function ProjectSettingsDialog({
         <ProjectMemoryList
           state={projectMemory}
           editor={memoryEditor}
+          adding={addingMemory}
+          onAddingChange={setAddingMemory}
           selected={marked}
           onEditorChange={setMemoryEditor}
           onEditorOpen={openMemoryEditor}

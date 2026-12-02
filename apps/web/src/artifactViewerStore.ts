@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef, VznArtifactType } from "@t3tools/contracts";
+import type { AssetResource, ScopedThreadRef, VznArtifactType } from "@t3tools/contracts";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -28,8 +28,10 @@ export type ArtifactViewerItem =
       /** A report in the thread's project or Space folder. Markdown opens in the files viewer. */
       readonly kind: "page";
       readonly threadRef: ScopedThreadRef;
-      /** Relative to the thread's workspace; the server signs nothing outside it. */
+      /** Relative to `root`, or else the thread's workspace; the server signs nothing outside it. */
       readonly path: string;
+      /** The Space's folder, when the page is there whatever folder the thread runs in. */
+      readonly root?: string | undefined;
       readonly name: string;
       readonly createdAt?: string | undefined;
     }
@@ -56,10 +58,21 @@ export function artifactViewerItemKey(item: ArtifactViewerItem): string {
     case "image":
       return `image:${thread}:${item.path}`;
     case "page":
-      return `page:${thread}:${item.path}`;
+      return item.root === undefined
+        ? `page:${thread}:${item.path}`
+        : `page:${item.threadRef.environmentId}:${item.root}:${item.path}`;
     case "artifact":
       return `artifact:${item.threadRef.environmentId}:${item.projectId}:${item.artifactId}`;
   }
+}
+
+/** The file a page is served from: in its `root` folder, or else the thread's workspace. */
+export function artifactPageResource(
+  item: Extract<ArtifactViewerItem, { readonly kind: "page" }>,
+): AssetResource {
+  return item.root === undefined
+    ? { _tag: "workspace-file", threadId: item.threadRef.threadId, path: item.path }
+    : { _tag: "draft-workspace-file", cwd: item.root, path: item.path };
 }
 
 export function artifactViewerItemName(item: ArtifactViewerItem): string {

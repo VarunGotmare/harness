@@ -57,6 +57,7 @@ import { type MemoryEntry, MemoryRow, useProjectMemory } from "./ProjectMemory";
 import { EMPTY_NOTES, ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { RepositorySyncActions, RepositorySyncLabel } from "./RepositorySyncControls";
 import { VoiceTextarea } from "./VoiceTextarea";
+import { isOsJunk } from "../files/osJunk";
 import { SpaceArtifactRows, spaceFilePath, useSpaceOutputsForThread } from "./SpaceArtifactsStrip";
 
 const MEMORY_PREVIEW = 5;
@@ -78,9 +79,6 @@ const extensionOf = (name: string) => {
   return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase() : null;
 };
 
-// Files the system leaves in folders. Nobody put them there and no thread reads them.
-const OS_JUNK = /^(?:\.DS_Store|\.localized|\._.+|Icon\r|Thumbs\.db|ehthumbs\.db|desktop\.ini)$/i;
-
 /** A folder's own entries: a listing can hold deeper paths too. */
 /** @public */
 export const childrenOf = (entries: ReadonlyArray<ProjectEntry>, directoryPath: string) =>
@@ -88,7 +86,7 @@ export const childrenOf = (entries: ReadonlyArray<ProjectEntry>, directoryPath: 
     .filter(
       (entry) =>
         !entry.ignored &&
-        !OS_JUNK.test(baseName(entry.path)) &&
+        !isOsJunk(entry.path) &&
         entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))) === directoryPath,
     )
     .sort((a, b) =>
@@ -336,6 +334,14 @@ function InstructionsSection({
             <T>Added to every thread</T>
           </span>
         </button>
+      ) : null}
+      {show.files.length > 0 && query === "" ? (
+        <Empty>
+          <T>
+            Files Claude reads in the Space folder with the default account. A thread in a worktree
+            or on another account may read others.
+          </T>
+        </Empty>
       ) : null}
       {hasLinkedFolders && query === "" && loaded !== null ? (
         <Empty>

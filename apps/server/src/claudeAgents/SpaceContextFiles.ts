@@ -15,9 +15,17 @@ import { projectInstructionSections } from "./ClaudeAgentFiles.ts";
 
 const REPORTS_FOLDER = "reports";
 const REPORT_MAX_DEPTH = 4;
-const REPORT_SCAN_MAX = 2_000;
+// Folders and reports that count, and everything looked at to find them, such as images.
+const REPORT_FOUND_MAX = 2_000;
+const REPORT_SCAN_MAX = 20_000;
 const REPORTS_MAX = 200;
 const RULES_MAX_DEPTH = 3;
+const RULES_MAX = 100;
+const RULES_SCAN_MAX = 1_000;
+// Claude follows links in a rules folder, so a few are followed, and never the same folder twice.
+const RULES_LINKS_MAX = 20;
+// Enough to see whether a file is blank or has a `paths:` header.
+const HEAD_BYTES = 16 * 1024;
 // A rule with `paths:` loads only once the thread touches a matching file.
 const CONDITIONAL_RULE = /^---\r?\n(?:(?!---)[^\n]*\n)*?paths:/;
 
@@ -38,24 +46,55 @@ export const listClaudeInstructionFiles = Effect.fn("SpaceContextFiles.listClaud
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
-    const textOf = (file: string) =>
-      fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
-    const rules = (folder: string, depth = 0): Effect.Effect<ReadonlyArray<string>> =>
-      depth > RULES_MAX_DEPTH
-        ? Effect.succeed([])
-        : fileSystem.readDirectory(folder).pipe(
-            Effect.orElseSucceed((): ReadonlyArray<string> => []),
-            Effect.flatMap((names) =>
-              Effect.forEach(names.toSorted(), (name) =>
-                name.endsWith(".md")
-                  ? Effect.map(textOf(path.join(folder, name)), (text) =>
-                      CONDITIONAL_RULE.test(text) ? [] : [path.join(folder, name)],
-                    )
-                  : rules(path.join(folder, name), depth + 1),
-              ),
-            ),
-            Effect.map((found) => found.flat()),
-          );
+    const headOf = Effect.fn("SpaceContextFiles.headOf")(
+      function* (file: string) {
+        // Checked before opening: a pipe would wait for a writer that never comes.
+        if ((yield* fileSystem.stat(file)).type !== "File") return "";
+        const handle = yield* fileSystem.open(file, { flag: "r" });
+        const head = yield* handle.readAlloc(HEAD_BYTES);
+        return Option.isNone(head) ? "" : new TextDecoder().decode(head.value);
+      },
+      Effect.scoped,
+      Effect.orElseSucceed(() => ""),
+    );
+    const rules = Effect.fn("SpaceContextFiles.rules")(function* (top: string) {
+      const found: Array<string> = [];
+      const visited = new Set<string>();
+      // Real folders first, so a linked one never uses up the limits before them.
+      const folders = [{ folder: top, depth: 0 }];
+      const linked: Array<{ readonly folder: string; readonly depth: number }> = [];
+      let scanned = 0;
+      let links = 0;
+      for (;;) {
+        const next = folders.shift() ?? linked.shift();
+        if (next === undefined) break;
+        const real = yield* fileSystem.realPath(next.folder).pipe(Effect.orElseSucceed(() => null));
+        if (real === null || visited.has(real)) continue;
+        visited.add(real);
+        const names = yield* fileSystem
+          .readDirectory(real)
+          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        for (const name of names.toSorted()) {
+          if (scanned >= RULES_SCAN_MAX || found.length >= RULES_MAX) return found.toSorted();
+          scanned += 1;
+          const child = path.join(next.folder, name);
+          const inReal = path.join(real, name);
+          const target = yield* fileSystem.realPath(inReal).pipe(Effect.orElseSucceed(() => null));
+          if (target === null) continue;
+          const isLink = target !== inReal;
+          if (isLink && ++links > RULES_LINKS_MAX) continue;
+          const info = yield* fileSystem.stat(target).pipe(Effect.option);
+          if (Option.isNone(info)) continue;
+          if (info.value.type === "Directory") {
+            if (next.depth < RULES_MAX_DEPTH)
+              (isLink ? linked : folders).push({ folder: child, depth: next.depth + 1 });
+          } else if (info.value.type === "File" && name.endsWith(".md")) {
+            if (!CONDITIONAL_RULE.test(yield* headOf(target))) found.push(child);
+          }
+        }
+      }
+      return found.toSorted();
+    });
 
     const root = path.resolve(cwd);
     const folders = [root];
@@ -75,7 +114,7 @@ export const listClaudeInstructionFiles = Effect.fn("SpaceContextFiles.listClaud
     const files: Array<{ readonly path: string; readonly relativePath: string | null }> = [];
     const seen = new Set<string>();
     for (const file of candidates) {
-      if ((yield* textOf(file)).trim() === "") continue;
+      if ((yield* headOf(file)).trim() === "") continue;
       // The home folder's `.claude/CLAUDE.md` is the user's own, reached twice.
       const real = yield* fileSystem.realPath(file).pipe(Effect.orElseSucceed(() => file));
       if (seen.has(real)) continue;
@@ -122,6 +161,7 @@ export const listReportFiles = Effect.fn("SpaceContextFiles.listReportFiles")(fu
   });
   const titles = new Map<string, string>();
   let scanned = 0;
+  let found = 0;
   const scan: (relative: string, depth: number) => Effect.Effect<void> = Effect.fn(
     "SpaceContextFiles.scan",
   )(function* (relative: string, depth: number) {
@@ -131,11 +171,19 @@ export const listReportFiles = Effect.fn("SpaceContextFiles.listReportFiles")(fu
       .readDirectory(folder)
       .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
     for (const name of names.toSorted()) {
-      if (name.startsWith(".") || name === "node_modules" || scanned >= REPORT_SCAN_MAX) continue;
+      if (scanned >= REPORT_SCAN_MAX || found >= REPORT_FOUND_MAX) return;
       scanned += 1;
+      if (name.startsWith(".") || name === "node_modules") continue;
       const child = `${relative}/${name}`;
-      if (/\.(?:md|html?)$/i.test(name)) titles.set(child, name);
-      else yield* scan(child, depth + 1);
+      if (/\.(?:md|html?)$/i.test(name)) {
+        found += 1;
+        titles.set(child, name);
+        continue;
+      }
+      const info = yield* fileSystem.stat(path.join(folder, name)).pipe(Effect.option);
+      if (Option.isNone(info) || info.value.type !== "Directory") continue;
+      found += 1;
+      yield* scan(child, depth + 1);
     }
   });
   yield* scan(REPORTS_FOLDER, 0);

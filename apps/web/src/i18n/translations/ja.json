@@ -12747,6 +12747,7 @@
   "5b80579b04875d0b": "None yet",
   "6db6491ad27026c9": "Goal",
   "b8abb2fba16bbc30": "Added to every thread",
+  "e2852e232a64ac8e": "Files Claude reads in the Space folder with the default account. A thread in a worktree or on another account may read others.",
   "73a5964f4438ba89": "CLAUDE.md and AGENTS.md in linked repos are not read automatically.",
   "3d938aabbcc783d2": "Nothing saved yet. Agents suggest decisions as they come up in chat.",
   "e79641526dfb0f28": "Repo",

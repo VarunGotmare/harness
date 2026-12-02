@@ -10,6 +10,7 @@ import { environmentCatalog } from "~/connection/catalog";
 import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
+import { isOsJunk } from "./osJunk";
 
 export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
   const [directories, setDirectories] = useState(new Map<string, readonly ProjectEntry[]>());
@@ -60,6 +61,7 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
         if (result._tag === "Success") {
           const children = result.value.entries.filter(
             (entry) =>
+              !(entry.kind === "file" && isOsJunk(entry.path)) &&
               entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))) === directoryPath,
           );
           const listed = listings.current.get(directoryPath);

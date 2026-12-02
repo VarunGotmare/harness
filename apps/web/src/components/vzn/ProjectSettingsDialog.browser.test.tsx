@@ -123,6 +123,24 @@ it("asks before Escape drops unsaved text, and closes one step at a time", async
   expect(onClosed).toHaveBeenCalledOnce();
 });
 
+it("keeps a new line across tabs and asks before closing drops it", async () => {
+  vi.clearAllMocks();
+  memory.text = `- First\n${LONG}\n`;
+  await using _screen = await render(<Harness edit={false} />);
+  const adding = page.getByRole("textbox", { name: "New memory" });
+  await adding.fill("Not saved yet");
+  await page.getByRole("button", { name: "Usage" }).click();
+  await page.getByRole("button", { name: "Memory", exact: true }).click();
+  await expect.element(adding).toHaveValue("Not saved yet");
+  await page.getByRole("button", { name: "Close" }).click();
+  expect(onClosed).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect.element(adding).toHaveValue("Not saved yet");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  expect(onClosed).toHaveBeenCalledOnce();
+});
+
 it("keeps the text but never overwrites when the entry changed underneath", async () => {
   vi.clearAllMocks();
   memory.text = `- First\n${LONG}\n`;

@@ -307,6 +307,8 @@ export function ProjectMemoryList({
   state,
   editor,
   selected,
+  adding,
+  onAddingChange,
   onEditorChange,
   onEditorOpen,
   onEditorClose,
@@ -316,13 +318,15 @@ export function ProjectMemoryList({
   readonly editor: MemoryEditorState | null;
   /** The entry the dialog opened on, shown whole and marked. */
   readonly selected: MemoryEntry | null;
+  /** The new line being typed, kept by the dialog like the editor. */
+  readonly adding: string;
+  readonly onAddingChange: (text: string) => void;
   readonly onEditorChange: (editor: MemoryEditorState) => void;
   readonly onEditorOpen: (editor: MemoryEditorState) => void;
   readonly onEditorClose: () => void;
   readonly onEditorCancel: () => void;
 }) {
   const gt = useGT();
-  const [adding, setAdding] = useState("");
   const lines = state.memory.split("\n");
   const rows = lines.flatMap((line, index) => (line.trim() === "" ? [] : [{ line, index }]));
   const editing =
@@ -341,7 +345,7 @@ export function ProjectMemoryList({
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (adding.trim() === "") return;
-    if (await state.append(adding)) setAdding("");
+    if (await state.append(adding)) onAddingChange("");
   };
   // Where the edited line is now; a line that is gone keeps its editor above the list.
   const editedAt =
@@ -413,7 +417,7 @@ export function ProjectMemoryList({
           value={adding}
           placeholder={gt("Remember something…")}
           aria-label={gt("New memory")}
-          onChange={(event) => setAdding(event.target.value)}
+          onChange={(event) => onAddingChange(event.target.value)}
         />
         <Button
           type="submit"

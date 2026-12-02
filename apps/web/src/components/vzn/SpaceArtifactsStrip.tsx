@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentId,
+  ProjectId,
   type ScopedThreadRef,
   ThreadId,
   type VznArtifact,
@@ -18,7 +19,7 @@ import {
   useArtifactViewerStore,
 } from "../../artifactViewerStore";
 import { cn } from "../../lib/utils";
-import { readProject, readThreadShell } from "../../state/entities";
+import { readProject, readThreadShell, useProject } from "../../state/entities";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "../../timestampFormat";
 import { ArtifactThumbnail } from "../chat/ArtifactTile";
@@ -62,7 +63,6 @@ function useSpaceOutputs(
   environmentId: EnvironmentId,
   projectId: string | null,
   threads: ReadonlyArray<EnvironmentThreadShell> | null,
-  host: EnvironmentThreadShell | undefined,
   hostThreadId: string,
 ) {
   const { artifacts } = useProjectArtifacts(environmentId, projectId);
@@ -71,9 +71,9 @@ function useSpaceOutputs(
   const pinned = useArtifactViewerStore((state) => state.pinned);
   const threadIds = new Set(threads?.map((thread) => String(thread.id)));
   threadIds.add(hostThreadId);
-  // Report paths are from the Space's folder, which a thread in a worktree does not run in.
-  const reportsThread =
-    [host, ...(threads ?? [])].find((thread) => thread?.worktreePath === null)?.id ?? hostThreadId;
+  const root = useProject(
+    projectId === null ? null : scopeProjectRef(environmentId, ProjectId.make(projectId)),
+  )?.workspaceRoot;
   return mergeSpaceOutputs({
     artifacts: artifacts
       // A Space shows everything made in it, also by a thread that is archived or not listed.
@@ -87,9 +87,13 @@ function useSpaceOutputs(
             : hostThreadId,
         ),
       ),
-    reports: reports.map((report) =>
-      reportOutput(report, scopeThreadRef(environmentId, ThreadId.make(reportsThread))),
-    ),
+    // Opened from the Space's folder, never from the copy in a thread's worktree.
+    reports:
+      root === undefined
+        ? []
+        : reports.map((report) =>
+            reportOutput(report, scopeThreadRef(environmentId, ThreadId.make(hostThreadId)), root),
+          ),
     recent,
     pinned,
     threadIds,
@@ -124,7 +128,6 @@ export function useSpaceOutputsForThread(threadRef: ScopedThreadRef): {
     threadRef.environmentId,
     host?.projectId ?? null,
     threads,
-    host,
     String(threadRef.threadId),
   );
   return { threads, outputs };
