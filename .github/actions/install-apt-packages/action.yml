@@ -35,10 +35,10 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/apt-packages/*.deb
-        key: apt-${{ inputs.name }}-v2-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-${{ steps.apt.outputs.week }}
+        key: apt-${{ inputs.name }}-v3-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-${{ steps.apt.outputs.week }}
         restore-keys: |
-          apt-${{ inputs.name }}-v2-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-
-          apt-${{ inputs.name }}-v2-${{ runner.arch }}-
+          apt-${{ inputs.name }}-v3-${{ runner.arch }}-${{ steps.apt.outputs.prefix }}-
+          apt-${{ inputs.name }}-v3-${{ runner.arch }}-
 
     - name: Verify packages
       shell: bash

@@ -43,6 +43,11 @@ const TEST_ONLY_DEPS = {
     "@t3tools/web",
     "t3",
     "@t3tools/provider-cursor",
+    // scripts/lib/ci-shards.test.ts checks every package's tests; these have no other link.
+    "@t3tools/evals",
+    "@t3tools/oxlint-plugin-t3code",
+    "@t3tools/task-cache",
+    "t3code-relay",
   ],
 };
 // The server bundles the web build without importing it.

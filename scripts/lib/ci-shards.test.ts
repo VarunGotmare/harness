@@ -13,10 +13,17 @@ const root = NodePath.resolve(import.meta.dirname, "../..");
 const workflow = NodeFS.readFileSync(NodePath.join(root, ".github/workflows/ci.yml"), "utf8");
 const require = NodeModule.createRequire(import.meta.url);
 
+type Package = { name: string; dir: string; hasTest: boolean };
 const {
+  decide,
   readWorkspace,
 }: {
-  readWorkspace: () => Array<{ name: string; dir: string; hasTest: boolean }>;
+  decide: (
+    files: string[],
+    packages: Package[],
+    full: boolean,
+  ) => { outputs: { test_packages: string } };
+  readWorkspace: () => Package[];
 } = require("../../.github/scripts/ci-changes.cjs");
 const vp = NodePath.join(root, "node_modules/vite-plus/bin/vp");
 
@@ -73,23 +80,6 @@ async function discoveredFiles(directory: string, command: string): Promise<stri
   return found.map(({ file }) => NodePath.relative(root, file).replaceAll("\\", "/"));
 }
 
-const gate = (name: string, parts: string, needed: string) => `test-${name}:
-    name: Test ${name}
-    needs: [changes, ${parts}]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every part to pass
-        env:
-          CHANGES: \${{ needs.changes.result }}
-          NEEDED: \${{ needs.changes.outputs.${needed} }}
-          TESTS: \${{ needs.${parts}.result }}
-        run: |
-          echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
-          [[ "$CHANGES" == success ]] || exit 1
-          [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]`;
-
 describe("CI shards", () => {
   it("runs every server test file in exactly one shard", async () => {
     const block = job("test-server-shard");
@@ -143,18 +133,37 @@ describe("CI shards", () => {
     );
   });
 
-  it("passes a split suite only when every part passed", () => {
-    expect(job("test-packages").trim()).toBe(gate("packages", "test-packages-group", "test"));
-    expect(job("test-server").trim()).toBe(gate("server", "test-server-shard", "test_server"));
+  // Any edit to what decides or runs the tests must show up here: a skipped job, a changed
+  // condition, a fixed shard. After a deliberate one, run this file with -u and review the diff.
+  it("keeps the exact text of every job that decides or runs tests", async () => {
+    const [header = "", body = ""] = workflow.split(/^jobs:\n/m);
+    const jobs = body.split(/^(?= {2}[\w-]+:$)/m);
+    const testJobs = jobs.filter((block) => !block.startsWith("  checks:\n"));
+    await expect([header, ...testJobs].join("\n")).toMatchFileSnapshot("./ci-shards.snapshot.txt");
     expect(workflow).not.toMatch(/continue-on-error|\|\| *true/);
   });
 
-  it("runs the tests in each job", () => {
-    expect(job("test-packages-group")).toContain(
-      'vp run --concurrency-limit 2 "${filters[@]}" test\n',
-    );
-    expect(job("test-web")).toContain("name: Test web\n");
-    expect(job("test-web")).toContain("run: vp run --filter @t3tools/web test\n");
+  it("prints every package when a change affects everything", async () => {
+    const { GROUPS, packagesIn } = require("../../.github/scripts/ci-test-groups.cjs");
+    for (const group of GROUPS) {
+      const { stdout } = await execFile(
+        process.execPath,
+        [".github/scripts/ci-test-groups.cjs", group],
+        { cwd: root, env: { ...process.env, PACKAGES: "" } },
+      );
+      expect(stdout.trim().split(" ")).toEqual(packagesIn(group, [], readWorkspace()));
+    }
+  });
+
+  it("runs on a pull request that changes any package with tests", () => {
+    const packages = readWorkspace();
+    const missed = packages
+      .filter(({ name, hasTest }) => hasTest && name !== "@t3tools/monorepo")
+      .filter(({ dir }) => {
+        const { outputs } = decide([`${dir}/src/new.test.ts`], packages, false);
+        return !outputs.test_packages.split(" ").includes("@t3tools/scripts");
+      });
+    expect(missed.map(({ name }) => name)).toEqual([]);
   });
 
   it("keeps two pull requests under GitHub's 20 jobs at once", () => {

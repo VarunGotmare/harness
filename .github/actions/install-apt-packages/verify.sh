@@ -6,21 +6,23 @@ set -euo pipefail
 dir="$1"
 mode="${2:-}"
 
-# "<file name apt uses> <sha256>" for each package in the index.
+# "<file name apt uses> <sha256>" for each package in the index. Ubuntu names a build for newer
+# processors by its variant, such as amd64v3.
 index="$(mktemp)"
 trap 'rm -f "$index"' EXIT
 apt-cache dumpavail | awk '
   function flush() {
     if (package != "" && sha != "") {
       gsub(/:/, "%3a", version)
-      print package "_" version "_" arch ".deb " sha
+      print package "_" version "_" (variant == "" ? arch : variant) ".deb " sha
     }
-    package = version = arch = sha = ""
+    package = version = arch = variant = sha = ""
   }
   /^$/ { flush() }
   /^Package: / { package = $2 }
   /^Version: / { version = $2 }
   /^Architecture: / { arch = $2 }
+  /^Architecture-Variant: / { variant = $2 }
   /^SHA256: / { sha = $2 }
   END { flush() }
 ' > "$index"
