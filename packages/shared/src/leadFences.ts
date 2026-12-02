@@ -303,12 +303,27 @@ const HTML_BLOCKS: ReadonlyArray<readonly [start: RegExp, end: RegExp | null]> =
 ];
 /** A whole tag on a line of its own also starts one, but not inside a paragraph. */
 const LONE_TAG =
-  /^(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)\s*$/;
+  /^(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)[ \t]*$/;
+/** To the phone any tag with a name that starts like this is HTML of its own. */
+const RAW_START = /^<(?:pre|script|style|textarea)(?![\s>]|$)/i;
+/** Only the web ends a paragraph here. */
+const FRAMESET = /^<\/?frameset(?:[\s/>]|$)/i;
 /** The phone reads HTML from here to a blank line, also in a paragraph. */
 const VIDEO = /^<\/?video(?:[\s/>]|$)/i;
 const MAX_TAG = 1_000;
 /** The row under a table's headings. A table is not a paragraph, but reads like one here. */
 const isTableRule = (text: string) => text.includes("-") && /^[\s|:-]+$/.test(text);
+
+/** The same, as every parser reads it. */
+const isSureRule = (text: string) => {
+  const row = text.split("|").map((cell) => cell.trim());
+  return (
+    /^[ \t|:-]+$/.test(text) &&
+    row.every(
+      (cell, at) => /^:?-+:?$/.test(cell) || (cell === "" && (at === 0 || at === row.length - 1)),
+    )
+  );
+};
 
 /** A link definition, which is not a paragraph. */
 const DEFINITION =
@@ -475,6 +490,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
   let leafStart = 0;
   /** The HTML or paragraph being read, without its markers. */
   let piece: string[] = [];
+  let hasTag = false;
   /** The table's first line in it. */
   let tableAt = -1;
   let secondRule = false;
@@ -510,6 +526,10 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
   const lastDollars = math ? last("$$") : -1;
   const lastBracket = math ? last("\\]") : -1;
 
+  const add = (text: string) => {
+    piece.push(text);
+    hasTag ||= text.includes("<");
+  };
   const endPiece = (inline: boolean, heading: boolean) => {
     if (piece.length === 0) return;
     // A table closes what its cells open.
@@ -523,6 +543,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
     const whole = inline ? withoutCode(piece.join("\n")) : piece.join("\n");
     const text = (tableAt === -1 ? piece : piece.slice(0, tableAt)).join("\n");
     piece = [];
+    hasTag = false;
     tableAt = -1;
     secondRule = false;
     // What is in a list or quote ends with it.
@@ -576,6 +597,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       if (all) {
         const rest = cursor.rest();
         if (leaf.kind === "html") {
+          if (RAW_START.test(rest)) lost = true;
           if (rows && (STARTS_BLOCK.test(rest) || fenceLine(rest).marker !== "")) lost = true;
           // Not every parser reads HTML here, and then this is a fence in a list.
           if (STARTS_BLOCK.test(rest)) listInHtml = true;
@@ -585,7 +607,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
           }
           if (fenceInHtml && cursor.blank()) lost = true;
           const ends = leaf.end === null ? cursor.blank() : leaf.end.test(rest);
-          piece.push(rest);
+          add(rest);
           if (ends) {
             endLeaf(index, true);
             if (cursor.blank()) {
@@ -683,20 +705,26 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
           (lazy || all_(matched)) &&
           !(table && tableAt !== -1 && !lazy)
         ) {
-          piece.push(rest);
+          add(rest);
           // The phone may start HTML here.
+          if (RAW_START.test(rest)) lost = true;
           if (HTML_BLOCKS.some(([start]) => start.test(rest))) lost = true;
           if (VIDEO.test(rest)) muddle = true;
         } else {
           rows = false;
           // To the phone this may still be the paragraph, and HTML starts in it.
           underTable ||= table;
-          if (underTable && HTML_BLOCKS.some(([start]) => start.test(rest))) lost = true;
+          if (
+            underTable &&
+            (RAW_START.test(rest) || HTML_BLOCKS.some(([start]) => start.test(rest)))
+          )
+            lost = true;
           open({ kind: "code" });
         }
         break;
       }
       const marker = rest[0] ?? "";
+      if (RAW_START.test(rest) || FRAMESET.test(rest)) lost = true;
       const sureTable = table && tableAt !== -1 && all_(matched);
       const definition = piece.length === 1 && DEFINITION.test(piece[0]!.slice(0, 400));
       if (definition && /<(?!https?:|mailto:)/i.test(piece[0]!)) lost = true;
@@ -746,7 +774,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
           listInHtml = false;
           fenceInHtml = false;
           open({ kind: "html", end });
-          piece.push(rest);
+          add(rest);
           if (end?.test(end.source === "-->" ? rest.slice(2) : rest)) endLeaf(index, true);
           break;
         }
@@ -768,7 +796,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       const under =
         (isUnderline(rest, "=") && (table || definition || inNoteText)) ||
         (isUnderline(rest, "-") && (inNoteText || (table && containers.length > 0)));
-      if (leaf.kind === "text" && under && piece.some((each) => each.includes("<"))) lost = true;
+      if (leaf.kind === "text" && under && hasTag) lost = true;
       if (leaf.kind === "text" && inNoteText && isUnderline(rest, "-")) underDefinition = true;
       if ((rows || muddle) && (isUnderline(rest, "=") || isUnderline(rest, "-"))) lost = true;
       if (inText && (isUnderline(rest, "-") || isUnderline(rest, "="))) {
@@ -786,7 +814,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
       if (hashes > 0 && hashes < 7 && (rest.length === hashes || isSpace(rest[hashes]))) {
         if (inTable) rows = true;
         open({ kind: "text" });
-        piece.push(rest);
+        add(rest);
         endLeaf(index, false, true);
         break;
       }
@@ -854,7 +882,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
         continue;
       }
       if (leaf.kind !== "text" || (!lazy && !all_(matched))) open({ kind: "text" });
-      piece.push(rest);
+      add(rest);
       // It may be a definition, a heading or words.
       if (
         piece.length === 1 &&
@@ -876,7 +904,7 @@ function scan(lines: ReadonlyArray<string>, math: boolean) {
         if (
           tableAt === -1 &&
           heading !== undefined &&
-          /^[ \t|:-]+$/.test(rest) &&
+          isSureRule(rest) &&
           cells(heading) === cells(rest)
         ) {
           tableAt = piece.length - 2;

@@ -226,7 +226,7 @@ const SECTIONS = [
 ];
 
 const TAGS =
-  "a address article aside audio b blockquote body br button caption center code dd del details dialog div dl dt em fieldset figure font footer form frameset h2 head header hr html i iframe img input kbd li link main marquee math menu nav nobr object ol option p pre q rp rt ruby s section select small span style sub summary svg table tbody td template textarea tfoot th thead title tr tt ul var video x-y".split(
+  "a address article aside audio b blockquote body br button caption center code dd del details dialog div dl dt em fieldset figure font footer form frameset h2 head header hr html i iframe img input kbd li link main marquee math menu nav nobr object ol option p pre q rp rt ruby s section select small span style sub summary svg table tbody td template textarea tfoot th thead title tr tt ul var video x-y PreviewPane StyleProvider ScriptTag TextareaField pre/ script/ style/ textarea/".split(
     " ",
   );
 const SENTENCES = [
@@ -310,6 +310,10 @@ const PIECES = [
   "-|-",
   "    -|-|\n",
   "|-|-|\n",
+  "--- :::\n",
+  "<frameset>x</frameset>\n",
+  "    <pre/>\n",
+  "---\ntitle: x\n---",
   "--|--\n",
   ":-|\n",
   "a | b\n",
