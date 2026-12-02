@@ -10,7 +10,14 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "lucide-react";
-import { Fragment, use, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  use,
+  useId,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 
 import { useOpenLink } from "../../browser/useOpenLink";
 import { observeResize } from "../../lib/observeResize";
@@ -646,8 +653,8 @@ const MAX_LABEL_LINES = 3;
 
 /**
  * A check's name, then the files it was narrowed to. Lines break between names; a name splits only
- * when it is wider than the row by itself. The result floats at the right of the first line, so
- * later lines use the whole row and a narrow card still has room for names.
+ * when it is wider than the row by itself. The result floats at the right of the name's line, or
+ * the next one when both don't fit, so other lines use the whole row.
  */
 function CheckLabel({
   target,
@@ -655,11 +662,13 @@ function CheckLabel({
   children,
 }: {
   readonly target: string | null;
-  /** The counts and run history, at the right of the first line. */
+  /** The counts and run history, at the right of the name when they fit. */
   readonly aside: ReactNode;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
+  const nameId = useId();
+  const labelId = useId();
   const [long, setLong] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // The inner text is never clipped, so its height says whether the label needs folding.
@@ -672,10 +681,12 @@ function CheckLabel({
   };
   return (
     <div className="min-w-0 flex-1 text-foreground/90">
-      <div className={cn(!expanded && "max-h-[3lh] overflow-hidden")} data-check-label>
+      <div id={labelId} className={cn(!expanded && "max-h-[3lh] overflow-hidden")} data-check-label>
         <div ref={measure} className="flow-root">
+          <span id={nameId} className="inline-block max-w-full align-top wrap-anywhere">
+            {children}
+          </span>
           <div className="float-right ml-2.5 flex h-5 items-center gap-2.5">{aside}</div>
-          <span className="inline-block max-w-full align-top wrap-anywhere">{children}</span>
           {target === null ? null : (
             <span className="text-muted-foreground" data-check-target>
               {" · "}
@@ -697,6 +708,8 @@ function CheckLabel({
           type="button"
           className="rounded text-2xs text-muted-foreground hover:text-foreground"
           aria-expanded={expanded}
+          aria-controls={labelId}
+          aria-describedby={nameId}
           onClick={() => setExpanded(!expanded)}
           data-check-files-toggle
         >

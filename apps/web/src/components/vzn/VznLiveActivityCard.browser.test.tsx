@@ -9,7 +9,7 @@ import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { initializeI18n } from "~/i18n/initializeI18n";
 import { render } from "../../../test/render";
@@ -308,8 +308,8 @@ describe("VznLiveActivityCard checks", () => {
     const checks = screen.container.querySelector<HTMLElement>("[data-checks]")!;
     expect(checks.dataset.checks).toBe("done");
     expect(suites(screen.container).map((row) => row.textContent)).toEqual([
-      "3664 passed×3Server tests",
-      "17 passedWeb tests",
+      "Server tests3664 passed×3",
+      "Web tests17 passed",
     ]);
     const more = screen.container.querySelector<HTMLButtonElement>("[data-checks-more]")!;
     expect(more.textContent).toBe("3 more");
@@ -498,6 +498,95 @@ describe("VznLiveActivityCard layout", () => {
     await page.screenshot({
       path: "__screenshots__/checks-wrapped-files.png",
       element: card(screen.container)!,
+    });
+  });
+
+  describe("a row with a link, run history and Show more", () => {
+    const busyRow = {
+      items: [
+        taskList,
+        testRun(webTests(manyFiles), "0 passed | 3 failed"),
+        testRun(webTests(manyFiles), "12 passed | 1 failed"),
+      ],
+      checksUrl: "https://github.com/YuvrajxGarg/harness/pull/75/checks",
+    };
+    const parts = async (container: HTMLElement) => {
+      await open(container);
+      const row = suites(container)[0]!;
+      await expect.poll(() => row.querySelector("[data-check-files-toggle]")).not.toBeNull();
+      return {
+        row,
+        label: row.querySelector<HTMLElement>("[data-check-label]")!,
+        name: row.querySelector<HTMLAnchorElement>("a[data-check-name]")!,
+        counts: row.querySelector<HTMLElement>("[data-check-counts]")!,
+        history: row.querySelector<HTMLButtonElement>("[data-check-history-toggle]")!,
+        more: row.querySelector<HTMLButtonElement>("[data-check-files-toggle]")!,
+      };
+    };
+
+    it("reads and tabs in the order it shows: name, result, files, Show more", async () => {
+      await using _viewport = await roomyViewport();
+      await using screen = await renderCard({ ...busyRow, width: 420 });
+      const { row, name, history, more } = await parts(screen.container);
+      expect(row.textContent).toMatch(/^Web tests12 passed · 1 failed×2 · suite-part-0/);
+      name.focus();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(history);
+      await userEvent.tab();
+      expect(document.activeElement).toBe(more);
+      await userEvent.tab({ shift: true });
+      await userEvent.tab({ shift: true });
+      expect(document.activeElement).toBe(name);
+    });
+
+    it("works with Enter and Space", async () => {
+      openLink.mockClear();
+      await using _viewport = await roomyViewport();
+      await using screen = await renderCard({ ...busyRow, width: 420 });
+      const { row, name, history, more } = await parts(screen.container);
+      for (const key of ["{Enter}", " "]) {
+        more.focus();
+        await userEvent.keyboard(key);
+        await expect.poll(() => more.getAttribute("aria-expanded")).toBe("true");
+        await userEvent.keyboard(key);
+        await expect.poll(() => more.getAttribute("aria-expanded")).toBe("false");
+        history.focus();
+        await userEvent.keyboard(key);
+        await expect.poll(() => row.querySelectorAll("[data-check-run]").length).toBe(2);
+        await userEvent.keyboard(key);
+        await expect.poll(() => row.querySelector("[data-check-run]")).toBeNull();
+      }
+      expect(openLink).not.toHaveBeenCalled();
+      name.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => openLink.mock.calls.length).toBe(1);
+    });
+
+    it("says what Show more opens and for which check", async () => {
+      await using _viewport = await roomyViewport();
+      await using screen = await renderCard({ ...busyRow, width: 420 });
+      const { label, more } = await parts(screen.container);
+      expect(document.getElementById(more.getAttribute("aria-controls")!)).toBe(label);
+      expect(document.getElementById(more.getAttribute("aria-describedby")!)?.textContent).toBe(
+        "Web tests",
+      );
+    });
+
+    it.each([280, 420])("keeps the result on the name's line when it fits: %ipx", async (width) => {
+      await using _viewport = await roomyViewport();
+      await using screen = await renderCard({ ...busyRow, width });
+      const { label, name, counts, history, more } = await parts(screen.container);
+      const box = (element: HTMLElement) => element.getBoundingClientRect();
+      if (width === 280) expect(box(counts).top).toBeGreaterThanOrEqual(box(name).bottom - 4);
+      else expect(box(counts).top).toBeLessThan(box(name).bottom - 4);
+      expect(box(history).right).toBeLessThanOrEqual(box(label).right);
+      expect(box(counts).bottom).toBeLessThanOrEqual(box(label).bottom);
+      expect(box(more).top).toBeGreaterThanOrEqual(box(label).bottom);
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await page.screenshot({
+        path: `__screenshots__/checks-busy-row-${width}.png`,
+        element: card(screen.container)!,
+      });
     });
   });
 });
