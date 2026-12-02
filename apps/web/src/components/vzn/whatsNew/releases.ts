@@ -63,6 +63,35 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.14",
+    steps: [
+      {
+        id: "lean-delegated-threads",
+        icon: UsersIcon,
+        title: msg("Crew threads cost less"),
+        body: msg(
+          "Delegated threads compact sooner, skip claude.ai connectors they don't use, and follow the model and tools in their agent file. Settings > Providers > Claude has a switch to load everything again.",
+        ),
+      },
+      {
+        id: "merged-worktrees-cleanup",
+        icon: GitBranchIcon,
+        title: msg("Merged worktrees clean themselves up"),
+        body: msg(
+          "Worktrees whose pull request has merged, with no unsaved changes, are now removed automatically. You can see each removal, or turn it off, in Settings > Storage.",
+        ),
+      },
+      {
+        id: "space-checklist-unpins",
+        icon: ListChecksIcon,
+        title: msg("Finished checklists step aside"),
+        body: msg(
+          "In a Space's main chat, a progress checklist leaves once every step is done, so the composer has room again.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.13",
     steps: [
       {
