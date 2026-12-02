@@ -62,6 +62,7 @@ async function renderCard(
     finished?: boolean;
     source?: TurnItemSource;
     checksUrl?: string | null;
+    width?: number;
   },
   keepStored = false,
 ) {
@@ -70,7 +71,7 @@ async function renderCard(
   const translations = await getTranslationsSnapshot("en");
   return render(
     <GTProvider locale="en" translations={translations}>
-      <div className="w-[420px] bg-background p-3">
+      <div className="bg-background p-3" style={{ width: props.width ?? 420 }}>
         <VznLiveActivityCard
           items={props.items ?? []}
           fallbackSteps={props.fallbackSteps}
@@ -307,8 +308,8 @@ describe("VznLiveActivityCard checks", () => {
     const checks = screen.container.querySelector<HTMLElement>("[data-checks]")!;
     expect(checks.dataset.checks).toBe("done");
     expect(suites(screen.container).map((row) => row.textContent)).toEqual([
-      "Server tests3664 passed×3",
-      "Web tests17 passed",
+      "3664 passed×3Server tests",
+      "17 passedWeb tests",
     ]);
     const more = screen.container.querySelector<HTMLButtonElement>("[data-checks-more]")!;
     expect(more.textContent).toBe("3 more");
@@ -354,5 +355,149 @@ describe("VznLiveActivityCard check links", () => {
     const name = screen.container.querySelector<HTMLElement>("[data-check-name]")!;
     expect(name.tagName).toBe("SPAN");
     expect(screen.container.querySelector("[data-check-suite] a")).toBeNull();
+  });
+});
+
+describe("VznLiveActivityCard layout", () => {
+  const roomyViewport = async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(800, 900);
+    return {
+      [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight),
+    };
+  };
+  const files = [
+    "artifactViewerStore.test.ts",
+    "ProjectContext.test.ts",
+    "ProjectSettingsDialog.browser.test.tsx",
+    "SpaceArtifactsStrip.browser.test.tsx",
+  ];
+  const longName = `${"AVeryLongUnbrokenName".repeat(6)}.test.ts`;
+  const manyFiles = Array.from({ length: 30 }, (_, index) => `suite-part-${index}.test.ts`);
+  const webTests = (names: ReadonlyArray<string>) =>
+    `cd apps/web && pnpm test ${names.map((name) => `src/${name}`).join(" ")}`;
+  const longTasks = {
+    ...taskList,
+    item: {
+      type: "todo_list",
+      status: "completed",
+      steps: [
+        { id: "1", text: "Tests and dev screenshots ".repeat(8), status: "running" },
+        { id: "2", text: "Unbroken".repeat(30), status: "pending" },
+      ],
+    },
+  } as unknown as OrchestrationV2ProjectedTurnItem;
+  const items = [
+    longTasks,
+    testRun("cd packages/contracts && pnpm test", "40 passed"),
+    testRun(webTests(files), "15 passed | 2 failed"),
+    testRun(webTests(files), "15 passed | 1 failed"),
+    testRun(webTests([longName]), "0 passed | 1 failed"),
+    testRun(webTests(manyFiles), "0 passed | 3 failed"),
+  ];
+  const suites = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLElement>("[data-check-suite]"),
+  ];
+  const suiteWith = (container: HTMLElement, text: string) =>
+    suites(container).find((row) => row.textContent?.includes(text))!;
+  const fileNames = (row: HTMLElement) => [
+    ...row.querySelectorAll<HTMLElement>("[data-check-file]"),
+  ];
+
+  it.each([280, 340, 420, 736])("keeps every row inside a %ipx card", async (width) => {
+    await using _viewport = await roomyViewport();
+    await using screen = await renderCard({ items, width });
+    await open(screen.container);
+    for (const toggle of screen.container.querySelectorAll<HTMLButtonElement>(
+      "[data-check-history-toggle]",
+    )) {
+      toggle.click();
+    }
+    await expect.poll(() => screen.container.querySelector("[data-check-history]")).not.toBeNull();
+    for (const label of screen.container.querySelectorAll<HTMLElement>("[data-check-label]")) {
+      // Nothing is cut off at the side, and the suite's name always shows.
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      expect(
+        label.querySelector("[data-check-name]")!.getBoundingClientRect().bottom,
+      ).toBeLessThanOrEqual(label.getBoundingClientRect().bottom);
+    }
+    const right = card(screen.container)!.getBoundingClientRect().right;
+    for (const element of card(screen.container)!.querySelectorAll<HTMLElement>(
+      "ol, li, section, button, [data-check-counts], [data-check-file]",
+    )) {
+      expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(right);
+    }
+    await page.screenshot({
+      path: `__screenshots__/checks-width-${width}.png`,
+      element: card(screen.container)!,
+    });
+  });
+
+  it("wraps file names between names, under the suite text, beside the counts", async () => {
+    await using _viewport = await roomyViewport();
+    await using screen = await renderCard({ items, width: 560 });
+    await open(screen.container);
+    const row = suiteWith(screen.container, files[0]!);
+    const names = fileNames(row);
+    expect(names.map((name) => name.textContent)).toEqual(files);
+    const tops = new Set(names.map((name) => name.getBoundingClientRect().top));
+    expect(tops.size).toBeGreaterThan(1);
+    // A name that fits on one line is never split.
+    for (const name of names) expect(name.getBoundingClientRect().height).toBeLessThan(30);
+    const suiteName = row.querySelector("[data-check-name]")!.getBoundingClientRect();
+    const lastLine = names.at(-1)!.getBoundingClientRect();
+    const firstOfLastLine = names.find(
+      (name) => name.getBoundingClientRect().top === lastLine.top,
+    )!;
+    expect(firstOfLastLine.getBoundingClientRect().left).toBeCloseTo(suiteName.left, 0);
+    const counts = row.querySelector("[data-check-counts]")!.getBoundingClientRect();
+    expect(counts.top).toBeLessThan(suiteName.bottom);
+    expect(counts.bottom).toBeGreaterThan(suiteName.top);
+    for (const name of names) {
+      const box = name.getBoundingClientRect();
+      if (box.top < counts.bottom) expect(box.right).toBeLessThanOrEqual(counts.left);
+    }
+  });
+
+  it("breaks inside a name only when it is too wide alone", async () => {
+    await using _viewport = await roomyViewport();
+    await using screen = await renderCard({ items, width: 420 });
+    await open(screen.container);
+    const row = suiteWith(screen.container, longName);
+    expect(fileNames(row)[0]!.getBoundingClientRect().height).toBeGreaterThan(30);
+  });
+
+  it("holds a long list to three lines until it is opened", async () => {
+    await using _viewport = await roomyViewport();
+    await using screen = await renderCard({ items, width: 420 });
+    await open(screen.container);
+    const row = suiteWith(screen.container, manyFiles[0]!);
+    const label = row.querySelector<HTMLElement>("[data-check-label]")!;
+    expect(label.clientHeight).toBeLessThanOrEqual(60);
+    await expect.poll(() => row.querySelector("[data-check-files-toggle]")).not.toBeNull();
+    const toggle = row.querySelector<HTMLButtonElement>("[data-check-files-toggle]")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    await expect.poll(() => label.scrollHeight - label.clientHeight).toBeLessThanOrEqual(1);
+    expect(label.clientHeight).toBeGreaterThan(60);
+    const list = row.parentElement!;
+    expect(list.clientHeight).toBeLessThanOrEqual(160);
+    toggle.click();
+    await expect.poll(() => label.clientHeight).toBeLessThanOrEqual(60);
+  });
+
+  it("offers no toggle for a list that fits", async () => {
+    await using _viewport = await roomyViewport();
+    await using screen = await renderCard({
+      items: [taskList, testRun(webTests(files), "15 passed")],
+      width: 736,
+    });
+    await open(screen.container);
+    const row = suiteWith(screen.container, files[0]!);
+    expect(row.querySelector("[data-check-files-toggle]")).toBeNull();
+    await page.screenshot({
+      path: "__screenshots__/checks-wrapped-files.png",
+      element: card(screen.container)!,
+    });
   });
 });

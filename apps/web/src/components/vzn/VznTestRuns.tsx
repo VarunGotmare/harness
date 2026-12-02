@@ -10,9 +10,10 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "lucide-react";
-import { use, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, use, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 import { useOpenLink } from "../../browser/useOpenLink";
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { tickTextContent } from "../../lib/tickTextContent";
 import { useTurnItemDetail } from "../../state/queries";
@@ -79,7 +80,7 @@ function Counts({ card }: { readonly card: TestRunCard }) {
   const gt = useGT();
   if (card.passed === null && card.failed === null) return null;
   return (
-    <span className="shrink-0 text-xs tabular-nums">
+    <span className="shrink-0 text-xs tabular-nums" data-check-counts>
       <span className="text-success">{gt("{passed} passed", { passed: card.passed ?? 0 })}</span>
       {card.failed ? (
         <>
@@ -119,7 +120,7 @@ function TestRunList({
   readonly scope: DetailScope;
 }) {
   return (
-    <ol className="grid gap-0.5">
+    <ol className="grid grid-cols-1 gap-0.5">
       {items.map((projected) => (
         <TestRunLine key={projected.sourceItemId} projected={projected} scope={scope} />
       ))}
@@ -308,7 +309,8 @@ export function VznLiveActivityCard({
         />
       </button>
       {collapsed ? null : (
-        <div className="grid gap-1 pt-1">
+        // `grid-cols-1` lets rows shrink to the card; an implicit column grows to its longest text.
+        <div className="grid grid-cols-1 gap-1 pt-1">
           {activity.steps.length > 0 ? (
             <ChecklistSteps steps={activity.steps} active={!finished} />
           ) : null}
@@ -501,7 +503,7 @@ function ChecksBody({
       </button>
       {collapsed ? null : (
         <>
-          <ol className="grid max-h-40 gap-0.5 overflow-y-auto">
+          <ol className="grid max-h-40 grid-cols-1 gap-0.5 overflow-y-auto">
             {rows.map((row) => (
               <CheckSuiteRow
                 key={row.suite.key}
@@ -557,9 +559,47 @@ function CheckSuiteRow({
       data-check-runs={runs.length}
       data-check-narrowed={row.narrowed ? "" : undefined}
     >
-      <div className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1 text-sm">
-        <StatusIcon status={card.status} />
-        <span className="min-w-0 flex-1 truncate text-foreground/90">
+      <div className="flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-1 text-sm leading-5">
+        <span className="flex h-5 items-center">
+          <StatusIcon status={card.status} />
+        </span>
+        <CheckLabel
+          target={target}
+          aside={
+            <>
+              <Counts card={card} />
+              {repeated ? (
+                <button
+                  type="button"
+                  className="flex h-5 shrink-0 items-center gap-1 rounded-full px-1 hover:bg-accent/50"
+                  aria-expanded={open}
+                  aria-label={gt(
+                    "{count, plural, one {Show {count} run} other {Show {count} runs}}",
+                    {
+                      count: runs.length,
+                    },
+                  )}
+                  onClick={() => setOpen(!open)}
+                  data-check-history-toggle
+                >
+                  <span
+                    aria-hidden
+                    className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums"
+                  >
+                    ×{runs.length}
+                  </span>
+                  <ChevronDownIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3 shrink-0 text-muted-foreground transition-transform",
+                      !open && "-rotate-90",
+                    )}
+                  />
+                </button>
+              ) : null}
+            </>
+          }
+        >
           {checksUrl === null ? (
             <span data-check-name>{name}</span>
           ) : (
@@ -577,43 +617,13 @@ function CheckSuiteRow({
               {name}
             </a>
           )}
-          {target === null ? null : (
-            <span className="text-muted-foreground" data-check-target>
-              {" · "}
-              {target}
-            </span>
-          )}
-        </span>
-        <Counts card={card} />
-        {repeated ? (
-          <button
-            type="button"
-            className="flex shrink-0 items-center gap-1 rounded-full px-1 hover:bg-accent/50"
-            aria-expanded={open}
-            aria-label={gt("{count, plural, one {Show {count} run} other {Show {count} runs}}", {
-              count: runs.length,
-            })}
-            onClick={() => setOpen(!open)}
-            data-check-history-toggle
-          >
-            <span
-              aria-hidden
-              className="rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums"
-            >
-              ×{runs.length}
-            </span>
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-3 shrink-0 text-muted-foreground transition-transform",
-                !open && "-rotate-90",
-              )}
-            />
-          </button>
-        ) : null}
+        </CheckLabel>
       </div>
       {open ? (
-        <ol className="ml-4 grid gap-0.5 border-border/60 border-l pl-1" data-check-history>
+        <ol
+          className="ml-4 grid grid-cols-1 gap-0.5 border-border/60 border-l pl-1"
+          data-check-history
+        >
           {runs
             .map((projected, index) => ({ projected, index }))
             .toReversed()
@@ -628,6 +638,72 @@ function CheckSuiteRow({
         </ol>
       ) : null}
     </li>
+  );
+}
+
+/** A long list of files stops here, the rest behind "Show more". */
+const MAX_LABEL_LINES = 3;
+
+/**
+ * A check's name, then the files it was narrowed to. Lines break between names; a name splits only
+ * when it is wider than the row by itself. The result floats at the right of the first line, so
+ * later lines use the whole row and a narrow card still has room for names.
+ */
+function CheckLabel({
+  target,
+  aside,
+  children,
+}: {
+  readonly target: string | null;
+  /** The counts and run history, at the right of the first line. */
+  readonly aside: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  // The inner text is never clipped, so its height says whether the label needs folding.
+  const measure = (text: HTMLDivElement | null) => {
+    if (text === null) return;
+    return observeResize(text, () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
+      setLong(text.offsetHeight > lineHeight * MAX_LABEL_LINES + 1);
+    });
+  };
+  return (
+    <div className="min-w-0 flex-1 text-foreground/90">
+      <div className={cn(!expanded && "max-h-[3lh] overflow-hidden")} data-check-label>
+        <div ref={measure} className="flow-root">
+          <div className="float-right ml-2.5 flex h-5 items-center gap-2.5">{aside}</div>
+          <span className="inline-block max-w-full align-top wrap-anywhere">{children}</span>
+          {target === null ? null : (
+            <span className="text-muted-foreground" data-check-target>
+              {" · "}
+              {[...target.matchAll(/\S+/g)].map(({ 0: name, index }) => (
+                // A name can repeat, so its place in the text keys it.
+                <Fragment key={index}>
+                  {index > 0 ? " " : null}
+                  <span className="inline-block max-w-full align-top wrap-anywhere" data-check-file>
+                    {name}
+                  </span>
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      {long ? (
+        <button
+          type="button"
+          className="rounded text-2xs text-muted-foreground hover:text-foreground"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          data-check-files-toggle
+        >
+          {expanded ? gt("Show less") : gt("Show more")}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
