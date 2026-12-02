@@ -191,6 +191,7 @@ import {
   type InstructionDigests,
 } from "./ClaudeInstructionRefresh.ts";
 import { crewHandoffGuardHooks, type CrewMember } from "../../claudeAgents/CrewHandoffGuard.ts";
+import { gitHooksGuardHooks } from "../../claudeAgents/GitHooksGuard.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   claudeProgramReader,
@@ -2953,23 +2954,12 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions ||
-    input.onStop !== undefined ||
-    computerUse !== undefined ||
-    crewGuard.length > 0
-      ? {
-          hooks: {
-            ...(deviceInstructions
-              ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
-              : {}),
-            ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
-            ...computerUse?.hooks,
-            ...(crewGuard.length === 0
-              ? {}
-              : { PreToolUse: [...crewGuard, ...(computerUse?.hooks.PreToolUse ?? [])] }),
-          },
-        }
-      : {}),
+    hooks: {
+      ...(deviceInstructions ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] } : {}),
+      ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+      ...computerUse?.hooks,
+      PreToolUse: [...gitHooksGuardHooks(), ...crewGuard, ...(computerUse?.hooks.PreToolUse ?? [])],
+    },
     ...(pluginDirectories.length === 0
       ? {}
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),

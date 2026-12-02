@@ -1317,6 +1317,35 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("gives a new worktree the generated hooks folder core.hooksPath names", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      yield* git(cwd, ["config", "core.hooksPath", ".husky/_"]);
+      yield* fs.writeFileString(path.join(cwd, ".gitignore"), ".husky/_\n");
+      yield* fs.makeDirectory(path.join(cwd, ".husky", "_"), { recursive: true });
+      yield* fs.writeFileString(path.join(cwd, ".husky", "_", "pre-commit"), "#!/bin/sh\n");
+      yield* fs.chmod(path.join(cwd, ".husky", "_", "pre-commit"), 0o755);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "hooks");
+      yield* driver.createWorktree({
+        cwd,
+        path: worktreePath,
+        refName: initialBranch,
+        newRefName: "feature/hooks",
+      });
+      const copied = path.join(worktreePath, ".husky", "_", "pre-commit");
+      assert.equal(yield* fs.readFileString(copied), "#!/bin/sh\n");
+      if (HostProcess.Platform.defaultValue() !== "win32") {
+        assert.equal(((yield* fs.stat(copied)).mode & 0o111) !== 0, true);
+      }
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "preserves a trailing carriage return in the repository root after creation through an alias",
   () =>
