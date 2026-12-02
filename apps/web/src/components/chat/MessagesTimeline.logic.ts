@@ -72,6 +72,7 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { formatTokens } from "@t3tools/shared/usageFormat";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
@@ -641,6 +642,8 @@ type MessagesTimelineRowContent =
       failed?: true;
       /** The provider's reason, when a failed compaction gave one. */
       failure?: string;
+      /** VZN or Claude started this on its own, so it links to the setting that decides when. */
+      tip?: { setting: "size" | "idle"; at?: string };
     }
   | {
       kind: "message";
@@ -2240,9 +2243,34 @@ export function deriveMessagesTimelineRows(
         compaction.status !== "cancelled" &&
         compaction.status !== "interrupted" &&
         !isOrchestrationV2WorkActive(compaction.status);
+      const tip =
+        !compacted || compaction?.type !== "compaction"
+          ? undefined
+          : reason
+            ? ({ setting: "idle" } as const)
+            : compaction.automatic
+              ? {
+                  setting: "size" as const,
+                  ...(compaction.beforeTokenCount === undefined
+                    ? {}
+                    : { at: formatTokens(compaction.beforeTokenCount) }),
+                }
+              : undefined;
+      if (tip) {
+        // Only the latest compaction carries the tip, so a long thread does not repeat it.
+        const previous = nextRows.findLastIndex(
+          (row) => row.kind === "context-compaction" && row.tip !== undefined,
+        );
+        const previousRow = nextRows[previous];
+        if (previousRow?.kind === "context-compaction") {
+          const { tip: _tip, ...rest } = previousRow;
+          nextRows[previous] = rest;
+        }
+      }
       nextRows.push({
         kind: "context-compaction",
         id: timelineEntry.id,
+        ...(tip ? { tip } : {}),
         ...(title ? { title } : {}),
         ...(compacted ? { compacted: true } : {}),
         ...(failed ? { failed: true } : {}),
@@ -3089,7 +3117,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.active === bc.active &&
         a.title === bc.title &&
         a.failed === bc.failed &&
-        a.failure === bc.failure
+        a.failure === bc.failure &&
+        a.tip?.setting === bc.tip?.setting &&
+        a.tip?.at === bc.tip?.at
       );
     }
 

@@ -255,6 +255,17 @@ export const ServerProviderUpdateState = Schema.Struct({
 });
 export type ServerProviderUpdateState = typeof ServerProviderUpdateState.Type;
 
+/**
+ * "default": nothing is configured. "tokens": the user's Claude or provider settings compact at
+ * `at`. "claude": they leave it to Claude. "perModel": they differ by model. "off": auto-compaction
+ * is off, which the sliders do not change.
+ */
+export const ServerClaudeCompaction = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["default", "claude", "perModel", "off"]) }),
+  Schema.Struct({ kind: Schema.Literal("tokens"), at: NonNegativeInt }),
+]);
+export type ServerClaudeCompaction = typeof ServerClaudeCompaction.Type;
+
 export const ServerProvider = Schema.Struct({
   // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,
@@ -267,6 +278,8 @@ export const ServerProvider = Schema.Struct({
   continuation: Schema.optional(ServerProviderContinuation),
   showInteractionModeToggle: Schema.optional(Schema.Boolean),
   reportsContextWindow: Schema.optional(Schema.Boolean),
+  /** What decides when this Claude provider's threads compact while the user's slider is untouched. */
+  claudeCompaction: Schema.optional(ServerClaudeCompaction),
   supportedRuntimeModes: Schema.optional(ForwardCompatibleArray(RuntimeMode)),
   supportsConversationRollback: Schema.optional(Schema.Boolean),
   supportsTextGeneration: Schema.optional(Schema.Boolean),

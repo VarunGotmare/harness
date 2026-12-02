@@ -2616,6 +2616,58 @@ it("renders automatic compaction as one live divider that finishes with its reas
   expect(container.textContent).not.toContain("Compacting before");
 });
 
+it.each([
+  {
+    name: "a full chat",
+    idle: undefined,
+    text: "Compacted at about 600K. Change when this happens",
+    hash: "#when-to-compact",
+  },
+  {
+    name: "an idle chat",
+    idle: "onReturn" as const,
+    text: "Change when this happens",
+    hash: "#compact-idle-threads",
+  },
+])("links the compaction of $name to the setting behind it", async ({ idle, text, hash }) => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const prompt = fixture.visibleTurnItems[3]!;
+  const assistant = fixture.visibleTurnItems[5]!;
+  if (prompt.item.type !== "user_message" || assistant.item.type !== "assistant_message") {
+    throw new Error("Expected streaming fixture messages");
+  }
+  const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: [
+      ...(idle
+        ? [{ ...prompt, item: { ...prompt.item, text: "/compact", idleCompaction: idle } }]
+        : []),
+      {
+        ...assistant,
+        item: {
+          ...assistant.item,
+          type: "compaction" as const,
+          driver: null,
+          status: "completed" as const,
+          beforeTokenCount: 600_000,
+          afterTokenCount: 19_000,
+          ...(idle ? {} : { automatic: true }),
+        },
+      },
+    ],
+    optimisticMessages: [],
+  });
+  await using screen = await renderElement(
+    <MessagesTimeline {...baseProps()} timelineEntries={timelineEntries} />,
+  );
+  const link = screen.getByRole("link", { name: "Change when this happens" });
+  await expect.element(link).toBeVisible();
+  expect(link.element().closest("p")!.textContent).toBe(text);
+  const url = new URL((link.element() as HTMLAnchorElement).href);
+  expect(url.pathname).toBe("/settings/providers");
+  expect(url.hash).toBe(hash);
+});
+
 it("shows an approval's characters that a screen would not draw, and the beginning and end of one too long to show", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();

@@ -779,6 +779,45 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
+  it("links only the latest automatic compaction to the setting for its size", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const compact = fixture.visibleTurnItems.at(-1)!;
+    const rowsFor = (automatic: ReadonlyArray<true | undefined>) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: [
+            ...fixture.visibleTurnItems.slice(0, -1),
+            ...automatic.map((flag, index) => ({
+              ...compact,
+              position: compact.position + index,
+              sourceItemId: TurnItemId.make(`compact-${index}`),
+              item: {
+                ...compact.item,
+                id: TurnItemId.make(`compact-${index}`),
+                type: "compaction" as const,
+                status: "completed" as const,
+                beforeTokenCount: 601_000 + index * 10_000,
+                afterTokenCount: 19_000,
+                ...(flag ? { automatic: flag } : {}),
+              },
+            })),
+          ] as never,
+          optimisticMessages: [],
+        }),
+        isWorking: true,
+        runningRunId: fixture.runId,
+        activeTurnStartedAt: fixture.time(5),
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }).flatMap((row) => (row.kind === "context-compaction" ? [row.tip] : []));
+    expect(rowsFor([undefined])).toEqual([undefined]);
+    expect(rowsFor([true, true, undefined])).toEqual([
+      undefined,
+      { setting: "size", at: "611K" },
+      undefined,
+    ]);
+  });
+
   it("shows each compaction trigger as one live status, then a reasoned token divider", () => {
     const fixture = makeStreamingTimelineFixture();
     const [history0, history1, history2, liveUser, , liveAssistant] = fixture.visibleTurnItems;
