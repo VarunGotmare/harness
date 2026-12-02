@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
@@ -290,6 +291,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === run.id,
           isGuestMessage: context?.guest !== undefined,
+          isCardTap: isCardTapMessageId(run.userMessageId),
           text,
         });
         const title =

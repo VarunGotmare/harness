@@ -103,4 +103,17 @@ describe("threadQueueControlPresentation", () => {
     expect(guest.canEdit).toBe(false);
     expect(guest.canDismiss).toBe(true);
   });
+
+  it("lets a held card tap be removed but not rewritten", () => {
+    const tap = resolveThreadQueueRowControls({
+      busy: false,
+      canPromoteToSteer: false,
+      canSendNow: true,
+      isCardTap: true,
+      text: "I tapped",
+    });
+
+    expect(tap.canEdit).toBe(false);
+    expect(tap.canDismiss).toBe(true);
+  });
 });

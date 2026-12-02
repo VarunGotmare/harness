@@ -82,7 +82,7 @@ vi.mock("../../state/threads", async () => {
           return {
             projection: {
               thread: { id: ref.threadId, activeProviderThreadId: null },
-              runs,
+              runs: runs.map((run) => ({ userMessageId: `message-${run.id}`, ...run })),
               messages: [],
               providerThreads: [],
               providerSessions: [
@@ -116,7 +116,7 @@ type HookResult = ReturnType<typeof useQueuedRunEdit>;
 
 function projection(runs: ReadonlyArray<RunStatus>, messages: ReadonlyArray<unknown>) {
   return {
-    runs,
+    runs: runs.map((run) => ({ userMessageId: `message-${run.id}`, ...run })),
     messages,
     thread: {
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "current-model" },

@@ -885,6 +885,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
         [
           thread(asked, project),
           message(asked, "async-answer:request-1", "user", "use the albatross drive"),
+          message(asked, "card-choice:0:0:n:reply", "user", "I tapped the albatross drive"),
           thread(rewound, project),
           run(rewound, "rolled_back"),
           message(rewound, "rewound-reply", "assistant", "the albatross drive is ready", {

@@ -28,7 +28,7 @@ import { ChecklistSteps, useCardCollapsed } from "../chat/TaskProgressCard";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
 import { TimelineRowCtx, type TurnItemSource } from "../chat/timelineRowContext";
 import { Spinner } from "../ui/spinner";
-import type { ActionStatus } from "./actionCards";
+import type { ActionStatus } from "@t3tools/shared/actionCards";
 import { commandPhraseText } from "./liveStatus";
 import {
   checksStatus,

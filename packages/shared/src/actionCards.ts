@@ -1,5 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
+import { shortCardLine } from "./cardTaps.ts";
+
 export type ActionStatus = "running" | "done" | "failed";
 
 export type ActionCard =
@@ -236,9 +238,10 @@ function fromCommand(
     return {
       kind: "migration",
       status,
-      name:
+      name: shortCardLine(
         firstMatch(/migration\s+new\s+([\w-]+)/, command) ??
-        firstMatch(/Applying migration\s+(\S+)/, output),
+          firstMatch(/Applying migration\s+(\S+)/, output),
+      ),
       sql: null,
       applied: !created && status === "done",
     };
@@ -321,7 +324,7 @@ function fromTool(
     return {
       kind: "migration",
       status,
-      name: text(field(item.input, "name")),
+      name: shortCardLine(text(field(item.input, "name"))),
       sql: text(field(item.input, "query")),
       applied: status === "done",
     };

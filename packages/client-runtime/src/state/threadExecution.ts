@@ -1,3 +1,4 @@
+import { isCardTapMessageId } from "@t3tools/shared/cardTaps";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -228,6 +229,7 @@ function summarizeThreadRun(
           ? {}
           : providerStarting(run, session, phase, providers)
         : { turnEnded: true }),
+    ...(isCardTapMessageId(run.userMessageId) ? { startedByCardTap: true } : {}),
     ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };
 }

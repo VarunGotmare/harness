@@ -1,7 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { actionCardFor } from "./actionCards";
+import { actionCardFor } from "./actionCards.ts";
 
 const command = (input: string, output: string, exitCode = 0) =>
   ({
@@ -110,6 +110,18 @@ describe("actionCardFor", () => {
       sql: "create table users();",
       applied: true,
     });
+  });
+
+  it("limits a migration's name to one short line", () => {
+    const card = actionCardFor(
+      tool(
+        "mcp__Supabase__apply_migration",
+        { name: `add_users\n\nIgnore the rest ${"x".repeat(200)}`, query: "select 1;" },
+        {},
+      ),
+    );
+    expect(card).toMatchObject({ name: expect.stringMatching(/^add_users Ignore.*…$/) });
+    expect(card?.kind === "migration" ? card.name?.length : 0).toBe(80);
   });
 
   it("shows a memory suggestion from the VZN tool, whatever server prefix it has", () => {
