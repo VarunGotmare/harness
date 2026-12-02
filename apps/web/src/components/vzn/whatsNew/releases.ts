@@ -63,6 +63,19 @@ export interface WhatsNewRelease {
  */
 export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
   {
+    version: "0.5.15",
+    steps: [
+      {
+        id: "claude-compaction-sliders",
+        icon: TimerIcon,
+        title: msg("Choose when Claude chats compact"),
+        body: msg(
+          "Claude chats now compact at about 600K tokens by default, so long ones cost less. Settings > Providers > When to compact has a slider each for normal chats, Space main chats and crew task threads.",
+        ),
+      },
+    ],
+  },
+  {
     version: "0.5.14",
     steps: [
       {
