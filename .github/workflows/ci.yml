@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         # The groups in .github/scripts/ci-test-groups.cjs.
-        group: [mobile, rest]
+        group: [mobile, apps, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -92,14 +92,14 @@ jobs:
           save-pnpm-store: "false"
 
       - name: Cache APT packages
-        if: matrix.group == 'rest'
+        if: matrix.group == 'apps'
         uses: ./.github/actions/cache-apt-packages
         with:
           name: libsecret
 
       # The desktop tests compile the Linux libsecret helper.
       - name: Install libsecret headers
-        if: matrix.group == 'rest'
+        if: matrix.group == 'apps'
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev
 
       # An empty list means every package with tests except the server and web, which have

@@ -2,9 +2,12 @@
 const { readWorkspace } = require("./ci-changes.cjs");
 
 const OWN_JOB = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
-// Mobile takes about half the time of all the package tests. "rest" is everything not named here,
-// so a new package always lands in a group.
-const NAMED_GROUPS = { mobile: ["@t3tools/mobile"] };
+// The groups take about the same time. "rest" is everything not named here, so a new package
+// always lands in a group.
+const NAMED_GROUPS = {
+  mobile: ["@t3tools/mobile"],
+  apps: ["@t3tools/client-runtime", "@t3tools/desktop", "t3code-relay"],
+};
 const GROUPS = [...Object.keys(NAMED_GROUPS), "rest"];
 
 /** @param {string[]} selected names the change affects; empty means every package */
