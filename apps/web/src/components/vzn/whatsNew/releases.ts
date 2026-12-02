@@ -70,7 +70,7 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         icon: TimerIcon,
         title: msg("Choose when Claude chats compact"),
         body: msg(
-          "Claude chats now compact at about 600K tokens by default, so long ones cost less. Settings > Providers > When to compact has a slider each for normal chats, Space main chats and crew task threads.",
+          "Normal Claude chats now compact at about 600K tokens by default, so long ones can cost less. Space main chats and crew task threads now wait until about 600K too, instead of about 167K, so they remember more but can use more of your plan. Change each in Settings > Providers > When to compact.",
         ),
       },
     ],
