@@ -42,7 +42,8 @@ describe("parseDelegatedCompletion", () => {
       hasMore: false,
       choices: null,
     });
-    expect(result?.summary).toHaveLength(3);
+    // The report line is the card's pull request link instead.
+    expect(result?.summary).toHaveLength(2);
   });
 
   it("prefers the thread's own task records over the header text", () => {
@@ -159,7 +160,7 @@ describe("parseDelegatedCompletion", () => {
       options: [{ label: "Postgres" }, { label: "SQLite" }],
     });
     expect(result?.body).not.toContain("vzn-choices");
-    expect(result?.summary).toHaveLength(2);
+    expect(result?.summary).toHaveLength(1);
   });
 });
 

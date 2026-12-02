@@ -1,0 +1,191 @@
+import { RELEASE_STEP_IDS } from "@t3tools/shared/leadCards";
+import { describe, expect, it } from "vite-plus/test";
+
+import { liveCardState, releaseSteps } from "./liveCardState";
+import { HEAD, linkFixture } from "./updateCards.test-fixtures";
+
+const read = (
+  link: ReturnType<typeof linkFixture>,
+  review: Parameters<typeof liveCardState>[0]["review"] = null,
+  more: { readonly connected?: boolean; readonly delegated?: boolean } = {},
+) => {
+  const state = liveCardState({ link, review, connected: true, delegated: false, ...more });
+  if (state === null) throw new Error("no state");
+  return state;
+};
+const approve = { verdict: "approve", head: HEAD.slice(0, 10) } as const;
+const counts = { headSha: HEAD, passed: 11, failed: 0, running: 3, total: 14 };
+
+describe("what an agent writes can't improve the card", () => {
+  it("never turns a review green, whatever commit it names", () => {
+    for (const head of [undefined, HEAD, HEAD.slice(0, 7), "ffffffff"]) {
+      const state = read(linkFixture(), { verdict: "approve", ...(head && { head }) });
+      expect(state.status.review).not.toBe("done");
+    }
+    expect(read(linkFixture({ reviewDecision: "approved" })).status.review).toBe("done");
+  });
+
+  it("leaves Merge as it was without the review", () => {
+    for (const snapshot of [
+      {},
+      { reviewDecision: "review-required" },
+      { mergeability: "unknown" },
+      { checksState: "failing" },
+      { checksState: null },
+      { isDraft: true },
+      { mergeability: "conflicting" },
+    ] as const) {
+      const link = linkFixture(snapshot);
+      const without = read(link);
+      const withClaim = read(link, approve);
+      expect(withClaim.merge).toBe(without.merge);
+      expect(withClaim.checks).toEqual(without.checks);
+      expect(withClaim.head).toBe(HEAD);
+    }
+    expect(read(linkFixture({ reviewDecision: "review-required" }), approve).merge).toBe(
+      "needs-review",
+    );
+  });
+
+  it("does not let an approval hide a request for changes on GitHub", () => {
+    const state = read(linkFixture({ reviewDecision: "changes-requested" }), approve);
+    expect(state.review.kind).toBe("github-changes");
+    expect(state.merge).toBe("blocked");
+  });
+
+  it("does not trust a commit it can't compare", () => {
+    expect(read(linkFixture({ headSha: undefined }), approve).review.kind).toBe("unknown-version");
+    expect(read(linkFixture(), { verdict: "approve", head: "abc" }).review.kind).toBe(
+      "unknown-version",
+    );
+    expect(read(linkFixture(), { verdict: "approve", head: "bbbbbbb" })).toMatchObject({
+      review: { kind: "old-version" },
+      merge: "needs-review",
+      next: "review-again",
+      tone: "caution",
+    });
+  });
+
+  it("still turns red on a serious finding, even after an approval", () => {
+    const state = read(linkFixture({ reviewDecision: "approved" }), {
+      verdict: "approve",
+      high: 2,
+      head: HEAD,
+    });
+    expect(state).toMatchObject({ review: { kind: "high", count: 2 }, merge: "blocked" });
+    expect(state.canAskReview).toBe(false);
+  });
+});
+
+describe("checks", () => {
+  it("counts only checks read on the current commit", () => {
+    const now = read(linkFixture({ checksState: "pending" }, { checkCounts: counts }));
+    expect(now.checks).toEqual({ kind: "running", counts });
+    expect(now.next).toBe("checks-running");
+    const moved = read(
+      linkFixture(
+        { checksState: "pending" },
+        { checkCounts: { ...counts, headSha: "b".repeat(40) } },
+      ),
+    );
+    expect(moved.checks).toEqual({ kind: "running", counts: null });
+  });
+
+  it("drops counts that contradict the overall state", () => {
+    expect(read(linkFixture({}, { checkCounts: counts })).checks).toEqual({
+      kind: "passing",
+      counts: null,
+    });
+  });
+
+  it("names a failed check only on the current commit", () => {
+    const failing = { checksState: "failing" } as const;
+    expect(read(linkFixture(failing, { failedChecks: ["web_tests"] }))).toMatchObject({
+      checks: { kind: "failing", failedName: "web_tests" },
+      next: "fix-checks",
+      tone: "bad",
+    });
+    expect(
+      read(linkFixture(failing, { headSha: "b".repeat(40), failedChecks: ["web_tests"] })).checks,
+    ).toMatchObject({ failedName: null });
+  });
+
+  it("works without the new fields an older server lacks", () => {
+    const state = read(linkFixture({ headSha: undefined, checksState: undefined }));
+    expect(state).toMatchObject({ head: null, checks: { kind: "unknown" }, merge: "unknown" });
+    expect(read(linkFixture({ headSha: undefined }, {})).head).toBe(HEAD);
+  });
+});
+
+describe("the card's state", () => {
+  it("has none before the first read", () => {
+    expect(
+      liveCardState({ link: linkFixture(null), review: null, connected: true, delegated: false }),
+    ).toBeNull();
+  });
+
+  it("shows nothing as current while disconnected", () => {
+    expect(read(linkFixture(), null, { connected: false })).toMatchObject({
+      stale: true,
+      status: { checks: "todo" },
+      merge: "unknown-now",
+      next: "reconnect",
+      canAskReview: false,
+    });
+    expect(read(linkFixture({ state: "merged" }), null, { connected: false }).stale).toBe(false);
+  });
+
+  it("leaves review and merge to the lead in a delegated chat", () => {
+    expect(read(linkFixture(), null, { delegated: true })).toMatchObject({
+      merge: "lead-decides",
+      next: "lead",
+      canAskReview: false,
+    });
+  });
+
+  it("finishes a draft before asking for its review", () => {
+    expect(read(linkFixture({ isDraft: true })).next).toBe("finish-draft");
+  });
+
+  it("ends with the pull request", () => {
+    expect(read(linkFixture({ state: "merged" }))).toMatchObject({
+      phase: "merged",
+      next: null,
+      canAskReview: false,
+    });
+    expect(read(linkFixture({ state: "closed" }))).toMatchObject({ phase: "closed", next: null });
+  });
+});
+
+describe("release steps", () => {
+  const steps = [
+    { id: "publish", state: "todo" },
+    { id: "checks", state: "done" },
+    { id: "identity", state: "done" },
+    { id: "notes", state: "done" },
+  ] as const;
+
+  it("keeps its own order and never shows a reported check as a pass", () => {
+    const read = releaseSteps({ state: "progress", steps }, RELEASE_STEP_IDS, null);
+    expect(read.map((step) => [step.id, step.status])).toEqual([
+      ["notes", "done"],
+      ["checks", "said"],
+      ["identity", "said"],
+      ["publish", "todo"],
+    ]);
+  });
+
+  it("follows the pull request's checks over the reported ones", () => {
+    const [, checks] = releaseSteps({ state: "published", steps }, RELEASE_STEP_IDS, {
+      kind: "failing",
+      counts: null,
+      failedName: null,
+    });
+    expect(checks?.status).toBe("bad");
+  });
+
+  it("says when a published release left a step unreported", () => {
+    const last = releaseSteps({ state: "published", steps }, RELEASE_STEP_IDS, null).at(-1);
+    expect(last).toMatchObject({ id: "publish", notReported: true, status: "todo" });
+  });
+});

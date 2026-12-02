@@ -1,4 +1,4 @@
-import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import { leadBlocksToMarkdown, unreadableUpdateMarkdown } from "@t3tools/shared/leadBlocks";
 import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
 
 import { extractStatusBlock } from "./statusList";
@@ -19,20 +19,20 @@ export function extractLeadCards(text: string): {
 } {
   const cards: LeadCard[] = [];
   const rest = text.replace(CARD_BLOCKS, (block, body: string) => {
-    if (cards.length >= MAX_CARDS) return block;
+    if (cards.length >= MAX_CARDS) return unreadableUpdateMarkdown(body) ?? block;
     let parsed: unknown;
     try {
       parsed = JSON.parse(body);
     } catch {
-      return block;
+      return unreadableUpdateMarkdown(body) ?? block;
     }
     const card = decodeLeadCard(parsed);
-    if (card === null) return block;
+    if (card === null) return unreadableUpdateMarkdown(body) ?? block;
     cards.push(card);
     return "";
   });
   return cards.length === 0
-    ? { cards, text }
+    ? { cards, text: rest }
     : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
 }
 

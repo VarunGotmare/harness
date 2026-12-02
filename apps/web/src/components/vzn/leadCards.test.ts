@@ -411,3 +411,16 @@ describe("leadReplyForCopy", () => {
     );
   });
 });
+
+it("shows a bad update card as words, beside the reply's other cards", () => {
+  const { cards, text } = extractLeadCards(
+    [
+      "Hello.",
+      fence({ type: "update", kind: "merged", text: "All passed" }),
+      fence({ type: "stat", items: [{ label: "PRs", value: "4" }] }),
+    ].join("\n"),
+  );
+  expect(cards.map((card) => card.type)).toEqual(["stat"]);
+  expect(text).toContain("Hello.");
+  expect(text).not.toMatch(/[{}]|vzn-card/);
+});

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { BotIcon, ChevronDownIcon, ExternalLinkIcon, MessagesSquareIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import { createContext, use, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -26,6 +26,7 @@ import {
   type DelegateResult,
   type DelegateResultStatus,
 } from "./delegateResults";
+import { PullRequestMention } from "./VznUpdateCards";
 import { useVznAgents } from "./useAgentWorkspace";
 
 const STATUS_TONE: Record<DelegateResultStatus, string> = {
@@ -223,18 +224,7 @@ function DelegateResultCard({ result }: { readonly result: DelegateResult }) {
             />
           </button>
         ) : null}
-        {result.prUrl ? (
-          <a
-            href={result.prUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
-          >
-            <ExternalLinkIcon className="size-3.5" />
-            {view.prNumber ? gt("PR #{number}", { number: view.prNumber }) : gt("Pull request")}
-          </a>
-        ) : null}
-        {view.shortSha ? <code className="text-muted-foreground">{view.shortSha}</code> : null}
+        {result.prUrl ? <PullRequestMention url={result.prUrl} /> : null}
         {childThreadId ? (
           <button
             type="button"

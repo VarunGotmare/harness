@@ -1,3 +1,4 @@
+import { parsePullRequestLine } from "@t3tools/shared/pullRequestLine";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -174,7 +175,9 @@ function resultFromBlock(
   const { choices, text } = inlined
     ? extractDelegateChoices(rawBody.trim())
     : { choices: null, text: "" };
-  const summary = summaryLines(text);
+  // The report line shows as the card's pull request link instead.
+  const shown = parsePullRequestLine(text)?.rest || text;
+  const summary = summaryLines(shown);
   const trimmedTitle = (task?.title ?? headerTitle)?.trim() || null;
   const agentName = trimmedTitle ? (/^\[([^\]]+)\]/.exec(trimmedTitle)?.[1]?.trim() ?? null) : null;
   const status = task !== undefined && isStatus(task.status) ? task.status : headerStatus;
@@ -187,7 +190,7 @@ function resultFromBlock(
     status: isStatus(status) ? status : null,
     body: inlined ? text : null,
     summary,
-    hasMore: inlined && meaningfulLineCount(text) > summary.length,
+    hasMore: inlined && meaningfulLineCount(shown) > summary.length,
     prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]+\/pull\/\d+)/g, text) : null,
     headSha: inlined ? lastMatch(/\bhead\s+`?([0-9a-f]{7,40})\b/gi, text) : null,
     choices,

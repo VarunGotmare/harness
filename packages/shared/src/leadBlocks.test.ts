@@ -207,3 +207,31 @@ describe("review, release and screenshots cards", () => {
     }
   });
 });
+
+describe("update cards and the fields beside them", () => {
+  const read = (body: object) => leadBlocksToMarkdown(fence("vzn-card", body));
+  const update = { type: "update", kind: "fix", text: "Fixed a test" };
+
+  it("read as text and never as raw JSON", () => {
+    expect(read({ ...update, pr: "https://github.com/o/r/pull/7" })).toContain("Fixed a test");
+    for (const bad of [
+      { ...update, kind: "merged" },
+      { ...update, state: "merged" },
+      { ...update, text: "x".repeat(500) },
+      { type: "update" },
+    ]) {
+      const text = read(bad);
+      expect(text).not.toMatch(/[{}]|vzn-card/);
+      expect(text).not.toBe("");
+    }
+  });
+
+  it("drop a bad commit or bad steps but keep the card", () => {
+    const review = { type: "review", reviewer: "a", verdict: "approve", summary: "Fine." };
+    expect(read({ ...review, head: "not-a-sha" })).toBe(read(review));
+    const release = { type: "release", version: "1.0", state: "draft", summary: "Draft." };
+    const step = { id: "checks", state: "done" };
+    expect(read({ ...release, steps: [step, step] })).toBe(read(release));
+    expect(read({ ...release, steps: [step] })).not.toBe(read(release));
+  });
+});

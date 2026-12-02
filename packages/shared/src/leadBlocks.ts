@@ -4,7 +4,7 @@
  * A block that is not valid JSON of a known shape stays as it was.
  */
 
-import { decodeLeadCard, gitHubLinkTarget } from "./leadCards.ts";
+import { decodeLeadCard, gitHubLinkTarget, RELEASE_STEP_IDS } from "./leadCards.ts";
 import { isSafeReportPath, stripHiddenCharacters } from "./leadPaths.ts";
 
 const LEAD_BLOCK =
@@ -51,9 +51,24 @@ const REVIEW_VERDICTS = {
   blocked: "Blocked",
 } as const;
 const RELEASE_STATES = {
+  progress: "In progress",
   draft: "Draft",
   published: "Published",
   failed: "Failed",
+} as const;
+
+const RELEASE_STEP_NAMES = {
+  notes: "Notes",
+  checks: "Checks",
+  draft: "Draft",
+  identity: "Identity",
+  publish: "Publish",
+} as const;
+const RELEASE_STEP_STATES = {
+  todo: "not yet",
+  now: "now",
+  done: "done",
+  failed: "failed",
 } as const;
 
 const PR_URL = /^https:\/\/[^\s/()<>]+\/([^\s()<>]+)\/pull\/(\d+)\/?$/;
@@ -82,6 +97,27 @@ function statusMarkdown(block: Json): string | null {
 
 const text = (value: string) => plain(value, value.length) ?? "";
 
+function pullRequestLine(url: string | undefined): ReadonlyArray<string> {
+  const pr = url === undefined ? null : gitHubLinkTarget(url);
+  return pr === null ? [] : ["", `[${text(pr.repo)}#${pr.name}](${url})`];
+}
+
+/**
+ * What to show for an `update` block that can't be drawn as a card, so its JSON never does: its own
+ * text, else a short note. Null when the block is not an update, whose rules stay their own.
+ */
+export function unreadableUpdateMarkdown(body: string): string | null {
+  if (!/"type"\s*:\s*"update"/.test(body)) return null;
+  const field = /"text"\s*:\s*("(?:[^"\\\r\n]|\\.)*")/.exec(body)?.[1];
+  let value: unknown = null;
+  try {
+    value = field === undefined ? null : JSON.parse(field);
+  } catch {
+    // The note below stands in.
+  }
+  return plain(value, 120) ?? "An update could not be shown.";
+}
+
 function strictCardMarkdown(value: Json): string | null {
   const card = decodeLeadCard(value);
   switch (card?.type) {
@@ -106,11 +142,23 @@ function strictCardMarkdown(value: Json): string | null {
         "Reported by the agent",
         `**Release ${text(card.version)}: ${RELEASE_STATES[card.state]}**`,
         text(card.summary),
+        ...RELEASE_STEP_IDS.flatMap((id) => {
+          const step = card.steps?.find((candidate) => candidate.id === id);
+          if (step === undefined) return [];
+          const note = step.note === undefined ? "" : ` (${text(step.note)})`;
+          return [`- ${RELEASE_STEP_NAMES[id]}: ${RELEASE_STEP_STATES[step.state]}${note}`];
+        }),
         ...(card.changes ?? []).map((change) => `- ${text(change)}`),
+        ...pullRequestLine(card.pr),
         ...(link === null
           ? []
           : ["", `[${link.kind === "release" ? "Open release" : text(link.repo)}](${card.link})`]),
       ].join("\n");
+    }
+    case "update": {
+      const pr = card.pr === undefined ? null : gitHubLinkTarget(card.pr);
+      const link = pr === null ? "" : ` ([${text(pr.repo)}#${pr.name}](${card.pr}))`;
+      return `${text(card.text)}${link}`;
     }
     case "screenshots":
       return [
@@ -166,11 +214,12 @@ function cardMarkdown(card: Json): string | null {
       if (!title || !summary || !isSafeReportPath(card.path)) return null;
       return `**📄 ${title}:** ${summary}\n\`${card.path}\``;
     }
-    // These three follow the web card's own rules, so a block reads as a card here only when it is
+    // These follow the web card's own rules, so a block reads as a card here only when it is
     // one there.
     case "review":
     case "release":
     case "screenshots":
+    case "update":
       return strictCardMarkdown(card);
     default:
       return null;
@@ -192,10 +241,11 @@ export function leadBlocksToMarkdown(
     try {
       parsed = JSON.parse(body);
     } catch {
-      return block;
+      return (fence === "vzn-card" ? unreadableUpdateMarkdown(body) : null) ?? block;
     }
     if (!isObject(parsed)) return block;
-    return (fence === "vzn-status" ? statusMarkdown(parsed) : cardMarkdown(parsed)) ?? block;
+    if (fence === "vzn-status") return statusMarkdown(parsed) ?? block;
+    return cardMarkdown(parsed) ?? unreadableUpdateMarkdown(body) ?? block;
   });
 }
 

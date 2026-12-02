@@ -27,9 +27,10 @@ import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts"
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { extractLeadCards } from "../vzn/leadCards";
 import { extractStatusBlock } from "../vzn/statusList";
-import { VznLeadCards } from "../vzn/VznLeadCards";
+import { splitPullRequestLine } from "../vzn/updateIndex";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
 import { useReportsToLead, VznReplyHoverPill, VznReplyThreadChip } from "../vzn/VznReplyThread";
+import { VznReplyCards } from "../vzn/VznUpdateCards";
 import { VznSentToThreadRow } from "../vzn/VznSentToThreadRow";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -46,12 +47,25 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     ? { status: null, text: rawText }
     : extractStatusBlock(rawText);
   // ...and cards: handoffs, a finished thread, a decision, a few numbers.
-  const { cards, text } = row.message.streaming
+  const { cards, text: withoutCards } = row.message.streaming
     ? { cards: [], text: withoutStatus }
     : extractLeadCards(withoutStatus);
+  // ...and a report line on its pull request, drawn as that pull request's card.
+  const { line, text } = row.message.streaming
+    ? { line: null, text: withoutCards }
+    : splitPullRequestLine(withoutCards);
+  const replyCards =
+    cards.length === 0 && line === null ? null : (
+      <VznReplyCards
+        messageId={row.message.id}
+        createdAt={row.message.createdAt}
+        cards={cards}
+        line={line}
+      />
+    );
   const messageText =
     text ||
-    (row.message.streaming || row.suppressEmptyResponse || status !== null || cards.length > 0
+    (row.message.streaming || row.suppressEmptyResponse || status !== null || replyCards
       ? ""
       : gt("(empty response)"));
   // A delegated child's final reply is the report its lead reads, so it folds like one. A reply
@@ -66,6 +80,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   ) {
     return (
       <div className="min-w-0">
+        {cards.length === 0 && line === null ? null : (
+          <div className="mb-1.5 px-1">
+            <VznReplyCards
+              messageId={row.message.id}
+              createdAt={row.message.createdAt}
+              cards={cards}
+              line={line}
+              updatesOnly
+            />
+          </div>
+        )}
         <VznSentToThreadRow recipientThreadId={lead} text={rawText} />
         <AssistantMessageMeta
           className="mt-1 px-1"
@@ -120,7 +145,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         {status === null ? null : (
           <VznLiveStatusCard entries={status.entries} summary={status.summary} />
         )}
-        {cards.length === 0 ? null : <VznLeadCards cards={cards} />}
+        {replyCards}
         <MessageReactionChips
           messageId={row.message.id}
           reactions={row.message.reactions}

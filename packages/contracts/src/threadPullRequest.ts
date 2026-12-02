@@ -53,6 +53,8 @@ export const ThreadPullRequestSnapshot = Schema.Struct({
   checksState: Schema.optional(Schema.NullOr(PullRequestChecksState)),
   mergeability: Schema.optional(PullRequestMergeability),
   rebaseRequired: Schema.optional(Schema.Boolean),
+  /** The commit the host reported as the head; absent on snapshots saved before it existed. */
+  headSha: Schema.optional(TrimmedNonEmptyString),
 });
 export type ThreadPullRequestSnapshot = typeof ThreadPullRequestSnapshot.Type;
 
@@ -80,6 +82,16 @@ export const ThreadPullRequestKey = Schema.Struct({
   number: PositiveInt,
 });
 export type ThreadPullRequestKey = typeof ThreadPullRequestKey.Type;
+
+/** How many checks finished on one commit, from a full check read; skipped ones don't count. */
+export const ThreadPullRequestCheckCounts = Schema.Struct({
+  headSha: TrimmedNonEmptyString,
+  passed: NonNegativeInt,
+  failed: NonNegativeInt,
+  running: NonNegativeInt,
+  total: NonNegativeInt,
+});
+export type ThreadPullRequestCheckCounts = typeof ThreadPullRequestCheckCounts.Type;
 
 export const ThreadPullRequestWatch = Schema.Struct({
   startedAt: IsoDateTime,
@@ -122,6 +134,8 @@ export const ThreadPullRequestWatch = Schema.Struct({
    * watch keep its thread waiting; absent on watches not read since it existed.
    */
   checksPending: Schema.optional(Schema.Boolean),
+  /** Absent when the last read of this head could not be trusted to show every check. */
+  checkCounts: Schema.optional(ThreadPullRequestCheckCounts),
   /** How long the watch holds its thread. Absent means until every check finished. */
   until: Schema.optional(Schema.Literal("merged")),
 });

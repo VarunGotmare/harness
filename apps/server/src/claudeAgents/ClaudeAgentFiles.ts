@@ -609,8 +609,9 @@ export const LEAD_REPLY_INSTRUCTIONS = [
 - decision: {"type":"needs_you","threadId":"t","question":"…","options":["Merge","Wait"]}, optional link
 - numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]}
 - long details, in a .md or .html project file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"}
-- review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…"}
-- release: {"type":"release","version":"1.2.0","state":"draft|published|failed","summary":"…","changes":["up to 6"],"link":"…"}
+- review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…","head":"sha the reviewer named"}
+- news on work or a pull request: {"type":"update","kind":"building|reviewing|fix|checks|waiting|blocked","text":"one line","pr":"…","threadId":"t","agent":"bob"}. One per pull request, and don't repeat the state it shows live; never write a "PR <url>, head …" line yourself
+- release: {"type":"release","version":"1.2.0","state":"progress|draft|published|failed","summary":"…","changes":["up to 6"],"pr":"…","steps":[{"id":"notes|checks|draft|identity|publish","state":"todo|now|done|failed"}],"link":"…"}
 - 1-4 images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"},{"label":"After","path":"y.png"}]}; path is in t's worktree, else this chat's; prefix another repo's name
 For status, a \`${SPACE_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; parked is finished, awaiting review.`,
   "Merge only with pull_request_merge, never a CLI, and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review.",

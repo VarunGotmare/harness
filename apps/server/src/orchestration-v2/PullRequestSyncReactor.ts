@@ -237,7 +237,20 @@ function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
     ...(summary.checksState === undefined ? {} : { checksState: summary.checksState }),
     ...(summary.mergeability === undefined ? {} : { mergeability: summary.mergeability }),
     ...(summary.rebaseRequired === undefined ? {} : { rebaseRequired: summary.rebaseRequired }),
+    ...(summary.headSha === undefined ? {} : { headSha: summary.headSha }),
   };
+}
+
+// A read that says nothing about the head keeps the saved one only while nothing else moved on.
+function withKnownHead(
+  previous: ThreadPullRequestSnapshot | null,
+  fields: SnapshotFields,
+): SnapshotFields {
+  return fields.headSha === undefined &&
+    previous?.headSha !== undefined &&
+    previous.updatedAt === fields.updatedAt
+    ? { ...fields, headSha: previous.headSha }
+    : fields;
 }
 
 // GitHub briefly returns unknown after base pushes; other hosts may mean a lasting condition.
@@ -457,11 +470,17 @@ export const make = Effect.gen(function* () {
       provider: PullRequestSummary["provider"],
     ) {
       const { thread, link } = entry;
-      const fields = withKnownMergeability(link.snapshot, hostFields, provider);
+      const fields = withKnownHead(
+        link.snapshot,
+        withKnownMergeability(link.snapshot, hostFields, provider),
+      );
       const nextStack = fetchedStack === null ? link.stack : fetchedStack.stack;
       const changed =
         link.snapshot === null ||
         !snapshotFieldsEqual(link.snapshot, fields) ||
+        // Kept out of snapshotFieldsEqual, which also decides whether to read the stack again: the
+        // first read after an update would otherwise ask the host for every linked stack at once.
+        link.snapshot.headSha !== fields.headSha ||
         !stacksEqual(link.stack, nextStack);
       // Persist siblings before terminal snapshots trigger settlement; settled threads get snapshots without new links.
       for (const layer of isUnsettled(thread) ? (fetchedStack?.stack?.layers ?? []) : []) {

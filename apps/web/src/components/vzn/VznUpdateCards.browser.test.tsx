@@ -1,0 +1,368 @@
+import "~/index.css";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { LeadCard } from "@t3tools/shared/leadCards";
+import type { ReactNode } from "react";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../test/render";
+import { TimelineRowCtx } from "../chat/timelineRowContext";
+import { UpdateIndexCtx } from "./UpdateIndexContext";
+import { HEAD, linkFixture, PR_KEY, PR_URL } from "./updateCards.test-fixtures";
+import { buildUpdateIndex, mentionCards, type LineMention, type Mention } from "./updateIndex";
+import { PullRequestMention, VznReplyCards } from "./VznUpdateCards";
+
+const world = vi.hoisted(() => ({
+  link: null as unknown,
+  phase: "connected",
+  lead: null as unknown,
+  bursts: 0,
+}));
+
+vi.mock("../../state/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/entities")>()),
+  useQuietThreadShell: (ref: unknown) =>
+    ref === null ? null : { id: "child", title: "[Bob] Filters", pullRequests: [world.link] },
+}));
+vi.mock("../../state/presentation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/presentation")>()),
+  useEnvironmentPresentation: () => ({ presentation: { connection: { phase: world.phase } } }),
+}));
+vi.mock("./VznReplyThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./VznReplyThread")>()),
+  useReportsToLead: () => world.lead,
+}));
+vi.mock("./ShipMoment", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ShipMoment")>()),
+  shipBurst: () => {
+    world.bursts += 1;
+  },
+}));
+
+const update = (text: string, more: object = {}): LeadCard => ({
+  type: "update",
+  kind: "fix",
+  text,
+  agent: "Bob",
+  pr: PR_URL,
+  ...more,
+});
+const review = (more: object = {}): LeadCard => ({
+  type: "review",
+  reviewer: "Thanos",
+  verdict: "approve",
+  summary: "Read every file.",
+  pr: PR_URL,
+  head: HEAD.slice(0, 10),
+  ...more,
+});
+
+interface Reply {
+  readonly id: string;
+  readonly cards: ReadonlyArray<LeadCard>;
+  readonly line?: LineMention;
+}
+
+const onSendAppMessage = vi.fn(async (_message: string) => undefined);
+const openPullRequest = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+const showLiveCard = vi.fn();
+
+function Chat(props: {
+  readonly replies: ReadonlyArray<Reply>;
+  readonly linked?: boolean;
+  readonly width?: number;
+  readonly children?: ReactNode;
+}) {
+  const ctx = {
+    threadRef: scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("lead")),
+    activeThreadEnvironmentId: EnvironmentId.make("env"),
+    timestampFormat: "24-hour",
+    onSendAppMessage,
+    openPullRequest,
+    findActive: false,
+  } as unknown as Parameters<typeof TimelineRowCtx.Provider>[0]["value"];
+  const mentions: Mention[] = props.replies.flatMap((reply, index) =>
+    mentionCards(reply.cards, reply.line ?? null).map((card) => ({
+      messageId: reply.id,
+      at: `2026-12-01T10:0${index}:00.000Z`,
+      card,
+    })),
+  );
+  const index = buildUpdateIndex(
+    mentions,
+    { anchors: props.linked === false ? [] : [[PR_KEY, "child"]], tasks: [] },
+    "lead",
+  );
+  return (
+    <TimelineRowCtx.Provider value={ctx}>
+      <UpdateIndexCtx value={{ index, showLiveCard }}>
+        <div
+          className="grid gap-4 bg-background p-4 text-foreground"
+          style={{ width: props.width ?? 640 }}
+          data-testid="chat"
+        >
+          {props.replies.map((reply) => (
+            <div key={reply.id} data-reply={reply.id}>
+              <VznReplyCards
+                messageId={reply.id}
+                createdAt="2026-12-01T10:00:00.000Z"
+                cards={reply.cards}
+                line={reply.line ?? null}
+              />
+            </div>
+          ))}
+          {props.children}
+        </div>
+      </UpdateIndexCtx>
+    </TimelineRowCtx.Provider>
+  );
+}
+
+/** Called first in each test, so none sees another's link. */
+function freshWorld() {
+  Object.assign(world, { link: linkFixture(), phase: "connected", lead: null, bursts: 0 });
+}
+
+const live = () => document.querySelector<HTMLElement>("[data-live-card]");
+const step = (id: string) => live()?.querySelector<HTMLElement>(`[data-step="${id}"]`);
+const one = (cards: ReadonlyArray<LeadCard>): ReadonlyArray<Reply> => [{ id: "m1", cards }];
+
+it("draws one live card, in the newest reply, and one line in the older ones", async () => {
+  freshWorld();
+  await using screen = await render(
+    <Chat
+      replies={[
+        { id: "m1", cards: [update("Opened it")] },
+        { id: "m2", cards: [update("Fixed a failing test", { kind: "checks" })] },
+        { id: "m3", cards: [review()] },
+      ]}
+    />,
+  );
+  expect(document.querySelectorAll("[data-live-card]")).toHaveLength(1);
+  expect(document.querySelector('[data-reply="m3"] [data-live-card]')).not.toBeNull();
+  expect(document.querySelectorAll("[data-update-mention]")).toHaveLength(2);
+  await screen.getByRole("button", { name: /Opened it/ }).click();
+  expect(showLiveCard).toHaveBeenCalledWith(PR_KEY);
+  expect(live()?.textContent).toContain("app #84");
+
+  const toggle = screen.getByRole("button", { name: "3 updates" });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(live()?.textContent).toContain("Fixed a failing test");
+});
+
+it("never shows an agent's review as an approval, and has no way to merge", async () => {
+  freshWorld();
+  await using _screen = await render(<Chat replies={one([review()])} />);
+  expect(step("review")?.dataset.stepStatus).toBe("said");
+  expect(step("review")?.textContent).toContain("Thanos says this version looks good");
+  expect(step("review")?.textContent).toContain("Not a GitHub approval");
+  const buttons = [...document.querySelectorAll("[data-live-card] button, [data-live-card] a")];
+  expect(buttons.some((button) => /merge/i.test(button.textContent ?? ""))).toBe(false);
+});
+
+it("says when the pull request moved past the review", async () => {
+  freshWorld();
+  await using _screen = await render(<Chat replies={one([review({ head: "bbbbbbb1" })])} />);
+  expect(step("review")?.textContent).toContain("New version since review");
+  expect(step("merge")?.textContent).toContain("Needs a review");
+});
+
+it("asks for a review with the existing message and opens the pull request", async () => {
+  freshWorld();
+  await using screen = await render(<Chat replies={one([update("Opened it")])} />);
+  await screen.getByRole("link", { name: "Open" }).click();
+  expect(openPullRequest.mock.calls.at(-1)).toMatchObject([{}, PR_URL]);
+  await screen.getByRole("button", { name: "Review" }).click();
+  expect(onSendAppMessage).toHaveBeenLastCalledWith(expect.stringContaining(PR_URL));
+});
+
+it("draws running checks, and many of them as one bar", async () => {
+  freshWorld();
+  world.link = linkFixture(
+    { checksState: "pending" },
+    { checkCounts: { headSha: HEAD, passed: 11, failed: 0, running: 3, total: 14 } },
+  );
+  await using screen = await render(<Chat replies={one([update("Pushed")])} />);
+  expect(step("checks")?.textContent).toContain("11 of 14 passed");
+  expect(step("checks")?.querySelector("[data-check-bar]")?.children).toHaveLength(14);
+  expect(live()?.textContent).toContain("3 checks to finish");
+  world.link = linkFixture(
+    { checksState: "pending" },
+    { checkCounts: { headSha: HEAD, passed: 90, failed: 0, running: 30, total: 120 } },
+  );
+  await screen.rerender(<Chat replies={one([update("Pushed ")])} />);
+  expect(step("checks")?.querySelector("[data-check-bar]")?.children).toHaveLength(2);
+});
+
+it("announces a failed check once, not on first sight", async () => {
+  freshWorld();
+  world.link = linkFixture({ checksState: "pending" });
+  await using screen = await render(<Chat replies={one([update("Pushed")])} />);
+  const status = () => live()?.querySelector('[role="status"]')?.textContent;
+  expect(status()).toBe("");
+  world.link = linkFixture({ checksState: "failing" }, { failedChecks: ["web_tests"] });
+  await screen.rerender(<Chat replies={one([update("Pushed ")])} />);
+  expect(status()).toContain("a check failed");
+  expect(step("checks")?.textContent).toContain("web_tests failed");
+  expect(step("checks")?.getAttribute("aria-current")).toBe("step");
+});
+
+it("celebrates only a merge it saw happen", async () => {
+  freshWorld();
+  await using screen = await render(<Chat replies={one([update("Ready")])} />);
+  expect(world.bursts).toBe(0);
+  world.link = linkFixture({ state: "merged", mergedAt: "2026-12-01T10:42:00.000Z" });
+  await screen.rerender(<Chat replies={one([update("Ready ")])} />);
+  expect(world.bursts).toBe(1);
+  expect(step("build") ?? null).toBeNull();
+  await screen.unmount();
+  await using _again = await render(<Chat replies={one([update("Ready")])} />);
+  expect(world.bursts).toBe(1);
+});
+
+it("shows last known facts plainly while disconnected", async () => {
+  freshWorld();
+  world.phase = "connecting";
+  await using _screen = await render(<Chat replies={one([update("Pushed")])} />);
+  expect(live()?.dataset.liveState).toBe("stale");
+  expect(live()?.textContent).toContain("Last known state");
+  expect(step("checks")?.dataset.stepStatus).toBe("todo");
+  expect(step("merge")?.textContent).toContain("Unknown now");
+});
+
+it("claims nothing about a pull request that is not linked", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat linked={false} replies={one([update("All 14 checks passed")])} />,
+  );
+  expect(live()?.dataset.liveState).toBe("unlinked");
+  expect(live()?.textContent).toContain('Agent said: "All 14 checks passed"');
+  expect(document.querySelector("[data-step]")).toBeNull();
+});
+
+it("waits for the first read, then says it has not happened", async () => {
+  freshWorld();
+  world.link = { ...linkFixture(null), linkedAt: "2999-01-01T00:00:00.000Z" };
+  await using screen = await render(<Chat replies={one([update("Opened")])} />);
+  expect(live()?.dataset.liveState).toBe("loading");
+  await screen.unmount();
+  world.link = linkFixture(null);
+  await using _late = await render(<Chat replies={one([update("Opened")])} />);
+  expect(live()?.dataset.liveState).toBe("not-read");
+});
+
+it("turns the report line into the card and leaves merging to the lead in a delegated chat", async () => {
+  freshWorld();
+  world.lead = { id: "lead" };
+  await using _screen = await render(
+    <Chat
+      replies={[
+        {
+          id: "m1",
+          cards: [],
+          line: { type: "line", pr: PR_URL, text: "all checks passed, approved" },
+        },
+      ]}
+    />,
+  );
+  expect(step("review")?.textContent).toContain("Not reported here");
+  expect(step("merge")?.textContent).toContain("Lead decides");
+  expect(live()?.textContent).not.toContain("all checks passed, approved");
+});
+
+it("shows a task without a pull request and a release's steps", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat
+      replies={[
+        {
+          id: "m1",
+          cards: [
+            { type: "update", kind: "building", text: "Writing the parser", task: "Tidy cards" },
+            {
+              type: "release",
+              version: "0.6.2",
+              state: "progress",
+              summary: "Live update cards.",
+              pr: PR_URL,
+              steps: [
+                { id: "notes", state: "done" },
+                { id: "checks", state: "done" },
+                { id: "draft", state: "now" },
+                { id: "publish", state: "todo" },
+              ],
+            },
+          ],
+        },
+      ]}
+    />,
+  );
+  const text = document.body.textContent ?? "";
+  expect(text).toContain("No pull request yet");
+  expect(text).toContain("Steps reported by the agent");
+  expect(text).toContain("Checks live from #84");
+  expect(text).toContain("Passing");
+});
+
+it("keeps a serious finding's own card", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat replies={one([review({ verdict: "changes", high: 1, summary: "Leaks a token" })])} />,
+  );
+  expect(step("review")?.dataset.stepStatus).toBe("bad");
+  expect(document.querySelector('[data-lead-card="review"]')).not.toBeNull();
+});
+
+it("points a delegated result at the live card", async () => {
+  freshWorld();
+  await using screen = await render(
+    <Chat replies={one([update("Opened it")])}>
+      <PullRequestMention url={PR_URL} />
+    </Chat>,
+  );
+  showLiveCard.mockClear();
+  await screen.getByRole("link", { name: /Show card/ }).click();
+  expect(showLiveCard).toHaveBeenCalledWith(PR_KEY);
+});
+
+it.each([
+  [300, "light"],
+  [375, "dark"],
+  [640, "dark"],
+] as const)("fits %i px in %s mode", async (width, theme) => {
+  freshWorld();
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  try {
+    world.link = linkFixture(
+      {
+        title: `Averylongunbrokenwordinthetitle${"x".repeat(60)} and more`,
+        baseBranch: "release/a-very-long-branch-name-that-goes-on-and-on",
+        mergeability: "conflicting",
+        checksState: "pending",
+      },
+      { checkCounts: { headSha: HEAD, passed: 11, failed: 0, running: 3, total: 14 } },
+    );
+    await using _screen = await render(
+      <Chat
+        width={width}
+        replies={[
+          { id: "m1", cards: [update("Opened it with a very long explanation of what it does")] },
+          { id: "m2", cards: [review({ head: "bbbbbbb1" })] },
+        ]}
+      />,
+    );
+    const chat = document.querySelector<HTMLElement>('[data-testid="chat"]');
+    expect(chat?.scrollWidth).toBe(chat?.clientWidth);
+    const card = live();
+    expect(card?.scrollWidth).toBeLessThanOrEqual(card?.clientWidth ?? 0);
+    for (const element of card?.querySelectorAll("*") ?? []) {
+      expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(
+        (card?.getBoundingClientRect().right ?? 0) + 1,
+      );
+    }
+  } finally {
+    document.documentElement.classList.remove("dark");
+  }
+});

@@ -3,6 +3,7 @@ import type {
   PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
+  ThreadPullRequestCheckCounts,
   ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +50,28 @@ function isReviewAcknowledgement(remark: PullRequestComment): boolean {
       remark.body.slice(0, 1_000),
     )
   );
+}
+
+/**
+ * How far the checks on one commit are. Hosts list a check once per name with its latest run, so
+ * each listed check counts once. One waiting on a person is still running.
+ */
+function checkCountsOf(
+  headSha: string,
+  checks: ReadonlyArray<PullRequestCheck>,
+): ThreadPullRequestCheckCounts {
+  const counted = checks.filter((check) => check.status !== "skipped");
+  const failed = counted.filter(isFailedCheck).length;
+  const running = counted.filter(
+    (check) => check.status === "pending" || check.status === "action-required",
+  ).length;
+  return {
+    headSha,
+    passed: counted.length - failed - running,
+    failed,
+    running,
+    total: counted.length,
+  };
 }
 
 export function evaluatePullRequestWatch(
@@ -219,6 +242,17 @@ export function evaluatePullRequestWatch(
     checksPending = true;
   }
 
+  // Counts name the commit they are for, so a read without one has none to save. An empty read can
+  // be a failed one and keeps the last counts for this head; a partial read drops them.
+  const checkCounts =
+    detail.headSha === undefined || unread
+      ? undefined
+      : checks.length > 0
+        ? checkCountsOf(detail.headSha, checks)
+        : headMoved
+          ? undefined
+          : watch.checkCounts;
+
   const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
   const through = Date.parse(watch.remarksThrough);
   const activeAt = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
@@ -298,6 +332,7 @@ export function evaluatePullRequestWatch(
         }),
       checksAwaitedSince,
       checksPending,
+      ...(checkCounts !== undefined && { checkCounts }),
       ...(watch.until !== undefined && { until: watch.until }),
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,

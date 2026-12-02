@@ -36,6 +36,7 @@ import {
 } from "./leadCards";
 import { shipBurst } from "./ShipMoment";
 import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
+import { VznReleaseSteps } from "./VznReleaseSteps";
 import { useVznAgents } from "./useAgentWorkspace";
 
 const CARD = "animate-step-in rounded-xl border border-border/70 bg-card/60 px-3.5 py-3";
@@ -64,14 +65,23 @@ export function VznLeadCards(props: { readonly cards: ReadonlyArray<LeadCard> })
             return <ReleaseCard key={key} card={card} />;
           case "screenshots":
             return <ScreenshotsCard key={key} card={card} />;
+          // VznReplyCards draws these, one per pull request or task.
+          case "update":
+            return null;
         }
       })}
     </div>
   );
 }
 
+/** A crew member's own name for what an agent called it. */
+export function useAgentName() {
+  const { agents } = useVznAgents();
+  return (name: string) => crewHandoffFor(`[${name}] .`, agents)?.agent.label ?? name;
+}
+
 /** Sends a button's message into the lead's chat, as the person. */
-function useSend() {
+export function useSend() {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
   const [sent, setSent] = useState<string | null>(null);
@@ -398,7 +408,12 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
   );
 }
 
-const RELEASE_BADGE = { draft: "secondary", published: "success", failed: "error" } as const;
+const RELEASE_BADGE = {
+  progress: "secondary",
+  draft: "secondary",
+  published: "success",
+  failed: "error",
+} as const;
 const COLLAPSED_CHANGES = 2;
 
 function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release" }> }) {
@@ -406,6 +421,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
   const [expanded, setExpanded] = useState(false);
   const { version, state, summary, changes = [], link } = props.card;
   const stateLabel = {
+    progress: gt("In progress", { $context: "release state" }),
     draft: gt("Draft", { $context: "release state" }),
     published: gt("Published", { $context: "release state" }),
     failed: gt("Failed", { $context: "release state" }),
@@ -413,7 +429,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
   const collapsible = changes.length > COLLAPSED_CHANGES + 1;
   const shown = collapsible && !expanded ? changes.slice(0, COLLAPSED_CHANGES) : changes;
   return (
-    <article className={CARD} data-lead-card="release">
+    <article className={cn(CARD, "@container")} data-lead-card="release">
       <p className="mb-2 text-muted-foreground text-xs">{gt("Reported by the agent")}</p>
       <div className="flex min-w-0 items-center gap-2">
         <RocketIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -425,6 +441,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
         </Badge>
       </div>
       <p className="mt-1.5 text-sm">{summary}</p>
+      <VznReleaseSteps card={props.card} />
       {shown.length === 0 ? null : (
         <ul className="mt-1.5 grid list-disc gap-0.5 ps-4 text-muted-foreground text-xs">
           {[...new Set(shown)].map((change) => (
@@ -444,6 +461,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
             : gt("Show all {count} changes", { count: changes.length })}
         </button>
       ) : null}
+      {props.card.pr === undefined ? null : <GitHubLinkRow url={props.card.pr} />}
       {link === undefined ? null : <GitHubLinkRow url={link} />}
     </article>
   );

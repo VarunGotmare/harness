@@ -101,6 +101,42 @@ ${status}
 </details>`;
 
 describe("evaluatePullRequestWatch", () => {
+  it("counts the checks on the head it read and drops counts it cannot trust", () => {
+    const mixed = detail({
+      checks: [
+        check("lint", "success"),
+        check("docs", "neutral"),
+        check("test", "failure"),
+        check("e2e", "cancelled"),
+        check("build", "pending"),
+        check("deploy", "action-required"),
+        check("windows", "skipped"),
+      ],
+    });
+    const first = evaluatePullRequestWatch(watch(), mixed, noRemarks).next;
+    assert.deepEqual(first.checkCounts, {
+      headSha: "aaaaaaaaaa",
+      passed: 2,
+      failed: 2,
+      running: 2,
+      total: 6,
+    });
+    // An empty read can be a failed one, so it keeps the counts for the same head only.
+    const empty = { checks: [] };
+    assert.deepEqual(
+      evaluatePullRequestWatch(first, detail(empty), noRemarks).next.checkCounts,
+      first.checkCounts,
+    );
+    const moved = detail({ ...empty, headSha: "bbbbbbbbbb" });
+    assert.notProperty(evaluatePullRequestWatch(first, moved, noRemarks).next, "checkCounts");
+    const partial = detail({
+      checks: [check("lint", "success"), { ...check("workflow", "pending"), placeholder: true }],
+    });
+    assert.notProperty(evaluatePullRequestWatch(first, partial, noRemarks).next, "checkCounts");
+    const headless = detail({ headSha: undefined });
+    assert.notProperty(evaluatePullRequestWatch(first, headless, noRemarks).next, "checkCounts");
+  });
+
   it.each(["pending", "success"] as const)(
     "reports a required rebase once with %s CI",
     (status) => {

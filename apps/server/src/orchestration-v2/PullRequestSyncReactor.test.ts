@@ -869,6 +869,44 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
+  it.effect("saves the head commit, and the first one costs no stack read", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const heads = yield* Ref.make<ReadonlyArray<string | undefined>>(["aaaaaaa1", undefined]);
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([
+          makeThread("one", { pullRequests: [makeLink(42, { mergeability: "mergeable" })] }),
+        ]),
+        summary: (input) =>
+          Ref.modify(heads, ([next, ...rest]) => [
+            makeSummary(input, {
+              mergeability: "mergeable",
+              ...(next === undefined ? {} : { headSha: next }),
+            }),
+            rest,
+          ]),
+      });
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        const first = yield* Ref.get(fixture.syncCommands);
+        assert.deepStrictEqual(
+          first.map((command) => command.snapshot.headSha),
+          ["aaaaaaa1"],
+        );
+        assert.strictEqual((yield* Ref.get(fixture.stackCalls)).length, 0);
+        yield* applyRecordedSyncs(fixture);
+
+        // A later read without a head keeps the saved one instead of dispatching it away.
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
+        assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 1);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("keeps the known mergeability while the host recomputes it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
