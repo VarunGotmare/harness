@@ -3959,6 +3959,7 @@ export default function ChatView(props: ChatViewProps) {
                         items={liveActivity.items}
                         fallbackSteps={liveActivity.fallbackSteps}
                         finished={!isWorking}
+                        completed={activeLatestRun?.status === "completed"}
                         unpinWhenDone={spaceHome}
                         onFocusLost={spaceHome ? focusComposerAfterUnpin : undefined}
                         startedAt={activeWorkStartedAt ?? null}

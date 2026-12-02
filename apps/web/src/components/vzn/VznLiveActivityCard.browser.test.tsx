@@ -58,6 +58,7 @@ interface CardProps {
   items?: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
   fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep>;
   finished?: boolean;
+  completed?: boolean;
   unpinWhenDone?: boolean;
   onFocusLost?: () => void;
   source?: TurnItemSource;
@@ -75,6 +76,7 @@ async function cardElement(props: CardProps) {
           items={props.items ?? []}
           fallbackSteps={props.fallbackSteps}
           finished={props.finished ?? false}
+          completed={props.completed ?? false}
           unpinWhenDone={props.unpinWhenDone ?? false}
           onFocusLost={props.onFocusLost}
           startedAt={null}
@@ -209,6 +211,19 @@ describe("VznLiveActivityCard in a Space's own chat", () => {
     });
     expect(screen.container.textContent).toContain("1 of 2 steps done");
   });
+
+  it.each([true, false])(
+    "drops a progress fallback only if the turn completed: %s",
+    async (completed) => {
+      await using screen = await renderCard({
+        fallbackSteps: progressChecklistSteps(progressLines, true),
+        finished: true,
+        completed,
+        unpinWhenDone: true,
+      });
+      expect(card(screen.container) === null).toBe(completed);
+    },
+  );
 
   it("goes once the turn settles, hands focus on, and pins the next list", async () => {
     const onFocusLost = vi.fn();

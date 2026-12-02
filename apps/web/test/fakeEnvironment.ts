@@ -247,6 +247,23 @@ export function todoListItem(
   } satisfies OrchestrationV2TurnItem;
 }
 
+/** The row a finished background task leaves when it starts a turn. */
+export function backgroundTaskNotificationItem(
+  threadId: ThreadId,
+  runId: RunId,
+  id: string,
+  ordinal: number,
+  summary: string,
+) {
+  return {
+    ...base(threadId, runId, id, ordinal),
+    type: "notification",
+    source: { kind: "background_task" },
+    outcome: "completed",
+    summary,
+  } satisfies OrchestrationV2TurnItem;
+}
+
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;

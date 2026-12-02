@@ -231,6 +231,7 @@ export function VznLiveActivityCard({
   items,
   fallbackSteps,
   finished = false,
+  completed = false,
   unpinWhenDone = false,
   onFocusLost,
   startedAt,
@@ -244,7 +245,12 @@ export function VznLiveActivityCard({
   readonly fallbackSteps?: ReadonlyArray<OrchestrationV2PlanStep> | undefined;
   /** The turn has ended: the card shows its final checklist without a spinner. */
   readonly finished?: boolean;
-  /** Take the card away once the turn has ended with every step done. */
+  /** The turn ended on its own: it did not fail and was not stopped. */
+  readonly completed?: boolean;
+  /**
+   * Take the card away once the turn has ended with every step done. A fallback list marks every
+   * step done at any end, so its turn must also have completed.
+   */
   readonly unpinWhenDone?: boolean;
   /** The card went away while it held keyboard focus, and nothing else has taken it. */
   readonly onFocusLost?: (() => void) | undefined;
@@ -270,7 +276,8 @@ export function VznLiveActivityCard({
   // An ended turn keeps its card only for the record of its steps.
   if (finished && activity.steps.length === 0) return null;
   const done = activity.steps.filter((step) => step.status === "completed").length;
-  if (finished && unpinWhenDone && done === activity.steps.length) return null;
+  const reallyDone = done === activity.steps.length && (completed || !activity.fallback);
+  if (finished && unpinWhenDone && reallyDone) return null;
   const scope = { environmentId, source };
   const testItems = items.filter((projected) => testRunCard(projected.item) !== null);
   const latestTest = testItems.at(-1);
