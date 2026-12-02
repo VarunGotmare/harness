@@ -8317,9 +8317,28 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       tags: ["vzn:coordinator"],
       leads: true,
     },
+    { name: "a custom lead's chat", title: "Plan it", tags: ["agent:nova"], leads: true },
     { name: "an ordinary chat", title: "Fix it", tags: [], leads: false },
   ])("gives $name the lead cards it has not been given, once", ({ title, tags, leads }) =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const configDir = yield* fs.makeTempDirectoryScoped({ prefix: "vzn-lead-agents-" });
+      yield* fs.makeDirectory(`${configDir}/agents`);
+      yield* fs.writeFileString(
+        `${configDir}/agents/nova.md`,
+        "---\nname: nova\ndescription: Leads.\nlead: true\n---\nPlan first.\n",
+      );
+      const inherited = process.env.CLAUDE_CONFIG_DIR;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          process.env.CLAUDE_CONFIG_DIR = configDir;
+        }),
+        () =>
+          Effect.sync(() => {
+            if (inherited === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+            else process.env.CLAUDE_CONFIG_DIR = inherited;
+          }),
+      );
       const make = () =>
         makeWakeHarnessWithOptions({
           close: (sdkMessages) => Queue.shutdown(sdkMessages),

@@ -1,14 +1,21 @@
 import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { LeadCard } from "@t3tools/shared/leadCards";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { useArtifactViewerStore } from "../../artifactViewerStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
-import type { LeadCard } from "./leadCards";
 import { VznLeadCards } from "./VznLeadCards";
+
+vi.mock("../../assets/assetUrls", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../assets/assetUrls")>()),
+  useAssetUrlState: (_environmentId: unknown, resource: { readonly path?: string } | null) => ({
+    _tag: resource?.path?.startsWith("slow") ? "Loading" : "Failure",
+  }),
+}));
 
 const cards: ReadonlyArray<LeadCard> = [
   {
@@ -194,6 +201,22 @@ it("shows an agent's review as its own word, with no merge button", async () => 
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
+it("never shows a review with a high finding in green", async () => {
+  const review = { type: "review", reviewer: "a", summary: "s", verdict: "approve" } as const;
+  await using _screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          { ...review, high: 1 },
+          { ...review, high: 0 },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  const badges = [...document.querySelectorAll('[data-lead-card="review"] [data-slot="badge"]')];
+  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([false, true]);
+});
+
 it("folds a release's changes", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
@@ -212,11 +235,35 @@ it("folds a release's changes", async () => {
     </TimelineRowCtx.Provider>,
   );
   await expect.element(screen.getByText("Draft")).toBeVisible();
+  await expect.element(screen.getByText("Reported by the agent")).toBeVisible();
   expect(document.querySelectorAll('[data-lead-card="release"] li')).toHaveLength(2);
   await screen.getByRole("button", { name: "Show all 4 changes" }).click();
   await expect.element(screen.getByText("Four")).toBeVisible();
   await screen.getByRole("button", { name: "Show fewer changes" }).click();
   expect(document.querySelectorAll('[data-lead-card="release"] li')).toHaveLength(2);
+});
+
+it("tells a screenshot still loading from one that is not available", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[
+          {
+            type: "screenshots",
+            items: [
+              { label: "Home", path: "slow.png" },
+              { label: "Settings", path: "gone.png" },
+            ],
+          },
+        ]}
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByRole("img", { name: "Loading Home" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("img", { name: "Settings is not available" }))
+    .toBeVisible();
+  expect(document.querySelectorAll("[data-screenshot-missing]")).toHaveLength(1);
 });
 
 it("shows a quiet placeholder for screenshots the server will not serve", async () => {

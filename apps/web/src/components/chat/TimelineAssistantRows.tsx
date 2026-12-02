@@ -138,6 +138,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             message={row.message}
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
+            cardsDrawn
           />
         ) : null}
       </div>
@@ -259,6 +260,7 @@ function AssistantMessageMeta({
   showCopyButton,
   copyStreaming,
   alwaysVisible = false,
+  cardsDrawn = false,
 }: {
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
@@ -266,6 +268,7 @@ function AssistantMessageMeta({
   showCopyButton: boolean;
   copyStreaming: boolean;
   alwaysVisible?: boolean;
+  cardsDrawn?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
@@ -287,6 +290,7 @@ function AssistantMessageMeta({
         message={message}
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
+        cardsDrawn={cardsDrawn}
       />
       {projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
@@ -370,15 +374,18 @@ function AssistantCopyButton({
   message,
   showCopyButton,
   streaming,
+  cardsDrawn,
 }: {
   message: ChatMessage;
   showCopyButton: boolean;
   streaming: boolean;
+  cardsDrawn: boolean;
 }) {
   const assistantCopyState = resolveAssistantMessageCopyState({
     text: message.text ?? null,
     showCopyButton,
     streaming,
+    cardsDrawn,
   });
 
   if (!assistantCopyState.visible) {

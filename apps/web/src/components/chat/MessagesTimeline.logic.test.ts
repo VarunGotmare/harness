@@ -66,11 +66,23 @@ describe("resolveAssistantMessageCopyState", () => {
           '::artifact-template{skill_name="artifact-template-hello-world" skill_directory="/Users/test/.codex/skills/artifact-template-hello-world" display_name="Hello World" artifact_kind="document"}',
         ].join("\n"),
         streaming: false,
+        cardsDrawn: true,
       }),
     ).toEqual({
       text: "Created [report.xlsx](<outputs/report.xlsx>).\n\nHello World (Document template)",
       visible: true,
     });
+  });
+
+  it("copies lead blocks as the row showed them: drawn as cards, or as text", () => {
+    const text = `\`\`\`vzn-card
+{"type":"done","result":"Fixed"}
+\`\`\``;
+    const copied = (cardsDrawn: boolean) =>
+      resolveAssistantMessageCopyState({ text, showCopyButton: true, streaming: false, cardsDrawn })
+        .text;
+    expect(copied(true)).toBe("✓ Fixed");
+    expect(copied(false)).toBe(text);
   });
 });
 

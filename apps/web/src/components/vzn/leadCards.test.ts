@@ -1,10 +1,10 @@
+import { decodeLeadCard, gitHubLinkTarget } from "@t3tools/shared/leadCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   beforeAfterPair,
-  dropInvalidOptionalFields,
   extractLeadCards,
-  gitHubLinkTarget,
+  leadReplyForCopy,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
@@ -106,8 +106,8 @@ describe("lead cards", () => {
       const reply = `Hi\n\n${fence(body)}`;
       expect(extractLeadCards(reply), JSON.stringify(body)).toEqual({ cards: [], text: reply });
     }
-    expect(dropInvalidOptionalFields("x")).toBe("x");
-    expect(dropInvalidOptionalFields({ type: "party", pr: 1 })).toEqual({ type: "party", pr: 1 });
+    expect(decodeLeadCard("x")).toBeNull();
+    expect(decodeLeadCard({ type: "party", pr: 1 })).toBeNull();
   });
 
   it("keeps a link only when it is an allowed page on github.com itself", () => {
@@ -286,9 +286,6 @@ describe("review, release and screenshots cards", () => {
     const bad = {
       ...review,
       threadId: "<b>",
-      high: -1,
-      medium: 1.5,
-      low: "3",
       pr: "https://evil.example/o/r/pull/7",
     };
     expect(read(bad)).toEqual([review]);
@@ -337,10 +334,52 @@ describe("review, release and screenshots cards", () => {
     }
   });
 
+  it("keeps a review with any count it cannot read as text", () => {
+    for (const key of ["high", "medium", "low"]) {
+      for (const count of [-1, 1.5, "3", null, 1e9]) {
+        expect(read({ ...review, high: 1, [key]: count }), `${key}: ${count}`).toEqual([]);
+      }
+    }
+  });
+
+  it("refuses characters that hide or reorder text, but not joined emoji", () => {
+    for (const hidden of ["\u202E", "\u2066", "\u200B", "\u200D", "\u2028", "\u0007", "\u0085"]) {
+      expect(read({ ...review, summary: `One${hidden}issue` }), JSON.stringify(hidden)).toEqual([]);
+      expect(read({ ...shots, items: [{ label: "A", path: `x${hidden}y.png` }] })).toEqual([]);
+    }
+    const joined = { ...review, summary: "By 👩‍💻 and 👩🏽‍🚀 ❤️‍🔥" };
+    expect(read(joined)).toEqual([joined]);
+  });
+
   it("pairs exactly one before and one after, before first", () => {
     const [before, after, other] = ["Before", "AFTER", "Home"].map((label) => ({ label }));
     expect(beforeAfterPair([after!, before!])).toEqual([before, after]);
     expect(beforeAfterPair([before!, other!])).toBeNull();
     expect(beforeAfterPair([before!, after!, other!])).toBeNull();
+  });
+});
+
+describe("leadReplyForCopy", () => {
+  it("rewrites only the blocks that were drawn", () => {
+    const stat = (n: number) =>
+      fence({ type: "stat", items: [{ label: "Threads", value: String(n) }] });
+    const invalid = fence({ type: "review", reviewer: "a", verdict: "approve", high: -1 });
+    const status = (note: string) =>
+      `\`\`\`vzn-status\n${JSON.stringify({ threads: [{ threadId: "t", note }] })}\n\`\`\``;
+    const numbers = [1, 2, 3, 4, 5, 6];
+    expect(
+      leadReplyForCopy(
+        ["Hi", invalid, ...numbers.map(stat), stat(7), status("a"), status("b")].join("\n\n"),
+      ),
+    ).toBe(
+      [
+        "Hi",
+        invalid,
+        ...numbers.map((n) => `Threads **${n}**`),
+        stat(7),
+        "**1 thread**\n\n**Parked**\n- a",
+        status("b"),
+      ].join("\n\n"),
+    );
   });
 });

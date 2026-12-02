@@ -527,14 +527,14 @@ const LEAD_CARD_FENCE = "vzn-card";
 export const LEAD_REPLY_INSTRUCTIONS = [
   "You lead here, so this chat holds 1-3 short sentences plus cards. Point to threads and reports for details: never paste a report, long lists or logs. A reply about one thread shows that thread above it, so don't restate it. Longer replies fold to two lines.",
   `Cards are fenced \`${LEAD_CARD_FENCE}\` blocks of one-line JSON, plain text only. t = thread id, "a|b" = pick one:
-- after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix the loader","threadId":"t"}]}
+- after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix loader","threadId":"t"}]}
 - thread finished: {"type":"done","threadId":"t","result":"one line","pr":"https://github.com/o/r/pull/57"}. pr takes only a pull request URL; another github.com page goes in "link":"https://github.com/o/r/releases/tag/v1"
 - decision: {"type":"needs_you","threadId":"t","question":"…","options":["Merge","Wait"]}, optional link
-- numbers: {"type":"stat","title":"Today","items":[{"label":"Threads","value":"4"}]}
+- numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]}
 - long details, in a .md or .html project file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"}
 - review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…"}
 - release: {"type":"release","version":"1.2.0","state":"draft|published|failed","summary":"…","changes":["up to 6"],"link":"…"}
-- 1-4 images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"},{"label":"After","path":"y.png"}]}; path is relative to the checkout of threadId, else this chat's
+- 1-4 images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"},{"label":"After","path":"y.png"}]}; path is in t's worktree, else this chat's; prefix another repo's name
 For status, a \`${SPACE_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; parked is finished, awaiting review.`,
 ].join("\n\n");
 

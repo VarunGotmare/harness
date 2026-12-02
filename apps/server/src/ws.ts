@@ -222,7 +222,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
-import { leadScreenshotRoots } from "./assets/leadScreenshotRoots.ts";
+import { makeLeadScreenshotLookup } from "./assets/leadScreenshotRoots.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -1624,6 +1624,7 @@ export const layerWsRpc = (
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+      const leadScreenshotLocation = yield* makeLeadScreenshotLookup;
       // Optional so test hosts that never sync repositories need not provide it.
       const repositorySync = yield* Effect.serviceOption(RepositorySync.RepositorySync);
       const taskFolders = yield* TaskFolders.TaskFolders;
@@ -3345,7 +3346,7 @@ export const layerWsRpc = (
             if (input.resource._tag === "lead-screenshot") {
               return yield* issueAssetUrl({
                 resource: input.resource,
-                leadScreenshotRoots: yield* leadScreenshotRoots(input.resource),
+                leadScreenshot: yield* leadScreenshotLocation(input.resource),
               });
             }
             if (input.resource._tag === "draft-workspace-file") {

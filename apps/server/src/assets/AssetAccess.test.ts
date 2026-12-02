@@ -500,14 +500,14 @@ describe("AssetAccess", () => {
         yield* fs.symlink(path.join(directory, "outside.png"), path.join(root, "escape.png"));
         yield* fs.symlink(directory, path.join(root, "up"));
         yield* fs.symlink(path.join(root, "secret.txt"), path.join(root, "disguised.png"));
-        const issue = (file: string, roots: ReadonlyArray<string> = [root, folder]) =>
+        const issue = (file: string, workspaceRoot: string | null = root) =>
           issueAssetUrl({
             resource: {
               _tag: "lead-screenshot",
               threadId: ThreadId.make("lead"),
               path: file,
             },
-            leadScreenshotRoots: roots,
+            leadScreenshot: workspaceRoot === null ? null : { workspaceRoot, relativePath: file },
           });
         const open = (relativeUrl: string) => {
           const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
@@ -521,8 +521,13 @@ describe("AssetAccess", () => {
           path: yield* fs.realPath(path.join(root, "reports/x.png")),
           mimeType: "image/png",
         });
-        // A repository of the thread's task folder.
-        expect(yield* open((yield* issue("y.png")).relativeUrl)).toMatchObject({ kind: "file" });
+        const inFolder = yield* issue("y.png", folder);
+        expect(yield* open(inFolder.relativeUrl)).toMatchObject({ kind: "file" });
+        // Small on disk, far too many pixels: the width and height in the PNG's header.
+        const bomb = Uint8Array.from(screenshotPng);
+        new DataView(bomb.buffer).setUint32(16, 30_000);
+        new DataView(bomb.buffer).setUint32(20, 30_000);
+        yield* fs.writeFile(path.join(root, "bomb.png"), bomb);
 
         for (const file of [
           path.join(root, "reports/x.png"),
@@ -534,6 +539,7 @@ describe("AssetAccess", () => {
           "text.png",
           "drawing.svg",
           "big.png",
+          "bomb.png",
           "secret.txt",
           "missing.png",
           "https://example.com/x.png",
@@ -544,8 +550,8 @@ describe("AssetAccess", () => {
             file,
           ).toContain(error._tag);
         }
-        // A thread outside the project resolves to no folders.
-        const none = yield* issue("reports/x.png", []).pipe(Effect.flip);
+        // A thread outside the project has no location.
+        const none = yield* issue("reports/x.png", null).pipe(Effect.flip);
         expect(none._tag).toBe("AssetWorkspaceAssetNotFoundError");
 
         // The URL stops working when its file is replaced by a link or grows past the cap.

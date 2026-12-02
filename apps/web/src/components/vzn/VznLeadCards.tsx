@@ -1,6 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId } from "@t3tools/contracts";
 import { reportPathWithin } from "@t3tools/shared/leadBlocks";
+import { gitHubLinkTarget, type GitHubLinkTarget, type LeadCard } from "@t3tools/shared/leadCards";
 import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
@@ -14,7 +15,7 @@ import {
 import { use, useEffect, useRef, useState } from "react";
 
 import { useArtifactViewerStore } from "../../artifactViewerStore";
-import { useAssetUrls } from "../../assets/assetUrls";
+import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -28,13 +29,10 @@ import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import {
   beforeAfterPair,
-  gitHubLinkTarget,
-  type GitHubLinkTarget,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
   reportViewer,
-  type LeadCard,
 } from "./leadCards";
 import { shipBurst } from "./ShipMoment";
 import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
@@ -353,6 +351,8 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
     changes: gt("Needs changes", { $context: "an agent's review verdict" }),
     blocked: gt("Blocked", { $context: "an agent's review verdict" }),
   }[verdict];
+  // Never green over a serious finding, whatever the verdict says.
+  const tone = verdict === "approve" && (high ?? 0) > 0 ? "warning" : VERDICT_BADGE[verdict];
   const counts = [
     high === undefined ? null : { key: "high", text: gt("{count} high", { count: high }) },
     medium === undefined ? null : { key: "medium", text: gt("{count} medium", { count: medium }) },
@@ -372,7 +372,7 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
         <span className="min-w-0 truncate font-medium text-sm">
           {crew?.agent.label ?? reviewer}
         </span>
-        <Badge variant={VERDICT_BADGE[verdict]} size="sm">
+        <Badge variant={tone} size="sm">
           {verdictLabel}
         </Badge>
         {counts.length === 0 ? null : (
@@ -410,6 +410,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
   const shown = collapsible && !expanded ? changes.slice(0, COLLAPSED_CHANGES) : changes;
   return (
     <article className={CARD} data-lead-card="release">
+      <p className="mb-2 text-muted-foreground text-xs">{gt("Reported by the agent")}</p>
       <div className="flex min-w-0 items-center gap-2">
         <RocketIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <span className="min-w-0 truncate font-medium text-sm">
@@ -465,11 +466,20 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
           ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
           path: item.path,
         }));
-  const urls = useAssetUrls(activeThreadEnvironmentId, resources);
+  const environmentId = threadRef === null ? null : activeThreadEnvironmentId;
+  const [first, second, third, fourth] = resources;
+  // A card holds at most four images.
+  const states = [
+    useAssetUrlState(environmentId, first ?? null),
+    useAssetUrlState(environmentId, second ?? null),
+    useAssetUrlState(environmentId, third ?? null),
+    useAssetUrlState(environmentId, fourth ?? null),
+  ];
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const images = items.map((item, index) => {
-    const url = urls[index] ?? null;
-    return { ...item, index, url: url !== null && failed.has(url) ? null : url };
+    const state = states[index];
+    const url = state?._tag === "Success" && !failed.has(state.url) ? state.url : null;
+    return { ...item, index, url, loading: threadRef !== null && state?._tag === "Loading" };
   });
   const expand = (index: number) => {
     const viewable = images.filter((image) => image.url !== null);
@@ -510,7 +520,14 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
           );
           return (
             <figure key={image.index} className="grid min-w-0 gap-1">
-              {url === null ? (
+              {image.loading ? (
+                <span
+                  className={frame}
+                  role="img"
+                  aria-label={gt("Loading {name}", { name: image.label })}
+                  data-screenshot-loading=""
+                />
+              ) : url === null ? (
                 <span
                   className={cn(frame, "flex items-center justify-center")}
                   role="img"

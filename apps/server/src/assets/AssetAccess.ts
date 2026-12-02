@@ -31,7 +31,7 @@ import {
   readImageDimensions,
   type ImageDimensions,
 } from "@t3tools/shared/imageDimensions";
-import { isSafeScreenshotPath, isScreenshotFile } from "@t3tools/shared/leadBlocks";
+import { isSafeScreenshotPath, isScreenshotFile } from "@t3tools/shared/leadPaths";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import {
   isProjectFaviconPath,
@@ -61,6 +61,7 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
+import type { LeadScreenshotLocation } from "./leadScreenshotRoots.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
@@ -620,9 +621,11 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
 );
 
 export const LEAD_SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024;
+// A browser holds about four bytes a pixel, so a small file can otherwise fill its memory.
+const LEAD_SCREENSHOT_MAX_PIXELS = 40_000_000;
 
 const finalizeLeadScreenshot = Effect.fn("AssetAccess.finalizeLeadScreenshot")(function* (input: {
-  readonly roots: ReadonlyArray<string>;
+  readonly location: LeadScreenshotLocation | null;
   readonly resource: Extract<AssetResource, { readonly _tag: "lead-screenshot" }>;
   readonly expiresAt: number;
 }) {
@@ -630,40 +633,40 @@ const finalizeLeadScreenshot = Effect.fn("AssetAccess.finalizeLeadScreenshot")(f
   if (!isSafeScreenshotPath(resource.path)) {
     return yield* new AssetPreviewTypeValidationError({ resource });
   }
-  for (const workspaceRoot of input.roots) {
-    const canonicalFile = yield* resolveCanonicalWorkspaceFileForRequest({
-      workspaceRoot,
-      relativePath: resource.path,
-    });
-    if (canonicalFile === null) continue;
-    // A link must point at an image too, inside the same folder; the path check covered its name.
-    if (!isScreenshotFile(canonicalFile)) {
-      return yield* new AssetPreviewTypeValidationError({ resource });
-    }
-    const finalized = yield* finalizeAbsoluteMediaFileAsset({
-      requestedPath: canonicalFile,
-      expectedCanonicalPath: canonicalFile,
-      workspaceRoot,
-      resource,
-      expiresAt: input.expiresAt,
-    });
-    // The bytes must be an image, whatever the name says.
-    if (finalized.imageDimensions === null || finalized.size > LEAD_SCREENSHOT_MAX_BYTES) {
-      return yield* new AssetPreviewTypeValidationError({ resource });
-    }
-    return {
-      ...finalized,
-      claims: { ...finalized.claims, maxBytes: LEAD_SCREENSHOT_MAX_BYTES },
-    };
+  const { location } = input;
+  if (location === null) return yield* new AssetWorkspaceAssetNotFoundError({ resource });
+  const canonicalFile = yield* resolveCanonicalWorkspaceFileForRequest(location);
+  if (canonicalFile === null) {
+    return yield* new AssetWorkspaceAssetNotFoundError({ resource });
   }
-  return yield* new AssetWorkspaceAssetNotFoundError({ resource });
+  // A link must point at an image too, inside the same folder; the path check covered its name.
+  if (!isScreenshotFile(canonicalFile)) {
+    return yield* new AssetPreviewTypeValidationError({ resource });
+  }
+  const finalized = yield* finalizeAbsoluteMediaFileAsset({
+    requestedPath: canonicalFile,
+    expectedCanonicalPath: canonicalFile,
+    workspaceRoot: location.workspaceRoot,
+    resource,
+    expiresAt: input.expiresAt,
+  });
+  // The bytes must be an image, whatever the name says.
+  const { imageDimensions } = finalized;
+  if (
+    imageDimensions === null ||
+    imageDimensions.width * imageDimensions.height > LEAD_SCREENSHOT_MAX_PIXELS ||
+    finalized.size > LEAD_SCREENSHOT_MAX_BYTES
+  ) {
+    return yield* new AssetPreviewTypeValidationError({ resource });
+  }
+  return { ...finalized, claims: { ...finalized.claims, maxBytes: LEAD_SCREENSHOT_MAX_BYTES } };
 });
 
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
-  /** Where a lead's screenshot may be; see leadScreenshotRoots. */
-  readonly leadScreenshotRoots?: ReadonlyArray<string>;
+  /** Where a lead's screenshot must be; see makeLeadScreenshotLookup. */
+  readonly leadScreenshot?: LeadScreenshotLocation | null;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
@@ -712,7 +715,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     }
     case "lead-screenshot": {
       const finalized = yield* finalizeLeadScreenshot({
-        roots: input.leadScreenshotRoots ?? [],
+        location: input.leadScreenshot ?? null,
         resource: input.resource,
         expiresAt,
       });
