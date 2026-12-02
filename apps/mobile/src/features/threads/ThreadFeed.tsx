@@ -1,6 +1,11 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { useLeadCardChoices } from "./useLeadCardChoices";
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import {
+  missingHandoffCards,
+  type HandoffCard,
+  type HandoffTimelineEntry,
+} from "@t3tools/shared/leadHandoffs";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -1310,6 +1315,8 @@ function ArtifactTemplateCard(props: {
 
 const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
+  readonly streaming?: boolean;
+  readonly handoff?: HandoffCard | undefined;
   readonly environmentId: EnvironmentId;
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
@@ -1328,7 +1335,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     props.citationSource,
   );
   const [showSent, setShowSent] = useState(false);
-  const markdown = leadBlocksToMarkdown(props.markdown, undefined, choices);
+  const markdown = leadBlocksToMarkdown(props.markdown, {
+    streaming: props.streaming === true,
+    handoff: props.handoff,
+    choices,
+  });
   const liveMarkdown = useLiveThreadLinkLabels(
     markdown,
     props.environmentId,
@@ -2016,6 +2027,7 @@ function renderFeedEntry(
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly terminalAssistantMessageIds: ReadonlySet<string>;
+    readonly handoffs: ReadonlyMap<string, HandoffCard>;
     readonly unsettledTurnId: RunId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
@@ -2713,6 +2725,8 @@ function renderFeedEntry(
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
               markdown={renderedText}
+              streaming={Boolean(message.streaming)}
+              handoff={showAssistantMeta ? props.handoffs.get(message.id) : undefined}
               environmentId={props.environmentId}
               citationSource={{ threadId: props.threadId, messageId: message.id }}
               onCiteAssistantText={props.onCiteAssistantText}
@@ -2735,7 +2749,9 @@ function renderFeedEntry(
           <View className="mt-1 flex-row items-center gap-1">
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
-              text={leadBlocksToMarkdown(renderedText)}
+              text={leadBlocksToMarkdown(renderedText, {
+                handoff: props.handoffs.get(message.id),
+              })}
               tintColor={iconSubtleColor}
               buttonSize={props.replyActionSize.button}
               iconSize={props.replyActionSize.icon}
@@ -3968,6 +3984,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     return new Set(terminalIdsByTurn.values());
   })();
+  const handoffs = missingHandoffCards(
+    props.feed.flatMap((entry): ReadonlyArray<HandoffTimelineEntry> => {
+      if (entry.type === "message" && entry.message.role === "assistant") {
+        const { runId, id, text } = entry.message;
+        return [{ kind: "reply" as const, runId: runId ?? null, messageId: id, text }];
+      }
+      if (entry.type !== "activity-group") return [];
+      return entry.activities.flatMap(({ projectedItem: { item } }) =>
+        item.type === "subagent" && item.origin === "app_owned"
+          ? [{ kind: "task" as const, task: item }]
+          : [],
+      );
+    }),
+  );
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
@@ -4275,6 +4305,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             workRowSizing,
             workGroupScrollPositions,
             terminalAssistantMessageIds,
+            handoffs,
             unsettledTurnId,
             compactionLabelsByEntryId,
             failedRunIds,

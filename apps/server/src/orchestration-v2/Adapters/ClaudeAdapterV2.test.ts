@@ -91,6 +91,7 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
+  CARD_INSTRUCTIONS,
   DELEGATED_CHILD_RESULT_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -1055,6 +1056,9 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.notInclude(append(false), DELEGATED_CHILD_RESULT_INSTRUCTIONS);
     assert.include(append(false), "## VZN orchestration");
     assert.include(append(true), DELEGATED_CHILD_RESULT_INSTRUCTIONS);
+    // A child's parent writes the cards.
+    assert.include(append(false), CARD_INSTRUCTIONS);
+    assert.notInclude(append(true), CARD_INSTRUCTIONS);
   });
 
   it("logs --settings key names without their values", () => {
@@ -8445,9 +8449,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         withLead(opened, leads ? "digest-of-0.5.12" : undefined),
         2,
       );
-      for (const type of ["review", "release", "screenshots"]) {
-        assert.equal(first.includes(`{"type":"${type}"`), leads, type);
-      }
+      assert.equal(first.includes("one `vzn-status` block"), leads);
       const recorded = yield* finish(updated, 2);
       assert.equal(recorded.nativeMetadata?.claudeInstructionDigests?.lead, current);
       assert.notInclude(yield* turn(updated, recorded, 3), "vzn_instructions");

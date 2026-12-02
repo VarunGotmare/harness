@@ -3,6 +3,7 @@ import { ThreadId } from "@t3tools/contracts";
 import { reportPathWithin } from "@t3tools/shared/leadBlocks";
 import { gitHubLinkTarget, type GitHubLinkTarget, type LeadCard } from "@t3tools/shared/leadCards";
 import { CARD_REVIEW_OFFSET, cardTapText } from "@t3tools/shared/cardTaps";
+import { isSafeScreenshotPath } from "@t3tools/shared/leadPaths";
 import { useGT, useMessages } from "gt-react";
 import {
   BotIcon,
@@ -49,30 +50,55 @@ export function VznLeadCards(props: {
   readonly cards: ReadonlyArray<LeadCard>;
   /** The reply that holds the cards. */
   readonly sourceId: string;
+  /** Words each card had no room for, by card; they read as its last lines. */
+  readonly more?: ReadonlyArray<ReadonlyArray<string>>;
 }) {
+  const draw = (card: LeadCard, index: number, key: string) => {
+    switch (card.type) {
+      case "handoff":
+        return <HandoffCard key={key} card={card} />;
+      case "done":
+        return <DoneCard key={key} card={card} sourceId={props.sourceId} index={index} />;
+      case "needs_you":
+        return <NeedsYouCard key={key} card={card} sourceId={props.sourceId} index={index} />;
+      case "stat":
+        return <StatCard key={key} card={card} />;
+      case "report":
+        return <ReportCard key={key} card={card} />;
+      case "review":
+        return <ReviewCard key={key} card={card} />;
+      case "release":
+        return <ReleaseCard key={key} card={card} />;
+      case "screenshots":
+        return <ScreenshotsCard key={key} card={card} />;
+    }
+  };
   return (
     <div className="mt-2 grid gap-2" data-lead-cards="">
       {props.cards.map((card, index) => {
         // A reply's cards never move, and two of them may read the same.
         const key = `${index}:${card.type}`;
-        switch (card.type) {
-          case "handoff":
-            return <HandoffCard key={key} card={card} />;
-          case "done":
-            return <DoneCard key={key} card={card} sourceId={props.sourceId} index={index} />;
-          case "needs_you":
-            return <NeedsYouCard key={key} card={card} sourceId={props.sourceId} index={index} />;
-          case "stat":
-            return <StatCard key={key} card={card} />;
-          case "report":
-            return <ReportCard key={key} card={card} />;
-          case "review":
-            return <ReviewCard key={key} card={card} />;
-          case "release":
-            return <ReleaseCard key={key} card={card} />;
-          case "screenshots":
-            return <ScreenshotsCard key={key} card={card} />;
-        }
+        const more = props.more?.[index] ?? [];
+        if (more.length === 0) return draw(card, index, key);
+        return (
+          <div key={key} className="*:first:rounded-b-none *:first:border-b-0">
+            {draw(card, index, key)}
+            <ul
+              className={cn(
+                "grid gap-0.5 rounded-b-xl border border-border/70 border-t-0 bg-card/60 px-3.5 pb-3 text-muted-foreground text-xs",
+                card.type === "needs_you" && "border-warning/40",
+              )}
+              data-lead-card-more=""
+            >
+              {more.map((line, at) => (
+                // oxlint-disable-next-line react/no-array-index-key -- lines never move, and two may read alike
+                <li key={at} className="wrap-anywhere">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
       })}
     </div>
   );
@@ -297,25 +323,39 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
       : null,
   );
   const { title, summary, path } = props.card;
-  const root = shell?.worktreePath ?? project?.workspaceRoot ?? null;
+  // The thread's own folder first, then the Space's.
+  const roots = [shell?.worktreePath ?? null, project?.workspaceRoot ?? null].filter(
+    (candidate) => candidate !== null,
+  );
+  const root = roots.find((candidate) => reportPathWithin(path, candidate) !== null) ?? null;
   const relative = threadRef ? reportPathWithin(path, root) : null;
   if (threadRef === null || relative === null) {
     return (
-      <p className="text-sm" data-lead-card="report-text">
-        {title}: {summary} ({path})
-      </p>
+      <article className={CARD} data-lead-card="report-unavailable">
+        <p className="font-medium text-sm">{title}</p>
+        <p className="text-muted-foreground text-xs">{summary}</p>
+        <p className="mt-1 text-muted-foreground text-xs">{gt("Can't show this file")}</p>
+      </article>
     );
   }
+  const inProject = root === project?.workspaceRoot;
   const open = () => {
     if (reportViewer(relative) === "page") {
       const name = relative.split("/").at(-1) ?? title;
       // The Space's own file is the same page its Artifacts list opens.
-      const own = shell?.worktreePath == null && root !== null ? { root } : {};
+      const own = inProject && root !== null ? { root } : {};
       useArtifactViewerStore
         .getState()
         .open({ kind: "page", threadRef, path: relative, name, ...own });
     } else {
-      useRightPanelStore.getState().openFile(threadRef, relative);
+      useRightPanelStore
+        .getState()
+        .openFile(
+          threadRef,
+          inProject && shell?.worktreePath != null
+            ? `${root.replace(/\/+$/, "")}/${relative}`
+            : relative,
+        );
     }
   };
   return (
@@ -340,7 +380,12 @@ function ReportCard(props: { readonly card: Extract<LeadCard, { type: "report" }
   );
 }
 
-const VERDICT_BADGE = { approve: "success", changes: "warning", blocked: "error" } as const;
+const VERDICT_BADGE = {
+  approve: "success",
+  changes: "warning",
+  blocked: "error",
+  none: "secondary",
+} as const;
 
 /**
  * What an agent concluded in its review. It is the agent's word, so it says so, and it has no
@@ -355,13 +400,15 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
     props.card.threadId === undefined ? undefined : ThreadId.make(props.card.threadId),
   )?.id;
   const crew = crewHandoffFor(`[${reviewer}] ${summary}`, agents);
-  const verdictLabel = {
+  const verdictLabels = {
     approve: gt("Looks good", { $context: "an agent's review verdict" }),
     changes: gt("Needs changes", { $context: "an agent's review verdict" }),
     blocked: gt("Blocked", { $context: "an agent's review verdict" }),
-  }[verdict];
+  };
+  const verdictLabel = verdict === undefined ? gt("No clear verdict") : verdictLabels[verdict];
   // Never green over a serious finding, whatever the verdict says.
-  const tone = verdict === "approve" && (high ?? 0) > 0 ? "warning" : VERDICT_BADGE[verdict];
+  const tone =
+    verdict === "approve" && (high ?? 0) > 0 ? "warning" : VERDICT_BADGE[verdict ?? "none"];
   const counts = [
     high === undefined ? null : { key: "high", text: gt("{count} high", { count: high }) },
     medium === undefined ? null : { key: "medium", text: gt("{count} medium", { count: medium }) },
@@ -469,12 +516,16 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
   const resources =
     threadRef === null
       ? []
-      : items.map((item) => ({
-          _tag: "lead-screenshot" as const,
-          threadId: threadRef.threadId,
-          ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
-          path: item.path,
-        }));
+      : items.map((item) =>
+          isSafeScreenshotPath(item.path)
+            ? {
+                _tag: "lead-screenshot" as const,
+                threadId: threadRef.threadId,
+                ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
+                path: item.path,
+              }
+            : null,
+        );
   const environmentId = threadRef === null ? null : activeThreadEnvironmentId;
   const [first, second, third, fourth] = resources;
   // A card holds at most four images.
@@ -488,7 +539,8 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
   const images = items.map((item, index) => {
     const state = states[index];
     const url = state?._tag === "Success" && !failed.has(state.url) ? state.url : null;
-    return { ...item, index, url, loading: threadRef !== null && state?._tag === "Loading" };
+    const loading = resources[index] != null && state?._tag === "Loading";
+    return { ...item, index, url, loading };
   });
   const expand = (index: number) => {
     const viewable = images.filter((image) => image.url !== null);
@@ -502,7 +554,7 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
             kind: "image" as const,
             name: image.path.split("/").at(-1) ?? image.label,
             src: image.url,
-            ...(resource === undefined
+            ...(resource == null
               ? {}
               : { asset: { environmentId: activeThreadEnvironmentId, resource } }),
           },
@@ -538,12 +590,16 @@ function ScreenshotsCard(props: { readonly card: Extract<LeadCard, { type: "scre
                 />
               ) : url === null ? (
                 <span
-                  className={cn(frame, "flex items-center justify-center")}
+                  className={cn(
+                    frame,
+                    "flex flex-col items-center justify-center gap-1 px-2 text-center text-2xs text-muted-foreground",
+                  )}
                   role="img"
                   aria-label={gt("{name} is not available", { name: image.label })}
                   data-screenshot-missing=""
                 >
                   <ImageOffIcon className="size-4 text-muted-foreground/60" aria-hidden />
+                  {gt("Can't show this file")}
                 </span>
               ) : (
                 <button

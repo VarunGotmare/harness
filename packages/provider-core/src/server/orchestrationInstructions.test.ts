@@ -1,6 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { LEAD_CARD_FIELDS, LEAD_CARD_LIMITS } from "@t3tools/shared/leadCards";
+import { LEAD_CARD_FENCE, readLeadReply } from "@t3tools/shared/leadReader";
+
 import {
+  CARD_INSTRUCTIONS,
   DELEGATE_CHOICES_FENCE,
   DELEGATED_CHILD_RESULT_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
@@ -43,6 +47,43 @@ describe("delegated child result instructions", () => {
     }
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, DELEGATED_CHILD_RESULT_INSTRUCTIONS);
     assert.isBelow(new TextEncoder().encode(DELEGATED_CHILD_RESULT_INSTRUCTIONS).length, 4000);
+  });
+});
+
+describe("card instructions", () => {
+  const rules = CARD_INSTRUCTIONS.split("\n").filter((line) => line.startsWith("- "));
+  const examples = rules.map((rule) => ({
+    rule,
+    json: rule.slice(rule.indexOf("{"), rule.lastIndexOf("}") + 1),
+  }));
+
+  it("show one example of every card, and the reader takes each as it is", () => {
+    const types = examples.map(({ json }) => (JSON.parse(json) as { type: string }).type);
+    assert.sameMembers(types, Object.keys(LEAD_CARD_FIELDS));
+    for (const { json } of examples) {
+      // "a|b|c" in an example stands for one of them.
+      const written = json.replace(/"(\w+)(?:\|\w+)+"/g, '"$1"');
+      const reply = readLeadReply(`\`\`\`${LEAD_CARD_FENCE}\n${written}\n\`\`\``);
+      assert.deepEqual(reply.issues, [], json);
+      assert.equal(reply.parts[0]?.kind, "card", json);
+    }
+  });
+
+  it("state every limit the reader enforces", () => {
+    for (const { rule, json } of examples) {
+      const { type } = JSON.parse(json) as { type: keyof typeof LEAD_CARD_LIMITS };
+      for (const [name, most] of Object.entries(LEAD_CARD_LIMITS[type])) {
+        assert.include(rule, `${name} ${most}`);
+      }
+    }
+    assert.include(CARD_INSTRUCTIONS, `at most ${LEAD_CARD_LIMITS.cardsPerReply} a reply`);
+  });
+
+  it("reach every provider and fit Codex's entry cap", () => {
+    for (const nativeSubagents of [true, false]) {
+      assert.include(t3CodeOrchestrationSections(nativeSubagents), CARD_INSTRUCTIONS);
+    }
+    assert.isBelow(new TextEncoder().encode(CARD_INSTRUCTIONS).length, 4000);
   });
 });
 

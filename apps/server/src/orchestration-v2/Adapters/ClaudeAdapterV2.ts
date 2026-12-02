@@ -262,8 +262,8 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+  CARD_INSTRUCTIONS,
   DELEGATED_CHILD_RESULT_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -2690,13 +2690,15 @@ export function withDelegatedTaskListLine(
   return `${CLAUDE_DELEGATED_TASK_LIST_LINE}\n\n${text}`;
 }
 
-// Only a delegated child reports back to a parent, so top-level threads skip that section.
-const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = `
-
-${t3CodeOrchestrationSections()
-  .filter((section) => section !== DELEGATED_CHILD_RESULT_INSTRUCTIONS)
-  .join("\n\n")}
-`;
+// A delegated child reports back to its parent; every other chat writes cards for the user.
+const orchestrationWithout = (left: string) =>
+  `\n\n${t3CodeOrchestrationSections()
+    .filter((section) => section !== left)
+    .join("\n\n")}\n`;
+const TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS = orchestrationWithout(
+  DELEGATED_CHILD_RESULT_INSTRUCTIONS,
+);
+const DELEGATED_ORCHESTRATION_INSTRUCTIONS = orchestrationWithout(CARD_INSTRUCTIONS);
 
 // Native subagents start from their task, not this session's system prompt.
 const subagentDeviceInstructions: HookCallback = () =>
@@ -2723,7 +2725,7 @@ function claudeRuntimeInstructionTexts(input: ClaudeQueryOptionsInput) {
         ? undefined
         : (input.delegated === false
             ? TOP_LEVEL_ORCHESTRATION_INSTRUCTIONS
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
+            : DELEGATED_ORCHESTRATION_INSTRUCTIONS) +
           CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
           CLAUDE_SEND_TO_USER_INSTRUCTIONS +
           (deviceInstructions ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n` : ""),

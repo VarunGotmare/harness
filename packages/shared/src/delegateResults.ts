@@ -1,3 +1,4 @@
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -171,9 +172,11 @@ function resultFromBlock(
 ): DelegateResult {
   const [, taskId = "", headerTitle, headerChildThreadId, headerStatus, ending] = header;
   const inlined = ending === ":" && rawBody !== null;
-  const { choices, text } = inlined
+  const { choices, text: reply } = inlined
     ? extractDelegateChoices(rawBody.trim())
     : { choices: null, text: "" };
+  // A child's own cards read as plain lines here; nothing in them can be tapped.
+  const text = leadBlocksToMarkdown(reply);
   const summary = summaryLines(text);
   const trimmedTitle = (task?.title ?? headerTitle)?.trim() || null;
   const agentName = trimmedTitle ? (/^\[([^\]]+)\]/.exec(trimmedTitle)?.[1]?.trim() ?? null) : null;

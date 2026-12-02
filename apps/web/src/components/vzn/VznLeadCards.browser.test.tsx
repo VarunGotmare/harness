@@ -3,6 +3,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId, type OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
+import { readLeadReply } from "@t3tools/shared/leadReader";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -14,6 +15,7 @@ import { environmentThreadDetails } from "../../state/threads";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { VznActionCardRow } from "./VznActionCard";
 import { VznLeadCards } from "./VznLeadCards";
+import { VznLeadFallbackCards } from "./VznLeadFallbackCard";
 
 vi.mock("../../assets/assetUrls", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../assets/assetUrls")>()),
@@ -272,7 +274,7 @@ it("opens an HTML report in the artifact viewer and Markdown in the files viewer
   }
 });
 
-it("keeps a report outside the project as plain text", async () => {
+it("says a report outside the project cannot be shown", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
@@ -281,7 +283,7 @@ it("keeps a report outside the project as plain text", async () => {
       />
     </TimelineRowCtx.Provider>,
   );
-  await expect.element(screen.getByText("Notes: Elsewhere. (/etc/notes.md)")).toBeVisible();
+  await expect.element(screen.getByText("Can't show this file")).toBeVisible();
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
@@ -444,4 +446,40 @@ it("shows a quiet placeholder for screenshots the server will not serve", async 
     [...document.querySelectorAll("figcaption")].map((caption) => caption.textContent),
   ).toEqual(["Before", "After"]);
   expect(document.querySelectorAll("img")).toHaveLength(0);
+});
+
+it("shows the words of a card it cannot read, and never its code", async () => {
+  const text = [
+    "```vzn-card",
+    '{"type":"needs_you","ask":"Ship it today?","options":[',
+    "```",
+    "```vzn-card",
+    '{"type":"poll","title":"Pick a name"}',
+    "```",
+    "```vzn-card",
+    '{"type":"handoff"',
+  ].join("\n");
+  await using screen = await render(
+    <VznLeadFallbackCards reply={readLeadReply(text, { streaming: true })} />,
+  );
+  await expect.element(screen.getByText(/Ship it today\?/)).toBeVisible();
+  await expect.element(screen.getByText(/Pick a name/)).toBeVisible();
+  await expect.element(screen.getByText("Writing a card…")).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/[{}]|vzn-card/);
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
+});
+
+it("shows a review with no clear verdict neutrally, with the extra words inside its card", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[{ type: "review", reviewer: "thanos", summary: "Safe to ship.", low: 3 }]}
+        more={[["Verdict: approved"]]}
+        sourceId="reply"
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByText("No clear verdict")).toBeVisible();
+  await expect.element(screen.getByText("Verdict: approved")).toBeVisible();
+  expect(document.querySelector('[data-slot="badge"]')?.className).not.toContain("success");
 });

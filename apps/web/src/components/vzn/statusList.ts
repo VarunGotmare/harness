@@ -1,7 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { SpaceThreadUpdate } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import type { LeadStatus } from "@t3tools/shared/leadReader";
 
 import { threadLane, type ThreadLane } from "./lanes";
 
@@ -10,9 +9,6 @@ import { threadLane, type ThreadLane } from "./lanes";
  * block the lead writes instead of prose. Each row keeps the section it was reported in and
  * strikes through once its thread finishes, so the card updates without a new message.
  */
-
-/** Matches `SPACE_STATUS_FENCE` in the server's Space main chat instructions. */
-const STATUS_FENCE = "vzn-status";
 
 export type StatusSection = "working" | "waiting" | "parked" | "done";
 export const STATUS_SECTIONS: ReadonlyArray<StatusSection> = [
@@ -119,65 +115,10 @@ export function statusSummary(rows: ReadonlyArray<StatusRow>): StatusSummary {
   return { kind: "quiet" };
 }
 
-// Plain text only: one line, no angle brackets, so the lead's words never read as markup.
-const PlainLine = (max: number) =>
-  Schema.String.check(
-    Schema.isTrimmed(),
-    Schema.isMinLength(1),
-    Schema.isMaxLength(max),
-    Schema.isPattern(/^[^\r\n<>]*$/),
-  );
-
-const StatusBlockSchema = Schema.Struct({
-  summary: Schema.optional(PlainLine(200)),
-  threads: Schema.Array(
-    Schema.Struct({
-      threadId: PlainLine(200),
-      note: Schema.optional(PlainLine(200)),
-      state: Schema.optional(Schema.Literals(["working", "waiting", "parked", "done"])),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(30)),
-});
-
-export interface StatusBlock {
-  readonly summary: string | null;
-  readonly entries: ReadonlyArray<StatusEntry>;
-}
-
-const decodeBlock = Schema.decodeUnknownOption(StatusBlockSchema);
-
-const STATUS_BLOCK = new RegExp(
-  "^[ \\t]*```[ \\t]*" + STATUS_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
-  "m",
-);
-
-/** The first valid `vzn-status` block in a reply, and the reply without it. */
-export function extractStatusBlock(text: string): {
-  readonly status: StatusBlock | null;
-  readonly text: string;
-} {
-  const match = STATUS_BLOCK.exec(text);
-  if (match === null) return { status: null, text };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(match[1] ?? "");
-  } catch {
-    return { status: null, text };
-  }
-  return Option.match(decodeBlock(parsed), {
-    onNone: () => ({ status: null, text }),
-    onSome: (block) => ({
-      status: {
-        summary: block.summary ?? null,
-        entries: block.threads.map((thread) => ({
-          threadId: thread.threadId,
-          note: thread.note,
-          section: thread.state,
-        })),
-      },
-      text: `${text.slice(0, match.index)}${text.slice(match.index + match[0].length)}`
-        .replace(/\n{3,}/g, "\n\n")
-        .trim(),
-    }),
-  });
-}
+/** The rows of a `vzn-status` block; the shared reader already checked them. */
+export const entriesFromStatus = (status: LeadStatus): ReadonlyArray<StatusEntry> =>
+  status.threads.map((thread) => ({
+    threadId: thread.threadId,
+    note: thread.note,
+    section: thread.state,
+  }));

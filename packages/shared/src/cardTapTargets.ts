@@ -4,12 +4,12 @@ import { actionCardFor } from "./actionCards.ts";
 import { CARD_REVIEW_OFFSET, isCardTapMessageId, parseCardTapMessageId } from "./cardTaps.ts";
 import type { CardTap } from "./cardTaps.ts";
 import { parseDelegatedCompletion } from "./delegateResults.ts";
-import { extractLeadCards } from "./leadCards.ts";
+import { leadReplyCards } from "./leadReader.ts";
 
 /** The button a tap on a lead's reply pressed, or null when that reply has no such button. */
 function leadCardTapLabel(text: string, { cardIndex, optionIndex }: CardTap): string | null {
   const isReview = cardIndex >= CARD_REVIEW_OFFSET;
-  const card = extractLeadCards(text).cards[cardIndex - (isReview ? CARD_REVIEW_OFFSET : 0)];
+  const card = leadReplyCards(text)[cardIndex - (isReview ? CARD_REVIEW_OFFSET : 0)];
   if (card?.type === "needs_you") return isReview ? null : (card.options[optionIndex] ?? null);
   if (card?.type !== "done" || card.pr === undefined || optionIndex !== 0) return null;
   return isReview ? "Review" : "Merge";

@@ -314,13 +314,9 @@ describe("Space main chat instructions", () => {
     expect(at({ thread: { title: "[Bob] Fix it", tags: ["agent:nova"] } })).not.toContain(
       LEAD_REPLY_INSTRUCTIONS,
     );
-    expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus cards");
-    expect(LEAD_REPLY_INSTRUCTIONS).toContain('{"type":"report"');
-    for (const type of ["review", "release", "screenshots"]) {
-      expect(LEAD_REPLY_INSTRUCTIONS).toContain(`{"type":"${type}"`);
-    }
-    expect(LEAD_REPLY_INSTRUCTIONS).toContain("pr takes only a pull request URL");
-    expect(LEAD_REPLY_INSTRUCTIONS).toContain('"link":"https://github.com/');
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain("1-3 short sentences plus the cards above");
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain('never a bare "PR <url>, head <sha>" line');
+    expect(LEAD_REPLY_INSTRUCTIONS).toContain("`vzn-status`");
   });
 
   // regression: a main chat whose lead is a custom agent from ~/.claude/agents (not marked lead),
