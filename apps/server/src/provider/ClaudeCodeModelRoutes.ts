@@ -92,6 +92,8 @@ export const makeClaudeCodeModelRoutes = Effect.fn("makeClaudeCodeModelRoutes")(
     ) {
       yield* Ref.set(reported, { models, settingsKey: yield* settingsKey(probeCwd) });
     }),
+    /** Claude Code's model list from its last good probe. */
+    reportedModels: Ref.get(reported).pipe(Effect.map(({ models }) => models)),
     settle: Deferred.succeed(firstProbeSettled, undefined).pipe(Effect.asVoid),
     route: Effect.fn("ClaudeCodeModelRoutes.route")(function* (
       base: ClaudeModelCatalog,

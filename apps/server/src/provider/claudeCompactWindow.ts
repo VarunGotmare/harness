@@ -1,4 +1,5 @@
 import {
+  type ModelInfo,
   resolveSettings,
   type Settings as ClaudeSdkSettings,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -59,12 +60,14 @@ function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
-/** A value from a settings `env` as text, since Claude also takes unquoted numbers and booleans. */
+/** A value from a settings `env` as text, since Claude also takes numbers, booleans and lists. */
 export function claudeSettingsEnvValue(env: unknown, name: string): string | undefined {
   if (typeof env !== "object" || env === null) return undefined;
   const value: unknown = Reflect.get(env, name);
   if (typeof value === "string") return value;
-  return typeof value === "number" || typeof value === "boolean" ? String(value) : undefined;
+  return typeof value === "number" || typeof value === "boolean" || Array.isArray(value)
+    ? String(value)
+    : undefined;
 }
 
 const WINDOW_MIN = 100_000;
@@ -119,36 +122,68 @@ function canonicalClaudeModel(model: string): string {
     .replace(/^(claude-(?:opus|sonnet)-4)-0$/, "$1");
 }
 
-/** An entry under the model's own name wins, then another spelling, then its family's alias. */
-function modelEntries(models: object, model: string): ReadonlyArray<unknown> {
+/** The variables that repoint the short model names Claude takes. */
+const MODEL_ALIAS_ENV = {
+  opus: "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  sonnet: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  haiku: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  fable: "ANTHROPIC_DEFAULT_FABLE_MODEL",
+} as const;
+type ModelAlias = keyof typeof MODEL_ALIAS_ENV;
+const MODEL_ALIASES = Object.keys(MODEL_ALIAS_ENV) as ReadonlyArray<ModelAlias>;
+
+/** A short name and the model it currently means, as Claude's own model list reports them. */
+export type ClaudeReportedModel = Pick<ModelInfo, "value" | "resolvedModel">;
+
+/**
+ * An entry under the model's own name wins, then the first in the file that names it. One that only
+ * may name it reads as "auto", which leaves the choice to Claude.
+ */
+function modelEntries(
+  models: object,
+  model: string,
+  aliases: ReadonlyMap<string, string>,
+): ReadonlyArray<unknown> {
   const canonical = canonicalClaudeModel(model);
   const own = model.replace(/\[1m\]$/i, "");
   const family = /^claude-(?:[\d-]+-)?([a-z]+)/.exec(canonical)?.[1];
+  const aliasNames = (alias: ModelAlias): "yes" | "maybe" | "no" => {
+    const target = aliases.get(alias);
+    if (target === undefined) return alias === family ? "maybe" : "no";
+    return canonicalClaudeModel(target) === canonical ? "yes" : "no";
+  };
+  const names = (key: string): "yes" | "maybe" | "no" => {
+    const name = canonicalClaudeModel(key);
+    if (name === canonical) return "yes";
+    const alias = MODEL_ALIASES.find((entry) => entry === (name === "opusplan" ? "sonnet" : name));
+    if (alias !== undefined) return aliasNames(alias);
+    // The best model is the current Opus or Fable.
+    if (name === "best") {
+      return aliasNames("opus") === "no" && aliasNames("fable") === "no" ? "no" : "maybe";
+    }
+    return name === "default" || /^arn:/i.test(key.trim()) ? "maybe" : "no";
+  };
   const entries = Object.entries(models);
   return [
-    ...entries.filter(([key]) => key === own),
-    ...entries.filter(([key]) => key !== own && canonicalClaudeModel(key) === canonical),
-    ...entries.filter(([key]) => {
-      const alias = canonicalClaudeModel(key);
-      return (alias === "opusplan" ? "sonnet" : alias) === family;
+    ...entries.filter(([key]) => key === own).map(([, entry]) => entry),
+    ...entries.flatMap(([key, entry]): ReadonlyArray<unknown> => {
+      if (key === own) return [];
+      const match = names(key);
+      if (match === "no") return [];
+      return [match === "yes" ? entry : { autoCompactWindow: "auto" }];
     }),
-    // These can name several models, so whether they cover this one is left to Claude.
-    ...entries
-      .filter(([key]) => /^(?:arn:|(?:best|default)(?:\[[12]m\])?$)/i.test(key.trim()))
-      .filter(([key]) => canonicalClaudeModel(key) !== canonical)
-      // The best model is an Opus or a Fable.
-      .filter(
-        ([key]) => canonicalClaudeModel(key) !== "best" || family === "opus" || family === "fable",
-      )
-      .map(([key]) => [key, { autoCompactWindow: "auto" }] as const),
-  ].map(([, entry]) => entry);
+  ];
 }
 
-function settingFrom(settings: unknown, model: string | null): ClaudeCompactSetting | undefined {
+function settingFrom(
+  settings: unknown,
+  model: string | null,
+  aliases: ReadonlyMap<string, string>,
+): ClaudeCompactSetting | undefined {
   if (typeof settings !== "object" || settings === null) return undefined;
   const models = Reflect.get(settings, "modelSettings");
   if (typeof models === "object" && models !== null) {
-    const entries = model === null ? Object.values(models) : modelEntries(models, model);
+    const entries = model === null ? Object.values(models) : modelEntries(models, model, aliases);
     const windows = entries.flatMap((entry): ReadonlyArray<"auto" | number> => {
       const window: unknown =
         typeof entry === "object" && entry !== null
@@ -168,19 +203,44 @@ function settingFrom(settings: unknown, model: string | null): ClaudeCompactSett
   return window === undefined ? undefined : { kind: "tokens", window };
 }
 
+/** The cloud backends Claude takes no server-sent settings on. */
+const CLOUD_BACKEND_ENV = [
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_MANTLE",
+];
+
+/** Claude ignores the settings the server sent unless it talks to Anthropic's own API. */
+const ignoresServerSettings = Effect.fn("ignoresServerSettings")(function* (
+  resolveEnv: (name: string) => Effect.Effect<string | undefined>,
+) {
+  for (const name of CLOUD_BACKEND_ENV) {
+    if (isClaudeEnvTruthy(yield* resolveEnv(name))) return true;
+  }
+  const baseUrl = yield* resolveEnv("ANTHROPIC_BASE_URL");
+  if (!baseUrl || URL.parse(baseUrl)?.host === "api.anthropic.com") return false;
+  return !isClaudeEnvTruthy(yield* resolveEnv("_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"));
+});
+
 /**
  * What an organization's managed settings say, which rank above every other file. The SDK finds
  * them on disk; the copy the server sent is only in Claude's own cache.
  */
 export const readClaudeManagedSettings = Effect.fn("readClaudeManagedSettings")(function* (
   homePath: string,
+  resolveEnv: (name: string) => Effect.Effect<string | undefined>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const remote = yield* fileSystem.readFileString(path.join(homePath, "remote-settings.json")).pipe(
-    Effect.flatMap(decodeManagedSettings),
-    Effect.orElseSucceed(() => undefined),
-  );
+  const remote = (yield* ignoresServerSettings(resolveEnv))
+    ? undefined
+    : yield* fileSystem.readFileString(path.join(homePath, "remote-settings.json")).pipe(
+        Effect.flatMap(decodeManagedSettings),
+        Effect.orElseSucceed(() => undefined),
+      );
   return yield* Effect.tryPromise({
     try: () =>
       resolveSettings({
@@ -205,12 +265,19 @@ export const resolveClaudeCompactSetting = Effect.fn("resolveClaudeCompactSettin
     readonly managedSettings: ClaudeSdkSettings | undefined;
     readonly launchArgSettings: unknown;
     readonly settingsFiles: ReadonlyArray<string>;
-    /** Claude's `.claude.json`, whose older auto-compaction switch applies when no setting does. */
+    /**
+     * Claude's account config, whose older auto-compaction switch applies when no setting does. A
+     * `.config.json` in its home replaces `.claude.json`.
+     */
     readonly accountConfigFile: string;
+    readonly homePath: string;
     readonly resolveEnv: (name: string) => Effect.Effect<string | undefined>;
     readonly model: string | null;
+    /** What Claude's model list says its short names mean; one it leaves out is left to Claude. */
+    readonly reportedModels: ReadonlyArray<ClaudeReportedModel>;
   }) {
     const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const managedEnv = input.managedSettings?.env;
     const resolveEnv = (name: string) => {
       const managed = claudeSettingsEnvValue(managedEnv, name);
@@ -229,10 +296,17 @@ export const resolveClaudeCompactSetting = Effect.fn("resolveClaudeCompactSettin
         ),
       );
     }
-    const accountConfig = yield* fileSystem.readFileString(input.accountConfigFile).pipe(
-      Effect.flatMap(decodeCompactSettings),
-      Effect.orElseSucceed(() => undefined),
-    );
+    const accountConfig = yield* fileSystem
+      .readFileString(path.join(input.homePath, ".config.json"))
+      .pipe(
+        Effect.filterOrElse(
+          (text) => text !== "",
+          () => fileSystem.readFileString(input.accountConfigFile),
+        ),
+        Effect.catch(() => fileSystem.readFileString(input.accountConfigFile)),
+        Effect.flatMap(decodeCompactSettings),
+        Effect.orElseSucceed(() => undefined),
+      );
     for (const layer of [...layers, { autoCompactEnabled: accountConfig?.autoCompactEnabled }]) {
       if (typeof layer !== "object" || layer === null) continue;
       const enabled: unknown = Reflect.get(layer, "autoCompactEnabled");
@@ -247,8 +321,15 @@ export const resolveClaudeCompactSetting = Effect.fn("resolveClaudeCompactSettin
     const envValue = yield* resolveEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
     const envWindow = envValue === undefined ? undefined : parseClaudeCompactWindowEnv(envValue);
     if (envWindow !== undefined) return { kind: "tokens", window: envWindow } as const;
+    const aliases = new Map<string, string>();
+    for (const alias of MODEL_ALIASES) {
+      const target =
+        (yield* resolveEnv(MODEL_ALIAS_ENV[alias])) ||
+        input.reportedModels.find(({ value }) => value === alias)?.resolvedModel;
+      if (target) aliases.set(alias, target);
+    }
     for (const layer of layers) {
-      const setting = settingFrom(layer, input.model);
+      const setting = settingFrom(layer, input.model, aliases);
       if (setting !== undefined) return setting;
     }
     // A value we cannot read is still a choice, so it is left to Claude.
@@ -299,19 +380,22 @@ export const readServerClaudeCompaction = Effect.fn("readServerClaudeCompaction"
       Effect.map((settings) => settings.env),
       Effect.orElseSucceed(() => undefined),
     );
+    const resolveEnv = (name: string) =>
+      Effect.succeed(
+        claudeSettingsEnvValue(input.launchArgSettings?.env, name) ??
+          claudeSettingsEnvValue(fileEnv, name) ??
+          input.environment[name],
+      );
     const setting = yield* resolveClaudeCompactSetting({
       autoCompactWindow: input.autoCompactWindow,
-      managedSettings: yield* readClaudeManagedSettings(input.homePath),
+      managedSettings: yield* readClaudeManagedSettings(input.homePath, resolveEnv),
       launchArgSettings: input.launchArgSettings,
       settingsFiles: [settingsFile],
       accountConfigFile: input.accountConfigFile,
-      resolveEnv: (name) =>
-        Effect.succeed(
-          claudeSettingsEnvValue(input.launchArgSettings?.env, name) ??
-            claudeSettingsEnvValue(fileEnv, name) ??
-            input.environment[name],
-        ),
+      homePath: input.homePath,
+      resolveEnv,
       model: null,
+      reportedModels: [],
     });
     const result: ServerClaudeCompaction =
       setting.kind === "tokens"

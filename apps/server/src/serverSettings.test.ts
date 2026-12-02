@@ -2574,6 +2574,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("drops a bad compaction point without losing the other settings", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        '{"claudeCompactNormalAt":"lots","claudeCompactSpaceAt":5,"claudeCompactDelegatedAt":300000,"usageHistoryRetentionDays":30,"defaultRuntimeMode":"approval-required"}',
+      );
+
+      const settings = yield* serverSettings.getSettings;
+      assert.isNull(settings.claudeCompactNormalAt);
+      assert.isNull(settings.claudeCompactSpaceAt);
+      assert.equal(settings.claudeCompactDelegatedAt, 300_000);
+      assert.equal(settings.usageHistoryRetentionDays, 30);
+      assert.equal(settings.defaultRuntimeMode, "approval-required");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect.each([
     { label: "malformed JSON", broken: '{"defaultAutoPull": tru' },
     { label: "invalid retention", broken: '{"usageHistoryRetentionDays": 0}' },

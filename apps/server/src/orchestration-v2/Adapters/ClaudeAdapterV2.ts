@@ -228,6 +228,7 @@ import {
   claudeSettingsEnvValue,
   readClaudeManagedSettings,
   resolveClaudeCompactSetting,
+  type ClaudeReportedModel,
 } from "../../provider/claudeCompactWindow.ts";
 import { claudeAccountConfigPath } from "../../provider/claudeResetCredits.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -6391,6 +6392,8 @@ export interface ClaudeAdapterV2Options {
     cwd: string | null,
     launchSettings?: ClaudeSdkSettings,
   ) => Effect.Effect<ClaudeModelCatalog>;
+  /** Claude's own model list from its last probe, which says what its short model names mean. */
+  readonly reportedModels?: Effect.Effect<ReadonlyArray<ClaudeReportedModel>>;
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -6538,18 +6541,24 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     launchArgSettings: ClaudeSdkSettings | undefined,
     appThread: OrchestrationV2AppThread,
   ) {
+    const resolveEnv = (name: string) => resolveClaudeEnv(cwd, launchArgSettings, name);
     const setting = yield* resolveClaudeCompactSetting({
       autoCompactWindow: adapterOptions.settings.autoCompactWindow,
-      managedSettings: yield* readClaudeManagedSettings(homePath).pipe(
+      managedSettings: yield* readClaudeManagedSettings(homePath, resolveEnv).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
       ),
       launchArgSettings,
       accountConfigFile,
+      homePath,
       settingsFiles: yield* settingsFilesByPrecedence(cwd),
-      resolveEnv: (name) => resolveClaudeEnv(cwd, launchArgSettings, name),
+      resolveEnv,
       model: compileClaudeModelSelection(modelSelection).apiModelId,
-    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+      reportedModels: yield* adapterOptions.reportedModels ?? Effect.succeed([]),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
     const points = Option.isSome(serverSettings)
       ? yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => ({})))
       : {};
@@ -16562,7 +16571,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "reportedModels"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

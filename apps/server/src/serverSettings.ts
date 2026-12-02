@@ -1,4 +1,6 @@
 import {
+  CLAUDE_COMPACT_POINT_KEYS,
+  ClaudeCompactPoint,
   DEFAULT_SERVER_SETTINGS,
   ModelSelection,
   ProjectId,
@@ -412,6 +414,20 @@ export const readServerSettingsFromDisk = Effect.gen(function* () {
     Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
   );
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFromDisk"));
+
+const isClaudeCompactPoint = Schema.is(Schema.NullOr(ClaudeCompactPoint));
+
+/** A bad hand-edited compaction point costs only itself, not every other setting in the file. */
+function withoutInvalidCompactPoints(file: unknown): unknown {
+  if (typeof file !== "object" || file === null || Array.isArray(file)) return file;
+  const compactKeys: ReadonlyArray<string> = Object.values(CLAUDE_COMPACT_POINT_KEYS);
+  return Object.fromEntries(
+    Object.entries(file).filter(
+      ([key, value]) => !compactKeys.includes(key) || isClaudeCompactPoint(value),
+    ),
+  );
+}
+
 const LegacyProviderSettingsJson = fromLenientJson(
   Schema.Struct({
     providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -432,7 +448,9 @@ function decodeSettingsFile(
   const parsed = decodeSettingsFileJsonExit(raw);
   const decoded = Exit.isFailure(parsed)
     ? parsed
-    : decodePersistedServerSettingsExit(managed.withDefaults(parsed.value));
+    : decodePersistedServerSettingsExit(
+        managed.withDefaults(withoutInvalidCompactPoints(parsed.value)),
+      );
   const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
     ? decoded.cause

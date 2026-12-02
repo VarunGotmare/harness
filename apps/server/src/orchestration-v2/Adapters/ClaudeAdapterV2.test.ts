@@ -4082,6 +4082,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly offer?: (message: SDKUserMessage) => Effect.Effect<void>;
     readonly promptSuggestions?: boolean;
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
+    readonly reportedModels?: ClaudeAdapterV2.ClaudeAdapterV2Options["reportedModels"];
   }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4149,6 +4150,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         idAllocator,
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
+        ...(options?.reportedModels ? { reportedModels: options.reportedModels } : {}),
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -12295,6 +12297,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
+      remoteSettings: '{"autoCompactEnabled":false}',
+      userSettings: '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9"}}',
+      threshold: 600_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      legacyAccountConfig: '{"autoCompactEnabled":false}',
+      threshold: undefined,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      userSettings: '{"modelSettings":{"opus":{"autoCompactWindow":300000}}}',
+      threshold: 267_000,
+    },
+    {
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":400000,"autoCompactEnabled":false}',
       threshold: undefined,
     },
@@ -12313,6 +12334,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       userSettings,
       projectSettings,
       accountConfig,
+      legacyAccountConfig,
       remoteSettings,
       launchArgs,
       environment,
@@ -12329,6 +12351,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         }
         for (const [file, contents] of [
           [".claude.json", accountConfig],
+          [".config.json", legacyAccountConfig],
           ["remote-settings.json", remoteSettings],
         ] as const) {
           if (contents === undefined) continue;
@@ -12352,6 +12375,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             homePath: home,
             launchArgs: launchArgs ?? "",
           },
+          reportedModels: Effect.succeed([{ value: "opus", resolvedModel: "claude-opus-5-5" }]),
           ...(environment === undefined ? {} : { environment }),
         });
         yield* harness.runtime.startTurn(
