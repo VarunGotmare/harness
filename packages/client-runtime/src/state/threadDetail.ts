@@ -18,6 +18,7 @@ import { deriveThreadTurnSubagents, type ThreadTurnSubagents } from "./threadSub
 import {
   deriveUsageLimitNoticeRows,
   presentRunStop,
+  withoutHiddenSignInNotices,
   withoutUsageLimitNoticeRows,
   type RunStopPresentation,
   type UsageLimitNoticeRows,
@@ -367,7 +368,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
       if (rows !== previousRows || notice !== previousNotice) {
         previousRows = rows;
         previousNotice = notice;
-        previous = withoutUsageLimitNoticeRows(rows, notice);
+        previous = withoutHiddenSignInNotices(withoutUsageLimitNoticeRows(rows, notice));
       }
       return previous;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-visible-turn-items:${key}`));

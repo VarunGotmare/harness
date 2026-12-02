@@ -513,7 +513,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         environmentId={ctx.activeThreadEnvironmentId}
         threadId={payload.threadId}
         providerThreadId={payload.providerThreadId}
+        itemId={payload.id}
         server={payload.mcpSignIn.server}
+        label={payload.mcpSignIn.label ?? payload.mcpSignIn.server}
         noticeAt={DateTime.toEpochMillis(payload.updatedAt)}
       />
     ) : null;

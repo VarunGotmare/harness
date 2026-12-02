@@ -249,6 +249,36 @@ describe("GuestPage", () => {
     await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();
   });
 
+  it("leaves out a sign-in notice that was dismissed", async () => {
+    using _page = visit(`/guest?share=${SHARE_ID}`);
+    using _session = vi
+      .spyOn(window, "fetch")
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+    const notice = (server: string, hidden: boolean): OrchestrationV2TurnItem => ({
+      ...itemBase(`notice-${server}`, hidden ? 4 : 5),
+      type: "system_notice",
+      title: `${server} needs a sign-in`,
+      message: `${server} needs a sign-in.`,
+      mcpSignIn: { server, ...(hidden ? { hidden } : {}) },
+    });
+    using _stream = vi
+      .spyOn(window, "EventSource")
+      .mockImplementation(
+        fakeEventSource(
+          opening(
+            [run("run-1", 1, "completed")],
+            [...items, notice("dismissed-server", true), notice("open-server", false)],
+          ),
+        ) as never,
+      );
+    const container = document.createElement("div");
+    container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
+    await using screen = await render(<GuestPage />, { container });
+
+    await expect.element(screen.getByText(/open-server needs a sign-in/).first()).toBeVisible();
+    expect(screen.container.textContent).not.toContain("dismissed-server");
+  });
+
   it("sends attached files with the message, as form data", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using fetchSpy = vi

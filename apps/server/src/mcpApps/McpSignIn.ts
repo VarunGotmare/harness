@@ -2,6 +2,7 @@ import {
   ProviderMcpSignInError,
   type ProviderMcpSignInCompleteInput,
   type ProviderMcpSignInCompleteResult,
+  type ProviderMcpSignInDismissInput,
   type ProviderMcpSignInStartInput,
   type ProviderMcpSignInStartResult,
 } from "@t3tools/contracts";
@@ -13,6 +14,10 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -29,6 +34,9 @@ export class McpSignIn extends Context.Service<
     readonly complete: (
       input: ProviderMcpSignInCompleteInput,
     ) => Effect.Effect<ProviderMcpSignInCompleteResult, ProviderMcpSignInError>;
+    readonly dismiss: (
+      input: ProviderMcpSignInDismissInput,
+    ) => Effect.Effect<void, ProviderMcpSignInError>;
   }
 >()("t3/mcpApps/McpSignIn") {}
 
@@ -37,6 +45,9 @@ const isSignInError = Schema.is(ProviderMcpSignInError);
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const ids = yield* IdAllocator.IdAllocatorV2;
 
   const fail = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
   const stopped = (server: string) =>
@@ -61,16 +72,18 @@ const make = Effect.gen(function* () {
   });
 
   /** Adapter and lookup failures can echo URLs or tokens, so callers see only a generic line. */
-  const toSignInError = (input: ProviderMcpSignInStartInput, detail: string) => (cause: unknown) =>
-    isSignInError(cause)
-      ? Effect.fail(cause)
-      : Predicate.isTagged(cause, "ProviderAdapterSessionStoppedError")
-        ? Effect.fail(stopped(input.server))
-        : Effect.logWarning("mcp-sign-in.failed", {
-            threadId: input.threadId,
-            server: input.server,
-            cause: Predicate.hasProperty(cause, "_tag") ? cause._tag : "unknown",
-          }).pipe(Effect.andThen(Effect.fail(fail(input.server, detail))));
+  const toSignInError =
+    (input: Pick<ProviderMcpSignInStartInput, "threadId" | "server">, detail: string) =>
+    (cause: unknown) =>
+      isSignInError(cause)
+        ? Effect.fail(cause)
+        : Predicate.isTagged(cause, "ProviderAdapterSessionStoppedError")
+          ? Effect.fail(stopped(input.server))
+          : Effect.logWarning("mcp-sign-in.failed", {
+              threadId: input.threadId,
+              server: input.server,
+              cause: Predicate.hasProperty(cause, "_tag") ? cause._tag : "unknown",
+            }).pipe(Effect.andThen(Effect.fail(fail(input.server, detail))));
 
   const start = Effect.fn("McpSignIn.start")(
     function* (input: ProviderMcpSignInStartInput) {
@@ -106,7 +119,32 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  return McpSignIn.of({ start, complete });
+  const dismiss = Effect.fn("McpSignIn.dismiss")(
+    function* (input: ProviderMcpSignInDismissInput) {
+      const item = yield* projections.getTurnItem(input);
+      if (item?.type !== "system_notice" || item.mcpSignIn === undefined) {
+        return yield* fail(input.server, "That notice is no longer in this thread.");
+      }
+      if (item.mcpSignIn.hidden === true) return;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* ids.allocate.event({ threadId: item.threadId }),
+            type: "turn-item.updated",
+            threadId: item.threadId,
+            ...(item.runId === null ? {} : { runId: item.runId }),
+            occurredAt: now,
+            payload: { ...item, mcpSignIn: { ...item.mcpSignIn, hidden: true }, updatedAt: now },
+          },
+        ],
+      });
+    },
+    (effect, input) =>
+      effect.pipe(Effect.catch(toSignInError(input, "Couldn't dismiss this notice."))),
+  );
+
+  return McpSignIn.of({ start, complete, dismiss });
 });
 
 export const layer = Layer.effect(McpSignIn, make);
