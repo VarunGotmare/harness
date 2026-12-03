@@ -4,7 +4,12 @@
  */
 
 import { CARD_REVIEW_OFFSET } from "./cardTaps.ts";
-import { gitHubLinkTarget, type LeadCard, type LeadCardType } from "./leadCards.ts";
+import {
+  gitHubLinkTarget,
+  RELEASE_STEP_IDS,
+  type LeadCard,
+  type LeadCardType,
+} from "./leadCards.ts";
 import {
   cardFilePath,
   isSafeReportPath,
@@ -56,9 +61,24 @@ const REVIEW_VERDICTS = {
   blocked: "Blocked",
 } as const;
 const RELEASE_STATES = {
+  progress: "In progress",
   draft: "Draft",
   published: "Published",
   failed: "Failed",
+} as const;
+
+const RELEASE_STEP_NAMES = {
+  notes: "Notes",
+  checks: "Checks",
+  draft: "Draft",
+  identity: "Identity",
+  publish: "Publish",
+} as const;
+const RELEASE_STEP_STATES = {
+  todo: "not yet",
+  now: "now",
+  done: "reported done",
+  failed: "failed",
 } as const;
 
 const PR_URL = /^https:\/\/[^\s/()<>]+\/([^\s()<>]+)\/pull\/(\d+)\/?$/;
@@ -79,6 +99,7 @@ const FALLBACK_TITLES: Readonly<Record<LeadCardType, string>> = {
   review: "Agent review, not a GitHub approval",
   release: "Release, reported by the agent",
   screenshots: "Screenshots",
+  update: "Update",
 };
 
 function statusMarkdown({ summary, threads }: LeadStatus): string {
@@ -94,6 +115,11 @@ function statusMarkdown({ summary, threads }: LeadStatus): string {
 }
 
 const text = (value: string) => plain(value, value.length) ?? "";
+
+const pullRequestLink = (url: string | undefined): string | null => {
+  const pr = url === undefined ? null : gitHubLinkTarget(url);
+  return pr === null ? null : `[${text(pr.repo)}#${pr.name}](${url})`;
+};
 
 /** Words from a broken card. A link in them is not an allowed one, so it must not become a link here. */
 const inertText = (value: string) =>
@@ -172,11 +198,22 @@ function cardMarkdown(card: LeadCard, picked: CardChoice = {}): string {
         "Reported by the agent",
         `**Release ${text(card.version)}: ${RELEASE_STATES[card.state]}**`,
         text(card.summary),
+        ...RELEASE_STEP_IDS.flatMap((id) => {
+          const step = card.steps?.find((candidate) => candidate.id === id);
+          if (step === undefined) return [];
+          const note = step.note === undefined ? "" : ` (${text(step.note)})`;
+          return [`- ${RELEASE_STEP_NAMES[id]}: ${RELEASE_STEP_STATES[step.state]}${note}`];
+        }),
         ...(card.changes ?? []).map((change) => `- ${text(change)}`),
+        ...(card.pr === undefined ? [] : ["", pullRequestLink(card.pr) ?? ""]),
         ...(link === null
           ? []
           : ["", `[${link.kind === "release" ? "Open release" : text(link.repo)}](${card.link})`]),
       ].join("\n");
+    }
+    case "update": {
+      const link = pullRequestLink(card.pr);
+      return `${text(card.text)}${link === null ? "" : ` (${link})`}`;
     }
     case "screenshots":
       return [

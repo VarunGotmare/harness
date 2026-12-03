@@ -22,6 +22,7 @@ function FallbackCard(props: {
     review: gt("Agent review, not a GitHub approval"),
     release: gt("Release, reported by the agent"),
     screenshots: gt("Screenshots"),
+    update: gt("Update"),
   };
   const title = props.cardType === null ? gt("Update") : titles[props.cardType];
   return (

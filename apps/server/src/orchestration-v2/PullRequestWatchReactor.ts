@@ -211,6 +211,19 @@ function planRead(
 const checksPendingBeforeOf = ({ watch }: WatchTarget) =>
   watch.checksPending === undefined ? {} : { checksPendingBefore: watch.checksPending };
 
+function checkCountsEqual(
+  left: ThreadPullRequestWatch["checkCounts"],
+  right: ThreadPullRequestWatch["checkCounts"],
+): boolean {
+  return (
+    left?.headSha === right?.headSha &&
+    left?.passed === right?.passed &&
+    left?.failed === right?.failed &&
+    left?.running === right?.running &&
+    left?.total === right?.total
+  );
+}
+
 function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatch): boolean {
   return (
     left.startedAt === right.startedAt &&
@@ -230,6 +243,7 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
     left.checksPending === right.checksPending &&
+    checkCountsEqual(left.checkCounts, right.checkCounts) &&
     left.until === right.until
   );
 }

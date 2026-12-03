@@ -39,6 +39,7 @@ import {
 } from "./leadCards";
 import { shipBurst } from "./ShipMoment";
 import { useOpenThread, useProjectThread, VznReplyThreadChip } from "./VznReplyThread";
+import { VznReleaseSteps } from "./VznReleaseSteps";
 import { toastManager } from "../ui/toast";
 import { useCardTap } from "./useCardTap";
 import { useVznAgents } from "./useAgentWorkspace";
@@ -50,6 +51,8 @@ export function VznLeadCards(props: {
   readonly cards: ReadonlyArray<LeadCard>;
   /** The reply that holds the cards. */
   readonly sourceId: string;
+  /** Each card's place in the reply, when some of its cards draw elsewhere. */
+  readonly indexes?: ReadonlyArray<number>;
   /** Words each card had no room for, by card; they read as its last lines. */
   readonly more?: ReadonlyArray<ReadonlyArray<string>>;
 }) {
@@ -71,11 +74,15 @@ export function VznLeadCards(props: {
         return <ReleaseCard key={key} card={card} />;
       case "screenshots":
         return <ScreenshotsCard key={key} card={card} />;
+      // VznReplyCards draws these, one per pull request or task.
+      case "update":
+        return null;
     }
   };
   return (
     <div className="mt-2 grid gap-2" data-lead-cards="">
-      {props.cards.map((card, index) => {
+      {props.cards.map((card, position) => {
+        const index = props.indexes?.[position] ?? position;
         // A reply's cards never move, and two of them may read the same.
         const key = `${index}:${card.type}`;
         const more = props.more?.[index] ?? [];
@@ -102,6 +109,12 @@ export function VznLeadCards(props: {
       })}
     </div>
   );
+}
+
+/** A crew member's own name for what an agent called it. */
+export function useAgentName() {
+  const { agents } = useVznAgents();
+  return (name: string) => crewHandoffFor(`[${name}] .`, agents)?.agent.label ?? name;
 }
 
 function HandoffCard(props: { readonly card: Extract<LeadCard, { type: "handoff" }> }) {
@@ -455,7 +468,12 @@ function ReviewCard(props: { readonly card: Extract<LeadCard, { type: "review" }
   );
 }
 
-const RELEASE_BADGE = { draft: "secondary", published: "success", failed: "error" } as const;
+const RELEASE_BADGE = {
+  progress: "secondary",
+  draft: "secondary",
+  published: "success",
+  failed: "error",
+} as const;
 const COLLAPSED_CHANGES = 2;
 
 function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release" }> }) {
@@ -463,6 +481,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
   const [expanded, setExpanded] = useState(false);
   const { version, state, summary, changes = [], link } = props.card;
   const stateLabel = {
+    progress: gt("In progress", { $context: "release state" }),
     draft: gt("Draft", { $context: "release state" }),
     published: gt("Published", { $context: "release state" }),
     failed: gt("Failed", { $context: "release state" }),
@@ -470,7 +489,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
   const collapsible = changes.length > COLLAPSED_CHANGES + 1;
   const shown = collapsible && !expanded ? changes.slice(0, COLLAPSED_CHANGES) : changes;
   return (
-    <article className={CARD} data-lead-card="release">
+    <article className={cn(CARD, "@container")} data-lead-card="release">
       <p className="mb-2 text-muted-foreground text-xs">{gt("Reported by the agent")}</p>
       <div className="flex min-w-0 items-center gap-2">
         <RocketIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -482,6 +501,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
         </Badge>
       </div>
       <p className="mt-1.5 text-sm">{summary}</p>
+      <VznReleaseSteps card={props.card} />
       {shown.length === 0 ? null : (
         <ul className="mt-1.5 grid list-disc gap-0.5 ps-4 text-muted-foreground text-xs">
           {[...new Set(shown)].map((change) => (
@@ -501,6 +521,7 @@ function ReleaseCard(props: { readonly card: Extract<LeadCard, { type: "release"
             : gt("Show all {count} changes", { count: changes.length })}
         </button>
       ) : null}
+      {props.card.pr === undefined ? null : <GitHubLinkRow url={props.card.pr} />}
       {link === undefined ? null : <GitHubLinkRow url={link} />}
     </article>
   );

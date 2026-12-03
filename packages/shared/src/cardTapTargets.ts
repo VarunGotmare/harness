@@ -9,6 +9,7 @@ import {
   type DelegatedTaskRecord,
 } from "./delegateResults.ts";
 import { leadReplyCards } from "./leadReader.ts";
+import { replyPullRequests } from "./replyPullRequests.ts";
 import { sentMessageFromToolItem } from "./toolOutput.ts";
 
 /** The agent's words a client draws lead cards for: a reply, or text sent with `send_to_user`. */
@@ -26,6 +27,18 @@ function leadCardTapLabel(text: string, { cardIndex, optionIndex }: CardTap): st
   if (card?.type === "needs_you") return isReview ? null : (card.options[optionIndex] ?? null);
   if (card?.type !== "done" || card.pr === undefined || optionIndex !== 0) return null;
   return isReview ? "Review" : "Merge";
+}
+
+/** The pull request a tap on the live card's Review names, or null when the reply has no such place. */
+function liveReviewTarget(text: string, { cardIndex, optionIndex }: CardTap): string | null {
+  if (optionIndex !== 0 || cardIndex < CARD_REVIEW_OFFSET) return null;
+  const index = cardIndex - CARD_REVIEW_OFFSET;
+  const named = replyPullRequests(text);
+  const key = named.find((each) => each.cardIndex === index)?.key;
+  // The live card's tap names the reply's last mention of its pull request.
+  return key !== undefined && named.findLast((each) => each.key === key)?.cardIndex === index
+    ? key
+    : null;
 }
 
 /** The button a tap on an action card pressed. `open` asks whether it can be pressed now. */
@@ -87,13 +100,30 @@ export function delegateOfferReplaced(
 export function isRealCardTap(tap: CardTap, thread: TapTargetThread): boolean {
   const message = thread.messages.find((candidate) => candidate.id === tap.sourceId);
   if (message?.delegatedCompletion !== undefined) return delegateTapTarget(tap, thread) !== null;
-  return thread.visibleTurnItems.some(({ item }) => {
+  return thread.visibleTurnItems.some(({ item }, index) => {
     if (tapSourceId(item) !== tap.sourceId) return false;
     const text = leadText(item);
     return text === undefined
       ? actionTapLabel(item, tap, true) !== null
-      : leadCardTapLabel(text, tap) !== null;
+      : leadCardTapLabel(text, tap) !== null || isCurrentLiveReview(text, index, tap, thread);
   });
+}
+
+/** The live card sits in the newest words about its pull request, so only a tap there is real. */
+function isCurrentLiveReview(
+  text: string,
+  index: number,
+  tap: CardTap,
+  thread: TapTargetThread,
+): boolean {
+  const key = liveReviewTarget(text, tap);
+  return (
+    key !== null &&
+    !thread.visibleTurnItems.slice(index + 1).some(({ item }) => {
+      const later = leadText(item);
+      return later !== undefined && replyPullRequests(later).some((each) => each.key === key);
+    })
+  );
 }
 
 /** The id a tap on one of an item's cards names. */
@@ -134,7 +164,8 @@ export function hiddenCardTapIds(
     for (const { id, tap } of ofItem) {
       const shown =
         text !== undefined && (client === "web" || item.type === "assistant_message")
-          ? leadCardTapLabel(text, tap) !== null
+          ? leadCardTapLabel(text, tap) !== null ||
+            (client === "web" && liveReviewTarget(text, tap) !== null)
           : client === "web" &&
             (item.type === "user_message"
               ? visibility === "local" &&

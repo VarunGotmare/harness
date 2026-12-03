@@ -1,4 +1,5 @@
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import { parsePullRequestLine } from "./pullRequestLine.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -191,7 +192,9 @@ function resultFromBlock(
     : { choices: null, text: "" };
   // A child's own cards read as plain lines here; nothing in them can be tapped.
   const text = leadBlocksToMarkdown(reply);
-  const summary = summaryLines(text);
+  // The report line shows as the card's pull request link instead.
+  const shown = parsePullRequestLine(text)?.rest || text;
+  const summary = summaryLines(shown);
   const trimmedTitle = (task?.title ?? headerTitle)?.trim() || null;
   const agentName = trimmedTitle ? (/^\[([^\]]+)\]/.exec(trimmedTitle)?.[1]?.trim() ?? null) : null;
   const status = task !== undefined && isStatus(task.status) ? task.status : headerStatus;
@@ -204,7 +207,8 @@ function resultFromBlock(
     status: isStatus(status) ? status : null,
     body: inlined ? text : null,
     summary,
-    hasMore: inlined && meaningfulLineCount(text) > summary.length,
+    // A report line moved into the link keeps its words behind the expander.
+    hasMore: inlined && (shown !== text || meaningfulLineCount(shown) > summary.length),
     prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]{1,400}\/pull\/\d{1,20})/g, text) : null,
     headSha: inlined ? lastMatch(/\bhead\s{1,20}`?([0-9a-f]{7,40})\b/gi, text) : null,
     choices,

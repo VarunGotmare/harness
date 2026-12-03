@@ -27,6 +27,7 @@ const GOOD: Readonly<Record<string, Record<string, unknown>>> = {
   review: { type: "review", reviewer: "thanos", verdict: "approve", summary: "Safe.", high: 0 },
   release: { type: "release", version: "1.2.0", state: "draft", summary: "Ready.", changes: ["A"] },
   screenshots: { type: "screenshots", items: [{ label: "Home", path: "a.png" }] },
+  update: { type: "update", kind: "fix", text: "Fixed it", agent: "bob", task: "Tidy" },
 };
 
 /** Nothing the chat would draw as code, or as an action the agent did not offer. */
@@ -708,5 +709,48 @@ describe("speed", () => {
       expect(readLeadReply(text).parts[0]?.kind).toBe("card");
       expect(work(text)).toBeLessThan(200_000);
     }
+  });
+});
+
+describe("the update card and its neighbours' new fields", () => {
+  const pr = "https://github.com/o/r/pull/5";
+  const update = { type: "update", kind: "checks", text: "Checks running", pr };
+
+  it("never shows raw code, however the block is written", () => {
+    const body = JSON.stringify(update);
+    for (const text of [
+      `\`\`\`vzn-card\n${body.replaceAll('"', "'")}\n\`\`\``,
+      `\`\`\`vzn-card\n${body.replaceAll('"', "\u201d")}\n\`\`\``,
+      `\`\`\`vzn-card json\n${body}\n\`\`\``,
+      `~~~vzn-card\n${body}\n~~~`,
+      `\`\`\`vzn-card\n${body}`,
+      fence({ ...update, kind: "merged" }),
+      fence({ type: "review", reviewer: "a", verdict: "approve", high: -1 }),
+    ]) {
+      const reply = expectTidy(`Hello.\n\n${text}`);
+      expect(leadReplyText(reply)).toBe("Hello.");
+    }
+  });
+
+  it("keeps a reviewed commit it can read, and drops any other without the verdict", () => {
+    const review = { type: "review", reviewer: "a", verdict: "approve", summary: "Safe." };
+    expect(card({ ...review, head: "0A1B2C3D" })).toEqual({ ...review, head: "0a1b2c3d" });
+    for (const head of ["abc", "main", "g".repeat(40), 7]) {
+      expect(card({ ...review, head })).toEqual(review);
+      expect(issues({ ...review, head })).toContain('"head" is not valid');
+    }
+  });
+
+  it("drops all of a release's steps when one can't be read", () => {
+    const release = { type: "release", version: "1.2.0", state: "progress", summary: "On it." };
+    const steps = [{ id: "notes", state: "done" }];
+    expect(card({ ...release, steps })).toEqual({ ...release, steps });
+    expect(card({ ...release, steps: [...steps, { id: "draft", state: "broke" }] })).toEqual(
+      release,
+    );
+  });
+
+  it("reads as plain words on a phone", () => {
+    expect(leadBlocksToMarkdown(fence(update))).toBe(`Checks running ([o/r#5](${pr}))`);
   });
 });

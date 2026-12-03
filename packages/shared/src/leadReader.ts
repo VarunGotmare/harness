@@ -350,6 +350,7 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
     case "review":
       text("reviewer", L.review.reviewer);
       choice("verdict");
+      choice("head");
       text("summary", L.review.summary);
       let unclear = Object.keys(value).some((key) => !LEAD_CARD_FIELDS.review.includes(key));
       for (const key of ["high", "medium", "low"]) {
@@ -390,6 +391,12 @@ function repairCard(type: LeadCardType, value: Json, repair: Repair): Json | nul
       }
       break;
     }
+    case "update":
+      choice("kind");
+      text("text", L.update.text);
+      text("agent", L.update.agent);
+      text("task", L.update.task);
+      break;
     case "screenshots": {
       const badThread =
         out.threadId !== undefined && !(typeof out.threadId === "string" && isPlain(out.threadId));

@@ -5,7 +5,7 @@ import { cardFilePath, hasHiddenCharacters } from "./leadPaths.ts";
 /**
  * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
  * finished, a decision that needs the user, a few numbers, a report file to open, an agent's review,
- * a release, or screenshots. readLeadReply repairs what it can.
+ * a release, screenshots, or an update on a pull request. readLeadReply repairs what it can.
  */
 
 /** Every card and status limit: the schemas, the reader and the agents' rules all use these. */
@@ -19,6 +19,7 @@ export const LEAD_CARD_LIMITS = {
   review: { reviewer: 60, summary: 240 },
   release: { version: 40, summary: 240, changes: 6, change: 160 },
   screenshots: { title: 80, items: 4, label: 40 },
+  update: { text: 120, agent: 60, task: 80 },
   status: { summary: 200, threads: 30, note: 200 },
 } as const;
 const L = LEAD_CARD_LIMITS;
@@ -113,6 +114,20 @@ const GitHubPullLink = PlainLine(400).check(
   ),
 );
 
+/** One step of a task or a pull request. `kind` picks an icon; it never stands for a result. */
+const UpdateCard = Schema.Struct({
+  type: Schema.Literal("update"),
+  kind: Schema.Literals(["building", "reviewing", "fix", "checks", "waiting", "blocked"]),
+  text: PlainLine(L.update.text),
+  agent: Schema.optional(PlainLine(L.update.agent)),
+  task: Schema.optional(PlainLine(L.update.task)),
+  threadId: Schema.optional(ThreadIdField),
+  pr: Schema.optional(GitHubPullLink),
+});
+export type UpdateCard = typeof UpdateCard.Type;
+
+const ReviewedHead = Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/));
+
 // What an agent concluded. It never stands for a GitHub approval and carries no merge button.
 const ReviewCard = Schema.Struct({
   type: Schema.Literal("review"),
@@ -125,20 +140,44 @@ const ReviewCard = Schema.Struct({
   medium: Schema.optional(FindingCount),
   low: Schema.optional(FindingCount),
   pr: Schema.optional(GitHubPullLink),
+  /** The commit the agent says it read. A claim: it only ever marks a review as out of date. */
+  head: Schema.optional(ReviewedHead),
 });
+export type ReviewCard = typeof ReviewCard.Type;
+
+/** In the order a release card draws them. */
+export const RELEASE_STEP_IDS = ["notes", "checks", "draft", "identity", "publish"] as const;
+export type ReleaseStepId = (typeof RELEASE_STEP_IDS)[number];
+
+const ReleaseSteps = Schema.Array(
+  Schema.Struct({
+    id: Schema.Literals(RELEASE_STEP_IDS),
+    state: Schema.Literals(["todo", "now", "done", "failed"]),
+    note: Schema.optional(PlainLine(40)),
+  }),
+).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(RELEASE_STEP_IDS.length),
+  Schema.makeFilter(
+    (steps) => new Set(steps.map((step) => step.id)).size === steps.length || "each step once",
+  ),
+);
 
 const ReleaseChange = PlainLine(L.release.change);
 
 const ReleaseCard = Schema.Struct({
   type: Schema.Literal("release"),
   version: PlainLine(L.release.version).check(Schema.isPattern(/^v?\d[A-Za-z0-9.+-]*$/)),
-  state: Schema.Literals(["draft", "published", "failed"]),
+  state: Schema.Literals(["progress", "draft", "published", "failed"]),
   summary: PlainLine(L.release.summary),
   changes: Schema.optional(
     Schema.Array(ReleaseChange).check(Schema.isMaxLength(L.release.changes)),
   ),
   link: Schema.optional(GitHubLink),
+  pr: Schema.optional(GitHubPullLink),
+  steps: Schema.optional(ReleaseSteps),
 });
+export type ReleaseCard = typeof ReleaseCard.Type;
 
 const ScreenshotsCard = Schema.Struct({
   type: Schema.Literal("screenshots"),
@@ -162,6 +201,7 @@ const LeadCardSchema = Schema.Union([
   ReviewCard,
   ReleaseCard,
   ScreenshotsCard,
+  UpdateCard,
 ]);
 export type LeadCard = typeof LeadCardSchema.Type;
 export type LeadCardType = LeadCard["type"];
@@ -177,6 +217,7 @@ export const LEAD_CARD_FIELDS: Readonly<Record<LeadCardType, ReadonlyArray<strin
   review: Object.keys(ReviewCard.fields),
   release: Object.keys(ReleaseCard.fields),
   screenshots: Object.keys(ScreenshotsCard.fields),
+  update: Object.keys(UpdateCard.fields),
 };
 
 const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
@@ -186,6 +227,10 @@ const isPullRequestUrl = Schema.is(PullRequestUrl);
 const isGitHubLink = Schema.is(GitHubLink);
 const isTitle = Schema.is(PlainLine(L.stat.title));
 const isGitHubPullLink = Schema.is(GitHubPullLink);
+const isReviewedHead = Schema.is(ReviewedHead);
+const isReleaseSteps = Schema.is(ReleaseSteps);
+const isAgentName = Schema.is(PlainLine(L.update.agent));
+const isTask = Schema.is(PlainLine(L.update.task));
 const isExtraOption = Schema.is(ExtraOption);
 const isOption = Schema.is(PlainLine(L.needs_you.option));
 const isReleaseChange = Schema.is(ReleaseChange);
@@ -198,8 +243,15 @@ const OPTIONAL_FIELDS: Readonly<
   needs_you: { threadId: isThreadId, link: isGitHubLink },
   stat: { title: isTitle },
   // Not the counts: a card without its findings would look safer than the review was.
-  review: { threadId: isThreadId, pr: isGitHubPullLink },
-  release: { changes: Array.isArray, link: isGitHubLink },
+  review: { threadId: isThreadId, pr: isGitHubPullLink, head: isReviewedHead },
+  release: {
+    changes: Array.isArray,
+    link: isGitHubLink,
+    pr: isGitHubPullLink,
+    // All or none: a card missing its failed step would look further along than it is.
+    steps: isReleaseSteps,
+  },
+  update: { agent: isAgentName, task: isTask, threadId: isThreadId, pr: isGitHubPullLink },
   // Not threadId: without it the card would show another checkout's files under the same names.
   screenshots: { title: isTitle },
 };

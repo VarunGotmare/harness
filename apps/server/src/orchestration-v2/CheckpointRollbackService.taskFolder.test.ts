@@ -140,7 +140,9 @@ const layerFor = (state: State, options: Options) => {
     Effect.gen(function* () {
       const git = yield* GitVcsDriver.GitVcsDriver;
       return Layer.mock(GitWorkflow.GitWorkflowService)({
-        createWorktree: git.createWorktree,
+        // A rewind re-creates worktrees; see the test clock where the thread's own are created.
+        createWorktree: (input, options) =>
+          git.createWorktree(input, options).pipe(Effect.provide(TestClock.layer())),
         pruneWorktrees: git.pruneWorktrees,
       });
     }),

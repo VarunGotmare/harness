@@ -11,6 +11,9 @@ export const CARD_TAP_MESSAGE_ID_PREFIX = "card-choice:";
 /** A done card's Review is a choice of its own, so a pull request can be reviewed, then merged. */
 export const CARD_REVIEW_OFFSET = 100;
 
+/** Where a reply's `PR <url>, head <sha>, …` line counts among its cards; no reply has this many. */
+export const PULL_REQUEST_LINE_INDEX = 99;
+
 export interface CardTap {
   /** The message or work item that holds the card. */
   readonly sourceId: string;

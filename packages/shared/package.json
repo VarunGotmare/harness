@@ -195,6 +195,10 @@
       "types": "./src/leadCards.ts",
       "import": "./src/leadCards.ts"
     },
+    "./pullRequestLine": {
+      "types": "./src/pullRequestLine.ts",
+      "import": "./src/pullRequestLine.ts"
+    },
     "./leadHandoffs": {
       "types": "./src/leadHandoffs.ts",
       "import": "./src/leadHandoffs.ts"

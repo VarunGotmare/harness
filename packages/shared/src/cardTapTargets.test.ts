@@ -200,3 +200,57 @@ describe("card tap targets", () => {
     expect(real("missing")).toBe(false);
   });
 });
+
+describe("the live pull request card's Review", () => {
+  const card = (body: object) => `\`\`\`vzn-card\n${JSON.stringify(body)}\n\`\`\``;
+  const pr = "https://github.com/o/r/pull/7";
+  const update = (text: string, more: object = { pr }) =>
+    card({ type: "update", kind: "fix", text, ...more });
+  const real = (texts: ReadonlyArray<string>, at: number, cardIndex: number, optionIndex = 0) =>
+    isRealCardTap(
+      { sourceId: `m${at}`, cardIndex, optionIndex },
+      {
+        messages: [],
+        visibleTurnItems: texts.map((text, index) => ({
+          item: { type: "assistant_message", messageId: `m${index}`, text } as never,
+        })),
+      },
+    );
+
+  it("is real only where the newest words about that pull request are", () => {
+    const texts = [update("Opened"), "Hello.", update("Fixed")];
+    expect(real(texts, 2, 100)).toBe(true);
+    expect(real(texts, 0, 100)).toBe(false);
+    expect(real(texts, 1, 100)).toBe(false);
+    expect(real([update("Opened"), update("Other", { pr: `${pr}7` })], 0, 100)).toBe(true);
+    expect(real([update("One"), `Done.\n\nPR ${pr}, head abc1234, checks passed`], 1, 199)).toBe(
+      true,
+    );
+    expect(real([update("One"), `Done.\n\nPR ${pr}, head abc1234, checks passed`], 0, 100)).toBe(
+      false,
+    );
+  });
+
+  it("is not real without a pull request, at another place, or for any other button", () => {
+    expect(real([update("No link", {})], 0, 100)).toBe(false);
+    expect(real([update("Bad link", { pr: "https://evil.com/o/r/pull/7" })], 0, 100)).toBe(false);
+    expect(real([`${update("One")}\n\n${update("Two")}`], 0, 100)).toBe(false);
+    expect(real([`${update("One")}\n\n${update("Two")}`], 0, 101)).toBe(true);
+    // Merge is never a button of the live card.
+    expect(real([update("One")], 0, 0)).toBe(false);
+    expect(real([update("One")], 0, 100, 1)).toBe(false);
+    expect(real(["Done."], 0, 199)).toBe(false);
+    expect(real([card({ type: "stat", items: [{ label: "a", value: "1" }] })], 0, 100)).toBe(false);
+    expect(real([`> ${update("Quoted").replaceAll("\n", "\n> ")}`], 0, 100)).toBe(false);
+  });
+
+  it("stays an ordinary message on a phone, which draws no such button", () => {
+    const tap = cardTapMessageId({ sourceId: "m1", cardIndex: 100, optionIndex: 0 }, "n");
+    const rows = [
+      row({ type: "assistant_message", messageId: "m1", text: update("One") }),
+      row({ type: "user_message", messageId: tap, createdBy: "user", text: "x" }),
+    ];
+    expect([...hiddenCardTapIds(rows, "phone")]).toEqual([]);
+    expect([...hiddenCardTapIds(rows, "web")]).toEqual([tap]);
+  });
+});
