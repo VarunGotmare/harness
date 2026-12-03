@@ -2,10 +2,10 @@
 
 Work goes `dev` → `main` → release. Both branches accept pull requests only.
 
-| Pull request | Checks that run                                                | Must pass to merge     |
-| ------------ | -------------------------------------------------------------- | ---------------------- |
-| into `dev`   | Format/lint/knip/typecheck and Test packages (about 5 minutes) | the same two           |
-| into `main`  | everything, with nothing skipped                               | those two and Test web |
+| Pull request | Checks that run                                                     | Must pass to merge     |
+| ------------ | ------------------------------------------------------------------- | ---------------------- |
+| into `dev`   | Format/lint/knip/typecheck and Test packages (about 5 to 8 minutes) | the same two           |
+| into `main`  | everything, with nothing skipped                                    | those two and Test web |
 
 Test server runs on a pull request into `main` but GitHub does not block on it. **Look at Test server before you merge. Every check must be green.** The release script also refuses a commit if any job failed on `main`, Test server included.
 
