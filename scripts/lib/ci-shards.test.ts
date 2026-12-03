@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
@@ -164,6 +165,49 @@ describe("CI shards", () => {
         return !outputs.test_packages.split(" ").includes("@t3tools/scripts");
       });
     expect(missed.map(({ name }) => name)).toEqual([]);
+  });
+
+  it("trims only pull requests into dev", () => {
+    const action = NodeFS.readFileSync(
+      NodePath.join(root, ".github/actions/ci-changes/action.yml"),
+      "utf8",
+    );
+    const script = action.split(/^ {6}run: \|\n/m)[1]!.replace(/^ {8}/gm, "");
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vzn-ci-changes-"));
+    try {
+      // The script's own git and node calls, answered by stand-ins that print node's arguments.
+      NodeFS.writeFileSync(NodePath.join(dir, "git"), "#!/bin/sh\n", { mode: 0o755 });
+      NodeFS.writeFileSync(NodePath.join(dir, "node"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+      const run = (EVENT_NAME: string, BASE_REF: string) =>
+        NodeChildProcess.execFileSync("bash", ["-c", script], {
+          encoding: "utf8",
+          env: {
+            PATH: `${dir}:${process.env.PATH ?? ""}`,
+            RUNNER_TEMP: dir,
+            GITHUB_OUTPUT: NodePath.join(dir, "output"),
+            BEFORE_SHA: "abc",
+            EVENT_NAME,
+            BASE_REF,
+          },
+        });
+      expect(run("pull_request", "dev")).not.toContain("--full");
+      expect(run("pull_request", "main")).toContain("--full");
+      expect(run("push", "")).toContain("--full");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // GitHub counts a skipped job as passed, so a light run must not use main's check names.
+  it("reports Test web and Test server only on a full run", () => {
+    const full = "(github.base_ref || github.ref_name) != 'dev'";
+    for (const id of ["test-web", "test-server"]) {
+      expect(job(id)).toContain(`    if: always() && ${full}\n`);
+      expect(job(id)).toMatch(/^ {4}name: \$\{\{ .* && 'Test (web|server)' \|\| '(?!Test )/m);
+    }
+    for (const id of ["test-web-browser", "test-server-shard"]) {
+      expect(job(id)).toContain(`    if: ${full}\n`);
+    }
   });
 
   it("keeps two pull requests under GitHub's 20 jobs at once", () => {

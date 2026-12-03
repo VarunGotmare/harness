@@ -2,7 +2,8 @@
 // Usage: node scripts/vzn-release.ts <version> [--upload | --publish | --ci-check]. No flag is a dry run.
 // --upload sends this machine's build to a draft release; run it on the Mac and on Windows.
 // --publish makes the draft public once both are on it. Drafts are invisible to installed apps.
-// --ci-check only checks that CI passed on this checkout's commit, which every build needs.
+// --ci-check only checks that main's CI passed on this checkout's commit, which every build needs.
+// Releases go dev -> main -> here: docs/operations/07_vzn-release.md.
 // Notes come from the What's new entry for the version. To pull a bad release: docs/operations/06_vzn-release-rollback.md.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -76,7 +77,7 @@ function git(gitArgs: string[]) {
 }
 
 // A release is only as good as the commit it was built from, so that commit must be the one CI
-// tested: committed, pushed, and with every CI job finished and passing.
+// tested: committed, merged to main, and with every CI job finished and passing.
 function requireGreenCi() {
   if (git(["status", "--porcelain", "--untracked-files=no"]) !== "") {
     console.error(
@@ -85,11 +86,12 @@ function requireGreenCi() {
     process.exit(1);
   }
   const sha = git(["rev-parse", "HEAD"]);
-  // Only CI's own runs count: this release's workflow also runs on the commit.
+  // Only CI's own runs count: this release's workflow also runs on the commit. And only its runs
+  // for a push to main: dev's are light, and a commit that was never main's head has none.
   const result = gh(
     [
       "api",
-      `repos/${sourceRepo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=1`,
+      `repos/${sourceRepo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&branch=main&per_page=1`,
       "--jq",
       ".workflow_runs[0] // null | {status, conclusion, url: .html_url}",
     ],
@@ -105,7 +107,9 @@ function requireGreenCi() {
     url: string;
   } | null;
   if (run === null) {
-    console.error(`CI has not run on ${sha} on ${sourceRepo}. Push it and wait for CI.`);
+    console.error(
+      `CI has not run for main on ${sha} on ${sourceRepo}. Releases come only from main: merge into main, check out that commit and wait for CI.`,
+    );
     process.exit(1);
   }
   if (run.status !== "completed" || run.conclusion !== "success") {

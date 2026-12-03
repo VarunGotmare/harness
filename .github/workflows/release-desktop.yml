@@ -6,7 +6,8 @@ name: Release VZN desktop
 # `node scripts/vzn-release.ts <version> --publish`.
 #
 # Releases are built on our own machines and uploaded with scripts/vzn-release.ts.
-# This workflow only runs when started by hand, so pushing a tag builds nothing.
+# This workflow only runs when started by hand, so pushing a tag builds nothing. The default branch
+# is dev and releases come only from main, so start it with `--ref main`; any other ref fails.
 #
 # Settings (repository Settings > Secrets and variables > Actions):
 #   vars.VZN_RELEASE_REPO        owner/name of the public repository that hosts releases
@@ -49,6 +50,15 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" != refs/heads/main ]]; then
+            echo "::error::Releases come only from main, not $REF. Start this workflow with --ref main."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
