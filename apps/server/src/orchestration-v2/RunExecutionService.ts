@@ -553,6 +553,10 @@ export function routeProviderEvent(
       if (
         ownsRun(event.turnItem.runId) ||
         ownsChildThread(event.turnItem.threadId) ||
+        // A later run takes back a sign-in notice an earlier one raised.
+        (event.turnItem.type === "system_notice" &&
+          event.turnItem.mcpSignIn?.hidden === true &&
+          event.turnItem.threadId === input.threadId) ||
         ((event.turnItem.type === "todo_list" || event.turnItem.type === "proposed_plan") &&
           adoptsEarlierPlan(event.turnItem.threadId))
       ) {

@@ -223,3 +223,14 @@ describe("release steps an agent reports", () => {
     }
   });
 });
+
+it("asks for a review again when one gave no clear verdict", () => {
+  const state = read(linkFixture(), { verdict: undefined, head: HEAD });
+  expect(state).toMatchObject({
+    review: { kind: "no-verdict" },
+    merge: "needs-review",
+    next: "review",
+    canAskReview: true,
+  });
+  expect(state.status.review).toBe("warn");
+});

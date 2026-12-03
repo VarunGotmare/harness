@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { use, useState } from "react";
@@ -55,7 +56,7 @@ export function VznSentToThreadRow(props: {
         >
           {/* The thread is what lets its images, file tiles and links resolve, as in any reply. */}
           <ChatMarkdown
-            text={props.text}
+            text={leadBlocksToMarkdown(props.text)}
             cwd={ctx.markdownCwd}
             threadRef={ctx.threadRef ?? undefined}
             lineBreaks

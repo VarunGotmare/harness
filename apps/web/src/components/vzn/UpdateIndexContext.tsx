@@ -59,6 +59,7 @@ export function UpdateIndexProvider(props: {
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly rows: ReadonlyArray<{
     readonly kind: string;
+    readonly id: string;
     readonly message?: { readonly id: string };
   }>;
   readonly threadRef: ScopedThreadRef | null;
@@ -77,7 +78,9 @@ export function UpdateIndexProvider(props: {
       : props.rows.flatMap((row) =>
           row.kind === "message" && row.message !== undefined && ids.has(row.message.id)
             ? [row.message.id]
-            : [],
+            : row.kind === "sent-message" && ids.has(row.id)
+              ? [row.id]
+              : [],
         );
   const snapshotText = JSON.stringify({ mentions, shown } satisfies Snapshot);
   const mentionedText = JSON.stringify(mentionedKeys(mentions));

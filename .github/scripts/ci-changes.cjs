@@ -10,6 +10,9 @@ const INERT = [
   /^\.(agents|cursor|vscode|devcontainer|macroscope|repos)\//,
   /^[^/]+\.md$/,
   /^LICENSE$/,
+  // GitHub's issue forms, PR template, readme images and triage lists; no job reads them.
+  /^\.github\/(ISSUE_TEMPLATE|readme)\//,
+  /^\.github\/[^/]+\.(md|td)$/,
 ];
 
 // Shared test setup and vendored mobile dependencies affect every package.
@@ -43,6 +46,11 @@ const TEST_ONLY_DEPS = {
     "@t3tools/web",
     "t3",
     "@t3tools/provider-cursor",
+    // scripts/lib/ci-shards.test.ts checks every package's tests; these have no other link.
+    "@t3tools/evals",
+    "@t3tools/oxlint-plugin-t3code",
+    "@t3tools/task-cache",
+    "t3code-relay",
   ],
 };
 // The server bundles the web build without importing it.

@@ -254,6 +254,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
+import * as AddedFolderIdentities from "./project/AddedFolderIdentities.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -1570,6 +1571,7 @@ export const layerWsRpc = (
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const repositoryIdentityResolver =
         yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      const addedFolderIdentities = yield* AddedFolderIdentities.AddedFolderIdentities;
       const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
       const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
       const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
@@ -2067,7 +2069,19 @@ export const layerWsRpc = (
       );
 
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
-        return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
+        const before =
+          mutation.type === "project.update"
+            ? yield* projectService.getShell(mutation.projectId).pipe(
+                Effect.map(Option.getOrUndefined),
+                Effect.orElseSucceed(() => undefined),
+              )
+            : undefined;
+        const result = yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
+        // A client speaks for the user, so what it added is what they added.
+        if (mutation.type !== "project.update" || before !== undefined) {
+          yield* addedFolderIdentities.recordUserMutation(mutation, before);
+        }
+        return result;
       });
 
       const handlers = ServerWsRpcGroup.of({
@@ -2740,6 +2754,7 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
+        [WS_METHODS.providerMcpSignInDismiss]: (input) => mcpSignIn.dismiss(input),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(
@@ -3096,6 +3111,9 @@ export const layerWsRpc = (
                 ),
             onCloned: (project) =>
               repositoryIdentityResolver.resolve(project.workspaceRoot, { refresh: true }).pipe(
+                Effect.andThen(
+                  addedFolderIdentities.recordRoot(project.projectId, project.workspaceRoot),
+                ),
                 Effect.andThen(
                   projectService.update({
                     commandId: CommandId.make(`project-clone-done:${project.projectId}`),

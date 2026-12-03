@@ -1,8 +1,30 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
+import { LEAD_CARD_LIMITS as L } from "@t3tools/shared/leadCards";
+import { LEAD_CARD_FENCE } from "@t3tools/shared/leadReader";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
 /** The fenced block a delegated child uses to offer its parent a choice; the parent shows buttons. */
 export const DELEGATE_CHOICES_FENCE = "vzn-choices";
+
+const limits = (texts: Readonly<Record<string, number>>) =>
+  Object.entries(texts)
+    .map(([name, most]) => `${name} ${most}`)
+    .join(", ");
+
+/** When each card is required and its limits, from the schema's own numbers. Delegated children skip it. */
+export const CARD_INSTRUCTIONS = `### Cards
+
+In any chat except a delegated child, these must be a card, never prose, and never both. One fenced \`${LEAD_CARD_FENCE}\` block per card, at most ${L.cardsPerReply} a reply, with one line of valid JSON and plain one-line texts. Numbers are the most characters, or entries for a list; "a|b" = pick one; ? = optional; threadId is always optional: leave it out for this chat, never make one up.
+- you delegated: {"type":"handoff","items":[{"agent":"bob","task":"…","threadId":"t"}]} ${limits(L.handoff)}
+- a thread finished: {"type":"done","threadId":"t","result":"…","pr":"https://github.com/o/r/pull/5"} ${limits(L.done)}. pr? is a pull request URL; another github.com page goes in link?
+- the user must decide: {"type":"needs_you","question":"…","options":["Yes","No"],"link":"https://github.com/o/r/issues/5"} ${limits(L.needs_you)}; link?. If you must wait mid-turn, use your question tool instead. The card shows a tap: act on it, never acknowledge it, and reply only with a result, failure or new question, else t3_no_reply
+- a review verdict: {"type":"review","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"https://github.com/o/r/pull/5","head":"0a1b2c3"} ${limits(L.review)}; counts? pr? threadId?; head? is the commit the reviewer named
+- any release step: {"type":"release","version":"1.2.0","state":"progress|draft|published|failed","summary":"…","changes":["…"],"steps":[{"id":"notes|checks|draft|identity|publish","state":"todo|now|done|failed"}],"link":"https://github.com/o/r/releases"} ${limits(L.release)}; changes? steps? link? pr?
+- news on work or a pull request: {"type":"update","kind":"building|reviewing|fix|checks|waiting|blocked","text":"…","pr":"https://github.com/o/r/pull/5","threadId":"t","agent":"bob","task":"…"} ${limits(L.update)}; pr? agent? task?. One per pull request; it shows the live state, so don't repeat it
+- images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"}]} ${limits(L.screenshots)}; title?; png, jpg, gif or webp
+- numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]} ${limits(L.stat)}; title?
+- long detail, as a file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"} ${limits(L.report)}; .md or .html
+A path is absolute or relative, inside this chat's folders or that thread's.`;
 
 export const DELEGATED_CHILD_RESULT_INSTRUCTIONS = `### Reporting back as a delegated child
 
@@ -13,6 +35,7 @@ When you run as a delegated task, your final reply is the result your parent rea
 Details belong in files, the PR body or your own thread, which the parent can open; never paste them into the result.
 Run the tests that cover what you changed, not the whole suite. When a PR has CI, its checks run the full suite: report their status instead of running it again. As a reviewer, run only what confirms a finding.
 To offer a choice, put one fenced \`${DELEGATE_CHOICES_FENCE}\` block before your last line, holding JSON: \`{"question":"…","options":[{"label":"…"}]}\`. 2 to 4 options; plain-text labels of at most 60 characters, no markup. The parent thread shows them as buttons, and a pick sends back the question and that label.
+No \`${LEAD_CARD_FENCE}\` blocks here: your parent posts the cards. If you can't go on without an answer, use your question tool.
 The PR last-line rule still applies.`;
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
@@ -42,6 +65,7 @@ Ordinary coding tasks need no VZN tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+  CARD_INSTRUCTIONS,
   DELEGATED_CHILD_RESULT_INSTRUCTIONS,
 ];
 

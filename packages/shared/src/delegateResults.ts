@@ -1,4 +1,5 @@
-import { parsePullRequestLine } from "@t3tools/shared/pullRequestLine";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import { parsePullRequestLine } from "./pullRequestLine.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -64,29 +65,43 @@ export function validateDelegateChoices(value: unknown): DelegateChoices | null 
   });
 }
 
-const CHOICES_BLOCK = new RegExp(
-  "^[ \\t]*```[ \\t]*" +
-    DELEGATE_CHOICES_FENCE +
-    "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
-  "m",
-);
+/** The first choices block that closes: where it is and what it holds. Read line by line. */
+function choicesBlock(text: string) {
+  let start = -1;
+  let from = 0;
+  for (let at = 0; at <= text.length;) {
+    const newline = text.indexOf("\n", at);
+    const end = newline === -1 ? text.length : newline;
+    const line = text.slice(at, end).trim();
+    if (start === -1) {
+      if (line.startsWith("```") && line.slice(3).trim() === DELEGATE_CHOICES_FENCE) {
+        start = at;
+        from = end + 1;
+      }
+    } else if (line === "```") {
+      return { start, end, json: text.slice(from, Math.max(from, at - 1)) };
+    }
+    at = end + 1;
+  }
+  return null;
+}
 
 /** The first `vzn-choices` block in a result, and the result without it. */
 export function extractDelegateChoices(body: string): {
   readonly choices: DelegateChoices | null;
   readonly text: string;
 } {
-  const match = CHOICES_BLOCK.exec(body);
+  const match = choicesBlock(body);
   if (match === null) return { choices: null, text: body };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(match[1] ?? "");
+    parsed = JSON.parse(match.json);
   } catch {
     return { choices: null, text: body };
   }
   const choices = validateDelegateChoices(parsed);
   if (choices === null) return { choices: null, text: body };
-  const text = `${body.slice(0, match.index)}${body.slice(match.index + match[0].length)}`
+  const text = `${body.slice(0, match.start)}${body.slice(match.end)}`
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return { choices, text };
@@ -133,9 +148,9 @@ export function summaryLines(text: string, count = DELEGATE_SUMMARY_LINES): Read
     if (inFence || line === "" || line.startsWith("|") || /^[-*_=]{3,}$/.test(line)) continue;
     const cleaned = line
       .replace(/^#{1,6}\s+/, "")
-      .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+      .replace(/^(?:[-*+]|\d{1,9}[.)])\s+/, "")
       .replace(/^>\s?/, "")
-      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/\*\*(.{1,400}?)\*\*/g, "$1")
       .trim();
     if (cleaned === "") continue;
     lines.push(
@@ -172,9 +187,11 @@ function resultFromBlock(
 ): DelegateResult {
   const [, taskId = "", headerTitle, headerChildThreadId, headerStatus, ending] = header;
   const inlined = ending === ":" && rawBody !== null;
-  const { choices, text } = inlined
+  const { choices, text: reply } = inlined
     ? extractDelegateChoices(rawBody.trim())
     : { choices: null, text: "" };
+  // A child's own cards read as plain lines here; nothing in them can be tapped.
+  const text = leadBlocksToMarkdown(reply);
   // The report line shows as the card's pull request link instead.
   const shown = parsePullRequestLine(text)?.rest || text;
   const summary = summaryLines(shown);
@@ -191,8 +208,8 @@ function resultFromBlock(
     body: inlined ? text : null,
     summary,
     hasMore: inlined && meaningfulLineCount(shown) > summary.length,
-    prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]+\/pull\/\d+)/g, text) : null,
-    headSha: inlined ? lastMatch(/\bhead\s+`?([0-9a-f]{7,40})\b/gi, text) : null,
+    prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]{1,400}\/pull\/\d{1,20})/g, text) : null,
+    headSha: inlined ? lastMatch(/\bhead\s{1,20}`?([0-9a-f]{7,40})\b/gi, text) : null,
     choices,
   };
 }

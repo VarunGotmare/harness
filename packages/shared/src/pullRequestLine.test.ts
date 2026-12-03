@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import * as leadCards from "./leadCards.ts";
+import { operationCounter } from "./operationCounter.ts";
 import { parsePullRequestLine, pullRequestKey } from "./pullRequestLine.ts";
 
 const URL = "https://github.com/YuvrajxGarg/harness/pull/84";
@@ -81,4 +83,16 @@ describe("lines that only look like the last line", () => {
   ])("reads one after %s", (_name, text) => {
     expect(parsePullRequestLine(text)?.number).toBe(7);
   });
+});
+
+it("reads a long reply in steps that grow with its length", () => {
+  const { count, load } = operationCounter({ "./leadCards.ts": leadCards });
+  const { parsePullRequestLine: parse } = load("./pullRequestLine.ts");
+  const line = `PR ${URL}, head ${SHA}, checks passed`;
+  for (const part of ["> a\n", "```\n", "<!-- ", "<pre>\n", "word\n", "- a\n", "\n "]) {
+    const steps = [10_000, 20_000].map((size) =>
+      count(() => parse!(`${part.repeat(size / part.length)}\n${line}`)),
+    );
+    expect(steps[1]! / steps[0]!, part).toBeLessThan(2.6);
+  }
 });

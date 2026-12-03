@@ -9,7 +9,7 @@ import type { TimelineEntry } from "../../session-logic";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { UpdateIndexProvider, useUpdateIndex } from "./UpdateIndexContext";
 import { linkFixture, PR_KEY, PR_URL } from "./updateCards.test-fixtures";
-import { extractLeadCards } from "@t3tools/shared/leadCards";
+import { leadReplyCards } from "@t3tools/shared/leadReader";
 import { VznReplyCards } from "./VznUpdateCards";
 
 const threads = vi.hoisted(() => ({ list: [] as unknown[] }));
@@ -77,7 +77,7 @@ function Timeline(props: {
                 <VznReplyCards
                   messageId={id}
                   createdAt={createdAt}
-                  cards={extractLeadCards(text).cards}
+                  cards={leadReplyCards(text)}
                   line={null}
                 />
               </div>
@@ -159,4 +159,47 @@ it("does not redraw the cards while a reply streams", async () => {
   const before = draws.mock.calls.length;
   for (let count = 2; count < 40; count += 1) await screen.rerender(at(count));
   expect(draws).toHaveBeenCalledTimes(before);
+});
+
+it("moves the card to text sent with send_to_user, and not to text for another thread", async () => {
+  threads.list = [
+    {
+      id: "lead",
+      environmentId: "env",
+      projectId: "p",
+      title: "Lead",
+      pullRequests: [linkFixture()],
+    },
+  ];
+  const Where = () => {
+    const group = useUpdateIndex()?.index.groups.get(PR_KEY);
+    return <p data-live-in={group?.liveMessageId}>{group?.mentions.length}</p>;
+  };
+  const sent = (id: string, more: object = {}) => ({
+    kind: "sent-message" as const,
+    id,
+    createdAt: "2026-12-01T10:01:00.000Z",
+    text: card("Sent"),
+    ...more,
+  });
+  const entries = [
+    message("m1", card("Opened it")),
+    sent("s1"),
+    sent("s2", { recipientThreadId: "other" }),
+  ];
+  await using _screen = await render(
+    <UpdateIndexProvider
+      entries={entries as unknown as ReadonlyArray<TimelineEntry>}
+      rows={entries}
+      threadRef={threadRef}
+      environmentId={env}
+      onShowMessage={() => undefined}
+      getRoot={() => null}
+    >
+      <Where />
+    </UpdateIndexProvider>,
+  );
+  const where = document.querySelector<HTMLElement>("[data-live-in]");
+  expect(where?.dataset.liveIn).toBe("s1");
+  expect(where?.textContent).toBe("2");
 });

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { ThreadId } from "@t3tools/contracts";
 import { cardTapText } from "@t3tools/shared/cardTaps";
+import { delegateOfferReplaced } from "@t3tools/shared/cardTapTargets";
 import { T, useGT } from "gt-react";
 import { BotIcon, ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import { createContext, use, useState, type ReactNode } from "react";
@@ -21,7 +22,6 @@ import { crewHandoffFor } from "./agents";
 import {
   delegateCardView,
   delegateChoiceMessage,
-  extractDelegateChoices,
   parseDelegatedCompletion,
   type DelegateResult,
   type DelegateResultStatus,
@@ -88,18 +88,7 @@ export function VznDelegateResultGate(props: {
   const superseded = useAtomValue(
     environmentThreadDetails.threadAtom(props.threadRef),
     (thread) => {
-      const messages = thread?.projection.messages ?? [];
-      const index = messages.findIndex((message) => message.id === props.messageId);
-      return (
-        index !== -1 &&
-        messages
-          .slice(index + 1)
-          .some(
-            (message) =>
-              message.delegatedCompletion !== undefined &&
-              extractDelegateChoices(message.text).choices !== null,
-          )
-      );
+      return delegateOfferReplaced(props.messageId, thread?.projection.messages ?? []);
     },
   );
   const laterUserMessages =

@@ -776,6 +776,17 @@ it.effect("answering a secret request with a reference needs provider management
     });
     expect(handled).toEqual(["save", "save"]);
 
+    // Approving a merge needs what the app's own Merge button needs.
+    const approve = { ...request, answer: { type: "approve" as const } };
+    expect(
+      yield* operate[WS_METHODS.secretsAnswerRequest](approve).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthSourceControlWriteScope });
+    yield* operate[WS_METHODS.secretsAnswerRequest]({ ...request, answer: { type: "decline" } });
+    expect(handled).toEqual(["save", "save", "decline"]);
+    const writer = yield* clientWith(AuthOrchestrationOperateScope, AuthSourceControlWriteScope);
+    yield* writer[WS_METHODS.secretsAnswerRequest](approve);
+    expect(handled.splice(2)).toEqual(["decline", "approve"]);
+
     const manage = yield* clientWith(AuthOrchestrationOperateScope, AuthProvidersManageScope);
     yield* manage[WS_METHODS.secretsAnswerRequest]({ ...request, answer: reference });
     expect(handled).toEqual(["save", "save", "reference"]);

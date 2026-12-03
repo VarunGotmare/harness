@@ -56,8 +56,8 @@ export const AssetResource = Schema.Union([
     itemId: TurnItemId,
     index: NonNegativeInt,
   }),
-  // An image a lead's screenshots card names: relative to the named thread's own checkout, or the
-  // lead's. Only a thread in the lead's project may be named.
+  // An image a screenshots card names: absolute, or relative to the named thread's checkout, the
+  // chat's folder or the Space's repositories. Nothing outside those folders is served.
   Schema.TaggedStruct("lead-screenshot", {
     threadId: ThreadId,
     sourceThreadId: Schema.optionalKey(ThreadId),

@@ -25,6 +25,7 @@ export type ReviewState =
   | { readonly kind: "high"; readonly count: number }
   | { readonly kind: "changes" }
   | { readonly kind: "blocked" }
+  | { readonly kind: "no-verdict" }
   | { readonly kind: "same-version" }
   | { readonly kind: "old-version" }
   | { readonly kind: "unknown-version" };
@@ -116,6 +117,7 @@ function reviewState(
   if (decision === "changes-requested") return { kind: "github-changes" };
   if (claim?.verdict === "blocked") return { kind: "blocked" };
   if (claim?.verdict === "changes") return { kind: "changes" };
+  if (claim !== null && claim.verdict === undefined) return { kind: "no-verdict" };
   if (headsDiffer(link)) {
     return { kind: "unknown-version" };
   }
@@ -164,6 +166,7 @@ const REVIEW_STATUS: Record<ReviewState["kind"], StepStatus> = {
   blocked: "bad",
   // An agent's word never counts as done.
   "same-version": "said",
+  "no-verdict": "warn",
   "old-version": "warn",
   "unknown-version": "warn",
 };
@@ -201,7 +204,10 @@ export function liveCardState(input: {
     sameCommit(link.watch.headSha, head);
   const conflicts = snapshot.mergeability === "conflicting";
   const rebase = snapshot.rebaseRequired === true;
-  const staleReview = review.kind === "old-version" || review.kind === "unknown-version";
+  const staleReview =
+    review.kind === "old-version" ||
+    review.kind === "unknown-version" ||
+    review.kind === "no-verdict";
   // GitHub's own rule. An agent's review can't lift it, and none is needed to open the merge.
   const reviewRequired = snapshot.reviewDecision === "review-required";
 
@@ -232,7 +238,8 @@ export function liveCardState(input: {
   else if (review.kind === "unknown-version") next = "confirm-version";
   else if (checks.kind === "running") next = "checks-running";
   else if (checks.kind === "unknown") next = "checks-unknown";
-  else if (review.kind === "none" || reviewRequired) next = "review";
+  else if (review.kind === "none" || review.kind === "no-verdict" || reviewRequired)
+    next = "review";
   else if (snapshot.mergeability !== "mergeable") next = "merge-unknown";
   else next = review.kind === "same-version" ? "ready-reviewed" : "ready";
 

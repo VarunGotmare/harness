@@ -31,6 +31,8 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import * as AddedFolderIdentities from "../project/AddedFolderIdentities.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -114,6 +116,8 @@ const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
     Layer.mergeAll(
       Layer.mock(ProjectService.ProjectService)({}),
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+      Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({ isSpace: () => false }),
+      Layer.mock(SecretRequests.SecretRequests)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       Layer.mock(GitManager.GitManager)({}),
       Layer.mock(Orchestrator.OrchestratorV2)({}),
@@ -2011,7 +2015,12 @@ it.effect(
           ["parentToken", scopeFor("parentToken", false)],
           ["childToken", scopeFor("childToken", true)],
           ["noForgeToken", scopeFor("noForgeToken", false)],
+          ["spaceMainToken", scopeFor("spaceMainToken", false)],
+          ["emptySpaceMainToken", scopeFor("emptySpaceMainToken", false)],
+          ["spaceThreadToken", scopeFor("spaceThreadToken", false)],
+          ["spaceChildToken", scopeFor("spaceChildToken", true)],
         ]);
+        const folderLookups: Array<string> = [];
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
@@ -2026,8 +2035,15 @@ it.effect(
               McpToolAccessTestkit.liveThreadsLayer,
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(AddedFolderIdentities.AddedFolderIdentities)({ isSpace: () => false }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(PullRequestService.PullRequestService)({
-                servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
+                servesProject: (projectId) => Effect.succeed(!/noForge|[sS]pace/u.test(projectId)),
+                folderRepositories: (projectId) =>
+                  Effect.sync(() => {
+                    folderLookups.push(projectId);
+                    return projectId === "project-emptySpaceMainToken" ? [] : [{} as never];
+                  }),
               }),
               Layer.mock(GitManager.GitManager)({}),
               Layer.mock(Orchestrator.OrchestratorV2)({}),
@@ -2035,6 +2051,10 @@ it.effect(
                 getThreadShell: (threadId) =>
                   Effect.succeed({
                     projectId: ProjectId.make(threadId.replace("thread-", "project-")),
+                    lineage: { parentThreadId: threadId.includes("Child") ? "parent" : null },
+                    tags: /spaceMain|SpaceMain|spaceChild/u.test(threadId)
+                      ? ["vzn:coordinator"]
+                      : [],
                   } as never),
               }),
               NodeServices.layer,
@@ -2104,6 +2124,26 @@ it.effect(
         expect(
           noForgeTools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
         ).toEqual([]);
+
+        // regression: a Space's folder is not a repository, so its main chat lost every PR tool.
+        expect(yield* listedTools("spaceMainToken")).toEqual(
+          expect.arrayContaining([
+            "pull_request_read",
+            "pull_request_list",
+            "pull_request_merge",
+            "ci_logs",
+          ]),
+        );
+        for (const token of ["emptySpaceMainToken", "spaceThreadToken", "spaceChildToken"]) {
+          const tools = yield* listedTools(token);
+          expect(
+            tools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
+          ).toEqual([]);
+        }
+        expect([...new Set(folderLookups)]).toEqual([
+          "project-spaceMainToken",
+          "project-emptySpaceMainToken",
+        ]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

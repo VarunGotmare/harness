@@ -1214,7 +1214,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     workGroupViewState,
   };
   const showMessage = (messageId: string) => {
-    const index = rows.findIndex((row) => row.kind === "message" && row.message.id === messageId);
+    const index = rows.findIndex((row) =>
+      row.kind === "message"
+        ? row.message.id === messageId
+        : row.kind === "sent-message" && row.id === messageId,
+    );
     if (index < 0) return;
     navigateTimeline();
     void listRef.current?.scrollToIndex({

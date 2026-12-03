@@ -1,7 +1,9 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import * as cardTaps from "./cardTaps.ts";
 import { actionCardFor } from "./actionCards.ts";
+import { operationCounter } from "./operationCounter.ts";
 
 const command = (input: string, output: string, exitCode = 0) =>
   ({
@@ -141,4 +143,21 @@ describe("actionCardFor", () => {
     expect(actionCardFor(tool("memory_suggest", { line: "" }, {}))).toBeNull();
     expect(actionCardFor(tool("mcp__x__memory_suggestions", { line: "a" }, {}))).toBeNull();
   });
+});
+
+it("reads long output in steps that grow with its length", () => {
+  const counter = operationCounter({ "./cardTaps.ts": cardTaps });
+  const { actionCardFor: read } = counter.load("./actionCards.ts");
+  for (const [input, part] of [
+    ["gh pr create", "https://"],
+    ["vp test run", "\n"],
+    ["vp test run", " 1"],
+    ["vp test run", "1"],
+    ["vp test run", "\nErrors "],
+  ] as const) {
+    const steps = [10_000, 20_000].map((size) =>
+      counter.count(() => read!(command(input, part.repeat(size / part.length), 1))),
+    );
+    expect(steps[1]! / steps[0]!, part).toBeLessThan(2.6);
+  }
 });

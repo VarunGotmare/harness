@@ -1,10 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { ThreadId } from "@t3tools/contracts";
+import { leadReplyText, readLeadReply } from "@t3tools/shared/leadReader";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  entriesFromStatus,
   entriesFromUpdates,
-  extractStatusBlock,
   statusRows,
   statusSummary,
   type StatusEntry,
@@ -104,26 +105,20 @@ describe("status list", () => {
       '{"summary":"One thing is moving.","threads":[{"threadId":"t1","note":"building","state":"working"},{"threadId":"t2"}]}',
       "```",
     ].join("\n");
-    const { status, text } = extractStatusBlock(reply);
-    expect(text).toBe("Here is where things stand.");
-    expect(status).toEqual({
-      summary: "One thing is moving.",
-      entries: [
-        { threadId: "t1", note: "building", section: "working" },
-        { threadId: "t2", note: undefined, section: undefined },
-      ],
-    });
+    const read = readLeadReply(reply);
+    const status = read.parts.find((part) => part.kind === "status")?.status;
+    expect(leadReplyText(read)).toBe("Here is where things stand.");
+    expect(status?.summary).toBe("One thing is moving.");
+    expect(status && entriesFromStatus(status)).toEqual([
+      { threadId: "t1", note: "building", section: "working" },
+      { threadId: "t2", note: undefined, section: undefined },
+    ]);
   });
 
-  it("leaves a malformed or marked-up block as text", () => {
-    for (const body of [
-      "not json",
-      '{"threads":[]}',
-      '{"threads":[{"threadId":"<b>x</b>"}]}',
-      '{"threads":[{"threadId":"a","state":"sleeping"}]}',
-    ]) {
-      const reply = `Hi\n\n\`\`\`vzn-status\n${body}\n\`\`\``;
-      expect(extractStatusBlock(reply)).toEqual({ status: null, text: reply });
+  it("shows a malformed or marked-up block as plain words", () => {
+    for (const body of ["not json", '{"threads":[]}', '{"threads":[{"threadId":"<b>x</b>"}]}']) {
+      const { parts } = readLeadReply(`Hi\n\n\`\`\`vzn-status\n${body}\n\`\`\``);
+      expect(parts.map((part) => part.kind)).toEqual(["text", "fallback"]);
     }
   });
 });

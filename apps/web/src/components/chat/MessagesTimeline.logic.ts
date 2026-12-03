@@ -1,6 +1,11 @@
 import * as DateTime from "effect/DateTime";
 import { actionCardFor } from "@t3tools/shared/actionCards";
-import { leadReplyForCopy } from "../vzn/leadCards";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import {
+  missingHandoffCards,
+  type HandoffCard,
+  type HandoffTimelineEntry,
+} from "@t3tools/shared/leadHandoffs";
 import { replyThreadIds } from "../vzn/replyThreads";
 import { testRunCard } from "../vzn/testRuns";
 import { msg } from "gt-react";
@@ -664,6 +669,8 @@ type MessagesTimelineRowContent =
       continuesSteer?: boolean;
       /** The thread an assistant reply answers for, shown as a chip above it. */
       replyThreadId?: ThreadId;
+      /** The handoff card this run owed and its agent did not post. */
+      handoff?: HandoffCard;
       /**
        * The person typed the message that started this reply's turn, so a delegated child shows
        * the reply as its answer instead of folding it as a report to the coordinator.
@@ -769,7 +776,7 @@ export function resolveAssistantMessageCopyState({
     text: hasText
       ? visible
         ? cardsDrawn
-          ? leadReplyForCopy(renderCodexDirectivesForCopy(text))
+          ? leadBlocksToMarkdown(renderCodexDirectivesForCopy(text))
           : renderCodexDirectivesForCopy(text)
         : text
       : null,
@@ -1547,6 +1554,24 @@ function attachTrailingToolGroupsToAssistant(
     }
   }
   return result;
+}
+
+function recordedHandoffs(entries: ReadonlyArray<TimelineEntry>) {
+  return missingHandoffCards(
+    entries.flatMap((entry): ReadonlyArray<HandoffTimelineEntry> => {
+      if (entry.kind === "message" && entry.message.role === "assistant") {
+        const { runId, id, text } = entry.message;
+        return [{ kind: "reply" as const, runId: runId ?? null, messageId: id, text }];
+      }
+      if (entry.kind === "sent-message" && entry.recipientThreadId === undefined) {
+        return [{ kind: "reply" as const, runId: entry.runId, messageId: null, text: entry.text }];
+      }
+      const item = entry.kind === "event" ? entry.projectedItem.item : undefined;
+      return item?.type === "subagent" && item.origin === "app_owned"
+        ? [{ kind: "task" as const, task: item }]
+        : [];
+    }),
+  );
 }
 
 // Hide delegation rows only when task ids identify durable child cards; prompts can repeat.
@@ -2715,10 +2740,18 @@ export function deriveMessagesTimelineRows(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
   const replyThreads = replyThreadIds(timelineEntries);
+  const handoffs = recordedHandoffs(timelineEntries);
   return result.map((row, index) => {
     if (row.kind === "message" && row.message.role === "assistant") {
       const replyThreadId = replyThreads.get(row.message.id);
-      return replyThreadId === undefined ? row : { ...row, replyThreadId };
+      const handoff = row.showAssistantMeta ? handoffs.get(row.message.id) : undefined;
+      return replyThreadId === undefined && handoff === undefined
+        ? row
+        : {
+            ...row,
+            ...(replyThreadId === undefined ? {} : { replyThreadId }),
+            ...(handoff === undefined ? {} : { handoff }),
+          };
     }
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
@@ -3238,6 +3271,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer &&
         a.replyThreadId === bm.replyThreadId &&
+        Equal.equals(a.handoff, bm.handoff) &&
         a.answersUser === bm.answersUser
       );
     }

@@ -1,4 +1,6 @@
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
+import type { HandoffCard } from "@t3tools/shared/leadHandoffs";
+import { leadReplyText, readLeadReply, type LeadReply } from "@t3tools/shared/leadReader";
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
@@ -25,9 +27,9 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { extractLeadCards } from "@t3tools/shared/leadCards";
-import { extractStatusBlock } from "../vzn/statusList";
-import { splitPullRequestLine } from "../vzn/updateIndex";
+import { entriesFromStatus } from "../vzn/statusList";
+import { replyCards, splitPullRequestLine, type LineMention } from "../vzn/updateIndex";
+import { VznLeadFallbackCards } from "../vzn/VznLeadFallbackCard";
 import { VznLiveStatusCard } from "../vzn/VznLiveStatusCard";
 import { useReportsToLead, VznReplyHoverPill, VznReplyThreadChip } from "../vzn/VznReplyThread";
 import { VznReplyCards } from "../vzn/VznUpdateCards";
@@ -42,30 +44,18 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const rawText = liveText ?? row.message.text;
-  // A finished reply can carry a live status list in place of prose.
-  const { status, text: withoutStatus } = row.message.streaming
-    ? { status: null, text: rawText }
-    : extractStatusBlock(rawText);
-  // ...and cards: handoffs, a finished thread, a decision, a few numbers.
-  const { cards, text: withoutCards } = row.message.streaming
-    ? { cards: [], text: withoutStatus }
-    : extractLeadCards(withoutStatus);
+  // A reply can carry cards and a live status list; unreadable ones show as plain words.
+  const reply = readLeadReply(rawText, { streaming: Boolean(row.message.streaming) });
   // ...and a report line on its pull request, drawn as that pull request's card.
   const { line, text } = row.message.streaming
-    ? { line: null, text: withoutCards }
-    : splitPullRequestLine(withoutCards);
-  const replyCards =
-    cards.length === 0 && line === null ? null : (
-      <VznReplyCards
-        messageId={row.message.id}
-        createdAt={row.message.createdAt}
-        cards={cards}
-        line={line}
-      />
-    );
+    ? { line: null, text: leadReplyText(reply) }
+    : splitPullRequestLine(leadReplyText(reply));
   const messageText =
     text ||
-    (row.message.streaming || row.suppressEmptyResponse || status !== null || replyCards
+    (row.message.streaming ||
+    row.suppressEmptyResponse ||
+    line !== null ||
+    reply.parts.some((part) => part.kind !== "text")
       ? ""
       : gt("(empty response)"));
   // A delegated child's final reply is the report its lead reads, so it folds like one. A reply
@@ -80,17 +70,15 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   ) {
     return (
       <div className="min-w-0">
-        {cards.length === 0 && line === null ? null : (
-          <div className="mb-1.5 px-1 empty:hidden">
-            <VznReplyCards
-              messageId={row.message.id}
-              createdAt={row.message.createdAt}
-              cards={cards}
-              line={line}
-              updatesOnly
-            />
-          </div>
-        )}
+        <div className="mb-1.5 px-1 empty:hidden">
+          <VznReplyCards
+            messageId={row.message.id}
+            createdAt={row.message.createdAt}
+            {...replyCards(reply)}
+            line={line}
+            updatesOnly
+          />
+        </div>
         <VznSentToThreadRow recipientThreadId={lead} text={rawText} />
         <AssistantMessageMeta
           className="mt-1 px-1"
@@ -142,10 +130,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
-        {status === null ? null : (
-          <VznLiveStatusCard entries={status.entries} summary={status.summary} />
-        )}
-        {replyCards}
+        <LeadReplyCards
+          reply={reply}
+          line={line}
+          handoff={row.handoff}
+          sourceId={row.message.id}
+          createdAt={row.message.createdAt}
+        />
         <MessageReactionChips
           messageId={row.message.id}
           reactions={row.message.reactions}
@@ -171,6 +162,38 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
 }
 
+/** The cards and status list a reply carries, under its words. */
+function LeadReplyCards(props: {
+  readonly reply: LeadReply;
+  readonly line: LineMention | null;
+  readonly handoff?: HandoffCard | undefined;
+  readonly sourceId: string;
+  readonly createdAt: string;
+}) {
+  const { reply, handoff, line } = props;
+  const own = replyCards(reply);
+  // A handoff VZN recorded goes last, so the agent's own cards keep their places.
+  const cards = [...own.cards, ...(handoff === undefined ? [] : [handoff])];
+  const status = reply.parts.find((part) => part.kind === "status")?.status ?? null;
+  return (
+    <>
+      {status === null ? null : (
+        <VznLiveStatusCard entries={entriesFromStatus(status)} summary={status.summary} />
+      )}
+      {cards.length === 0 && line === null ? null : (
+        <VznReplyCards
+          messageId={props.sourceId}
+          createdAt={props.createdAt}
+          cards={cards}
+          more={own.more}
+          line={line}
+        />
+      )}
+      <VznLeadFallbackCards reply={reply} />
+    </>
+  );
+}
+
 /** Text an agent sent with `send_to_user`, shown as its own words. */
 export function SentMessageTimelineRow({
   row,
@@ -182,6 +205,8 @@ export function SentMessageTimelineRow({
   if (row.recipientThreadId !== undefined) {
     return <VznSentToThreadRow recipientThreadId={row.recipientThreadId} text={row.text} />;
   }
+  const reply = readLeadReply(row.text);
+  const { line, text } = splitPullRequestLine(leadReplyText(reply));
   return (
     <div className="min-w-0 px-1 py-0.5">
       <MessageAuthorHeading>VZN</MessageAuthorHeading>
@@ -194,10 +219,10 @@ export function SentMessageTimelineRow({
         listRef={ctx.listRef}
       >
         <ChatMarkdown
-          text={row.text}
+          text={text}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
-          lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
+          lineBreaks={shouldPreserveAssistantLineBreaks(text)}
           skills={ctx.skills}
           headingLevelOffset={MESSAGE_HEADING_LEVEL}
           onUseArtifactTemplate={ctx.onUseArtifactTemplate}
@@ -205,6 +230,7 @@ export function SentMessageTimelineRow({
           onImageExpand={ctx.onImageExpand}
         />
       </AssistantCitationSource>
+      <LeadReplyCards reply={reply} line={line} sourceId={row.id} createdAt={row.createdAt} />
     </div>
   );
 }

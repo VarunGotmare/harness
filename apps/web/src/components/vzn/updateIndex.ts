@@ -1,17 +1,11 @@
-import {
-  extractLeadCards,
-  type LeadCard,
-  type ReleaseCard,
-  type ReviewCard,
-  type UpdateCard,
-} from "@t3tools/shared/leadCards";
+import type { LeadCard, ReleaseCard, ReviewCard, UpdateCard } from "@t3tools/shared/leadCards";
+import { leadReplyText, readLeadReply, type LeadReply } from "@t3tools/shared/leadReader";
 import { PULL_REQUEST_LINE_INDEX } from "@t3tools/shared/cardTaps";
 import { parsePullRequestLine, pullRequestKey } from "@t3tools/shared/pullRequestLine";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 
 import type { TimelineEntry } from "../../session-logic";
-import { extractStatusBlock } from "./statusList";
 
 /**
  * Which messages mention the same pull request, task or release, so a chat draws one live card for
@@ -38,6 +32,8 @@ export interface Mention {
   readonly card: MentionCard;
   /** Which of the reply's cards it is, as a tap on it counts them. */
   readonly cardIndex: number;
+  /** Words the card had no room for. */
+  readonly more: ReadonlyArray<string>;
 }
 
 export type UpdateGroupKind = "pullRequest" | "task" | "release";
@@ -86,20 +82,34 @@ export function splitPullRequestLine(text: string): {
     : { text: parsed.rest, line: { type: "line", pr: parsed.url, text: parsed.note } };
 }
 
-/** The cards and report line that may belong to a group. */
+type ReplyMention = Pick<Mention, "card" | "cardIndex" | "more">;
+
+/** The cards and report line that may belong to a group. `more` has each card's extra words. */
 export function mentionCards(
   cards: ReadonlyArray<LeadCard>,
   line: LineMention | null,
-): ReadonlyArray<Pick<Mention, "card" | "cardIndex">> {
-  const mentions: Array<Pick<Mention, "card" | "cardIndex">> = [];
+  more: ReadonlyArray<ReadonlyArray<string>> = [],
+): ReadonlyArray<ReplyMention> {
+  const mentions: ReplyMention[] = [];
   for (const [cardIndex, card] of cards.entries()) {
-    if (card.type === "update" || card.type === "release") mentions.push({ card, cardIndex });
-    else if ((card.type === "done" || card.type === "review") && card.pr !== undefined) {
-      mentions.push({ card, cardIndex });
+    const extra = more[cardIndex] ?? [];
+    if (card.type === "update" || card.type === "release") {
+      mentions.push({ card, cardIndex, more: extra });
+    } else if ((card.type === "done" || card.type === "review") && card.pr !== undefined) {
+      mentions.push({ card, cardIndex, more: extra });
     }
   }
-  if (line !== null) mentions.push({ card: line, cardIndex: PULL_REQUEST_LINE_INDEX });
+  if (line !== null) mentions.push({ card: line, cardIndex: PULL_REQUEST_LINE_INDEX, more: [] });
   return mentions;
+}
+
+/** A reply's cards, and the extra words of each. */
+export function replyCards(reply: LeadReply): {
+  readonly cards: ReadonlyArray<LeadCard>;
+  readonly more: ReadonlyArray<ReadonlyArray<string>>;
+} {
+  const parts = reply.parts.flatMap((part) => (part.kind === "card" ? [part] : []));
+  return { cards: parts.map((part) => part.card), more: parts.map((part) => part.more) };
 }
 
 type MessageLike = {
@@ -116,25 +126,38 @@ const NONE: ReadonlyArray<Mention> = [];
 
 function messageMentions(message: MessageLike): ReadonlyArray<Mention> {
   if (message.role !== "assistant" || message.streaming) return NONE;
-  if (!message.text.includes("vzn-card") && !message.text.includes("PR https://github.com/")) {
-    return NONE;
-  }
   const known = parsedMessages.get(message);
   if (known !== undefined) return known;
-  const { cards, text } = extractLeadCards(extractStatusBlock(message.text).text);
-  const mentions = mentionCards(cards, splitPullRequestLine(text).line).map((mention) => ({
-    messageId: message.id,
-    at: message.createdAt,
-    ...mention,
-  }));
+  const mentions = textMentions(message.id, message.createdAt, message.text);
   parsedMessages.set(message, mentions);
+  return mentions;
+}
+
+function textMentions(messageId: string, at: string, text: string): ReadonlyArray<Mention> {
+  const reply = readLeadReply(text);
+  const { cards, more } = replyCards(reply);
+  const { line } = splitPullRequestLine(leadReplyText(reply));
+  return mentionCards(cards, line, more).map((mention) => ({ messageId, at, ...mention }));
+}
+
+/** Text sent with `send_to_user`; what went to another thread is not this chat's. */
+function sentMentions(entry: Extract<TimelineEntry, { kind: "sent-message" }>) {
+  if (entry.recipientThreadId !== undefined) return NONE;
+  const known = parsedMessages.get(entry);
+  if (known !== undefined) return known;
+  const mentions = textMentions(entry.id, entry.createdAt, entry.text);
+  parsedMessages.set(entry, mentions);
   return mentions;
 }
 
 /** Every mention in the timeline, oldest first. */
 export function timelineMentions(entries: ReadonlyArray<TimelineEntry>): ReadonlyArray<Mention> {
   return entries.flatMap((entry) =>
-    entry.kind === "message" ? messageMentions(entry.message) : NONE,
+    entry.kind === "message"
+      ? messageMentions(entry.message)
+      : entry.kind === "sent-message"
+        ? sentMentions(entry)
+        : NONE,
   );
 }
 

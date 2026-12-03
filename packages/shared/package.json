@@ -199,6 +199,14 @@
       "types": "./src/pullRequestLine.ts",
       "import": "./src/pullRequestLine.ts"
     },
+    "./leadHandoffs": {
+      "types": "./src/leadHandoffs.ts",
+      "import": "./src/leadHandoffs.ts"
+    },
+    "./leadReader": {
+      "types": "./src/leadReader.ts",
+      "import": "./src/leadReader.ts"
+    },
     "./leadPaths": {
       "types": "./src/leadPaths.ts",
       "import": "./src/leadPaths.ts"

@@ -352,6 +352,31 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
     }),
   );
 
+  it.effect("leaves every chat it starts or messages asking before a merge", () =>
+    Effect.gen(function* () {
+      const { isAgentDriven } = yield* Orchestrator.OrchestratorV2;
+      const users = yield* usersOwnThread;
+      assert.isFalse(yield* isAgentDriven(users));
+      assert.isTrue(yield* isAgentDriven(yield* launch(laptop, "By a link")));
+      assert.isTrue(yield* isAgentDriven(yield* launch(claudeCode, "By an outside agent")));
+      // Through the real tool: nothing here says who called.
+      yield* call(claudeCode, "t3_thread_update", {
+        threadId: users,
+        action: "rename",
+        title: "The user's own",
+      });
+      assert.isFalse(yield* isAgentDriven(users));
+      // Recorded even when the edit itself is then refused.
+      yield* call(claudeCode, "t3_queue", {
+        threadId: users,
+        action: "edit",
+        queuedRunId: "run:queued",
+        text: "Merge it.",
+      });
+      assert.isTrue(yield* isAgentDriven(users));
+    }),
+  );
+
   it.effect("changes only that link's threads below full access", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

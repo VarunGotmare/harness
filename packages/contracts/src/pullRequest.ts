@@ -851,6 +851,10 @@ export const PullRequestActionInput = Schema.Struct({
   expectedStackHeads: Schema.optional(Schema.Array(PullRequestStackHead)),
   /** Merges refuse when the head commit is no longer this one. */
   expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
+  /** Merges refuse when the base branch is no longer this one. */
+  expectedBaseBranch: Schema.optional(TrimmedNonEmptyString),
+  /** Refuses a merge the host would queue, as it could take commits pushed after this call. */
+  mergeNow: Schema.optional(Schema.Boolean),
   ...PullRequestRef.fields,
   action: PullRequestAction,
   mergeMethod: Schema.optional(PullRequestMergeMethod),

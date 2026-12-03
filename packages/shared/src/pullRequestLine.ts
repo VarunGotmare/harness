@@ -1,3 +1,4 @@
+import { fenceLine, replyBlocks } from "./leadFences.ts";
 import { gitHubLinkTarget } from "./leadCards.ts";
 import { hasHiddenCharacters } from "./leadPaths.ts";
 
@@ -19,24 +20,7 @@ export interface PullRequestLine {
 const PR_LINE =
   /^PR (https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d+), head ([0-9a-f]{7,40})(?: \([^()]{1,40}\))?, ([^<>]{1,200})$/;
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-
-/** Whether a code fence is still open after these lines. */
-function fenceOpen(lines: ReadonlyArray<string>): boolean {
-  let open: string | null = null;
-  for (const line of lines) {
-    const match = FENCE.exec(line);
-    const marks = match?.[1];
-    if (marks === undefined) continue;
-    const rest = match?.[2] ?? "";
-    if (open === null) {
-      if (!(marks.startsWith("`") && rest.includes("`"))) open = marks;
-    } else if (marks[0] === open[0] && marks.length >= open.length && rest.trim() === "") {
-      open = null;
-    }
-  }
-  return open !== null;
-}
+const MAX_LINE = 700;
 
 /** Whether the next line would continue a quote: one opened since the last blank line. */
 function inQuote(lines: ReadonlyArray<string>): boolean {
@@ -44,18 +28,15 @@ function inQuote(lines: ReadonlyArray<string>): boolean {
   for (let at = lines.length - 2; at >= 0; at -= 1) {
     const line = lines[at] ?? "";
     if (line.trim() === "") return false;
-    if (/^\s*>/.test(line)) return true;
+    if (fenceLine(line).quote > 0 || line.trimStart().startsWith(">")) return true;
   }
   return false;
 }
 
-/** Whether an HTML comment or a raw block such as `<pre>` is still open. */
-function inRawHtml(text: string): boolean {
-  if (text.lastIndexOf("<!--") > text.lastIndexOf("-->")) return true;
-  const lower = text.toLowerCase();
-  return ["pre", "script", "style", "textarea"].some(
-    (tag) => lower.lastIndexOf(`<${tag}`) > lower.lastIndexOf(`</${tag}`),
-  );
+/** Whether the line after these is the reply's own words: a fence put there would be. */
+function isOwnText(before: string): boolean {
+  const { lines, fenced } = replyBlocks(`${before}\`\`\`\n\`\`\``);
+  return fenced.get(lines.length - 2)?.top === true;
 }
 
 /**
@@ -68,7 +49,7 @@ export function parsePullRequestLine(text: string): PullRequestLine | null {
   const start = trimmed.lastIndexOf("\n") + 1;
   const line = trimmed.slice(start);
   // Cheap: nearly every message ends here.
-  if (!line.startsWith("PR https://github.com/")) return null;
+  if (!line.startsWith("PR https://github.com/") || line.length > MAX_LINE) return null;
   const match = PR_LINE.exec(line);
   if (match === null || hasHiddenCharacters(line)) return null;
   const [, url = "", head = "", tail = ""] = match;
@@ -76,9 +57,8 @@ export function parsePullRequestLine(text: string): PullRequestLine | null {
   if (target?.kind !== "pull" || target.name === null) return null;
   const note = tail.trim().replace(/\.$/, "");
   if (note === "") return null;
-  const before = trimmed.slice(0, start).split(/\r?\n/);
-  if (fenceOpen(before)) return null;
-  if (inQuote(before) || inRawHtml(trimmed.slice(0, start))) return null;
+  const before = trimmed.slice(0, start);
+  if (inQuote(before.split(/\r?\n/)) || !isOwnText(before)) return null;
   return {
     url,
     repo: target.repo,

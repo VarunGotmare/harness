@@ -22,6 +22,7 @@ export interface PullRequestTestThread {
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
   readonly latestUserMessageAt: string | null;
+  readonly tags?: OrchestrationV2ThreadShell["tags"];
   readonly lineage?: OrchestrationV2ThreadShell["lineage"];
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -44,6 +45,7 @@ export function v2PullRequestThread(thread: PullRequestTestThread): Orchestratio
     pullRequests: thread.pullRequests,
     linkedPullRequest: thread.linkedPullRequest,
     branchPullRequest: thread.branchPullRequest,
+    ...(thread.tags === undefined ? {} : { tags: thread.tags }),
     createdBy: "user",
     creationSource: "web",
     activeProviderThreadId: null,

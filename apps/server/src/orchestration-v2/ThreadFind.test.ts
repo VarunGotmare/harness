@@ -667,6 +667,11 @@ describe("V2 thread find", () => {
           { ...queued, runId: queuedRunId, inputIntent: "queued_turn" },
           answer,
           item("card-choice:0:0:n:reply", 4, "needle", "user_message"),
+          item(
+            "reply",
+            5,
+            '```vzn-card\n{"type":"done","result":"Ok","pr":"https://github.com/o/r/pull/5"}\n```',
+          ),
           question,
         ]);
         const event: OrchestrationV2DomainEvent = {
@@ -696,6 +701,11 @@ describe("V2 thread find", () => {
         assert.equal((yield* projection.searchThread({ threadId, query: "need" })).totalMatches, 0);
         yield* putItems([{ ...question, questionAnswer: undefined }], "unfolded");
         assert.equal((yield* projection.searchThread({ threadId, query: "need" })).totalMatches, 1);
+
+        // A tap whose choice no card shows stays a message, so find reaches it.
+        yield* putItems([item("card-choice:0:9:n:reply", 6, "beacon", "user_message")]);
+        const shown = yield* projection.searchThread({ threadId, query: "beacon" });
+        assert.equal(shown.totalMatches, 1);
       }).pipe(Effect.provide(layerTest)),
   );
 

@@ -1,13 +1,28 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { hasHiddenCharacters, isSafeReportPath, isSafeScreenshotPath } from "./leadPaths.ts";
-import { unreadableUpdateMarkdown } from "./leadText.ts";
+import { cardFilePath, hasHiddenCharacters } from "./leadPaths.ts";
 
 /**
  * Cards a lead writes as `vzn-card` blocks instead of prose: who it handed work to, a thread that
  * finished, a decision that needs the user, a few numbers, a report file to open, an agent's review,
- * a release, screenshots, or an update on a pull request. Anything malformed stays text.
+ * a release, screenshots, or an update on a pull request. readLeadReply repairs what it can.
  */
+
+/** Every card and status limit: the schemas, the reader and the agents' rules all use these. */
+export const LEAD_CARD_LIMITS = {
+  cardsPerReply: 6,
+  handoff: { items: 8, agent: 60, task: 160 },
+  done: { result: 240 },
+  needs_you: { question: 240, options: 4, option: 60 },
+  stat: { title: 80, items: 6, label: 40, value: 24 },
+  report: { title: 80, summary: 240 },
+  review: { reviewer: 60, summary: 240 },
+  release: { version: 40, summary: 240, changes: 6, change: 160 },
+  screenshots: { title: 80, items: 4, label: 40 },
+  update: { text: 120, agent: 60, task: 80 },
+  status: { summary: 200, threads: 30, note: 200 },
+} as const;
+const L = LEAD_CARD_LIMITS;
 
 // Plain text only: one line, no angle brackets or hidden characters, so the lead's words never read
 // as markup and show in the order they were written.
@@ -35,57 +50,56 @@ const HandoffCard = Schema.Struct({
   type: Schema.Literal("handoff"),
   items: Schema.Array(
     Schema.Struct({
-      agent: PlainLine(60),
-      task: PlainLine(160),
+      agent: PlainLine(L.handoff.agent),
+      task: PlainLine(L.handoff.task),
       threadId: Schema.optional(ThreadIdField),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(L.handoff.items)),
 });
 
 const DoneCard = Schema.Struct({
   type: Schema.Literal("done"),
   threadId: Schema.optional(ThreadIdField),
-  result: PlainLine(240),
+  result: PlainLine(L.done.result),
   pr: Schema.optional(PullRequestUrl),
   link: Schema.optional(GitHubLink),
 });
 
-const MAX_DECISION_OPTIONS = 4;
+export const MAX_EXTRA_OPTION = 240;
 
-const ExtraOption = PlainLine(240);
+const ExtraOption = PlainLine(MAX_EXTRA_OPTION);
 
 const NeedsYouCard = Schema.Struct({
   type: Schema.Literal("needs_you"),
   threadId: Schema.optional(ThreadIdField),
-  question: PlainLine(240),
-  options: Schema.Array(PlainLine(60)).check(
+  question: PlainLine(L.needs_you.question),
+  options: Schema.Array(PlainLine(L.needs_you.option)).check(
     Schema.isMinLength(1),
-    Schema.isMaxLength(MAX_DECISION_OPTIONS),
+    Schema.isMaxLength(L.needs_you.options),
   ),
-  /** Options past the button limit, shown as text; see dropInvalidOptionalFields. */
+  /** Options with no room for a button, shown as text; see dropInvalidOptionalFields. */
   moreOptions: Schema.optional(Schema.Array(ExtraOption)),
   link: Schema.optional(GitHubLink),
 });
 
 const StatCard = Schema.Struct({
   type: Schema.Literal("stat"),
-  title: Schema.optional(PlainLine(80)),
-  items: Schema.Array(Schema.Struct({ label: PlainLine(40), value: PlainLine(24) })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(6),
-  ),
+  title: Schema.optional(PlainLine(L.stat.title)),
+  items: Schema.Array(
+    Schema.Struct({ label: PlainLine(L.stat.label), value: PlainLine(L.stat.value) }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(L.stat.items)),
 });
 
-// A .md or .html file in the project or Space folder; see isSafeReportPath.
-const ReportPath = Schema.String.check(
-  Schema.makeFilter((value) => isSafeReportPath(value) || "a report path inside the project"),
+// The file a card names, or "" when its path cannot be used: the card then says so and opens nothing.
+const FilePath = Schema.String.check(
+  Schema.makeFilter((value) => value === "" || cardFilePath(value) !== null || "a file path"),
 );
 
 const ReportCard = Schema.Struct({
   type: Schema.Literal("report"),
-  title: PlainLine(80),
-  summary: PlainLine(240),
-  path: ReportPath,
+  title: PlainLine(L.report.title),
+  summary: PlainLine(L.report.summary),
+  path: FilePath,
 });
 
 const FindingCount = Schema.Int.check(
@@ -104,9 +118,9 @@ const GitHubPullLink = PlainLine(400).check(
 const UpdateCard = Schema.Struct({
   type: Schema.Literal("update"),
   kind: Schema.Literals(["building", "reviewing", "fix", "checks", "waiting", "blocked"]),
-  text: PlainLine(120),
-  agent: Schema.optional(PlainLine(60)),
-  task: Schema.optional(PlainLine(80)),
+  text: PlainLine(L.update.text),
+  agent: Schema.optional(PlainLine(L.update.agent)),
+  task: Schema.optional(PlainLine(L.update.task)),
   threadId: Schema.optional(ThreadIdField),
   pr: Schema.optional(GitHubPullLink),
 });
@@ -118,9 +132,10 @@ const ReviewedHead = Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/));
 const ReviewCard = Schema.Struct({
   type: Schema.Literal("review"),
   threadId: Schema.optional(ThreadIdField),
-  reviewer: PlainLine(60),
-  verdict: Schema.Literals(["approve", "changes", "blocked"]),
-  summary: PlainLine(240),
+  reviewer: PlainLine(L.review.reviewer),
+  /** Absent when the agent gave none VZN knows; the card then shows no verdict. */
+  verdict: Schema.optional(Schema.Literals(["approve", "changes", "blocked"])),
+  summary: PlainLine(L.review.summary),
   high: Schema.optional(FindingCount),
   medium: Schema.optional(FindingCount),
   low: Schema.optional(FindingCount),
@@ -148,16 +163,15 @@ const ReleaseSteps = Schema.Array(
   ),
 );
 
-const MAX_RELEASE_CHANGES = 6;
-const ReleaseChange = PlainLine(160);
+const ReleaseChange = PlainLine(L.release.change);
 
 const ReleaseCard = Schema.Struct({
   type: Schema.Literal("release"),
-  version: PlainLine(40).check(Schema.isPattern(/^v?\d[A-Za-z0-9.+-]*$/)),
+  version: PlainLine(L.release.version).check(Schema.isPattern(/^v?\d[A-Za-z0-9.+-]*$/)),
   state: Schema.Literals(["progress", "draft", "published", "failed"]),
-  summary: PlainLine(240),
+  summary: PlainLine(L.release.summary),
   changes: Schema.optional(
-    Schema.Array(ReleaseChange).check(Schema.isMaxLength(MAX_RELEASE_CHANGES)),
+    Schema.Array(ReleaseChange).check(Schema.isMaxLength(L.release.changes)),
   ),
   link: Schema.optional(GitHubLink),
   pr: Schema.optional(GitHubPullLink),
@@ -167,17 +181,15 @@ export type ReleaseCard = typeof ReleaseCard.Type;
 
 const ScreenshotsCard = Schema.Struct({
   type: Schema.Literal("screenshots"),
-  title: Schema.optional(PlainLine(80)),
+  title: Schema.optional(PlainLine(L.screenshots.title)),
   /** The thread whose own checkout holds the images; this chat's when absent. */
   threadId: Schema.optional(ThreadIdField),
   items: Schema.Array(
     Schema.Struct({
-      label: PlainLine(40),
-      path: Schema.String.check(
-        Schema.makeFilter((value) => isSafeScreenshotPath(value) || "a relative image path"),
-      ),
+      label: PlainLine(L.screenshots.label),
+      path: FilePath,
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(L.screenshots.items)),
 });
 
 const LeadCardSchema = Schema.Union([
@@ -192,18 +204,35 @@ const LeadCardSchema = Schema.Union([
   UpdateCard,
 ]);
 export type LeadCard = typeof LeadCardSchema.Type;
+export type LeadCardType = LeadCard["type"];
+
+/** Every card type's own fields. */
+export const LEAD_CARD_FIELDS: Readonly<Record<LeadCardType, ReadonlyArray<string>>> = {
+  handoff: Object.keys(HandoffCard.fields),
+  done: Object.keys(DoneCard.fields),
+  // VZN fills moreOptions itself; an agent's own is an unknown field.
+  needs_you: Object.keys(NeedsYouCard.fields).filter((key) => key !== "moreOptions"),
+  stat: Object.keys(StatCard.fields),
+  report: Object.keys(ReportCard.fields),
+  review: Object.keys(ReviewCard.fields),
+  release: Object.keys(ReleaseCard.fields),
+  screenshots: Object.keys(ScreenshotsCard.fields),
+  update: Object.keys(UpdateCard.fields),
+};
 
 const decodeCard = Schema.decodeUnknownOption(LeadCardSchema);
 
 const isThreadId = Schema.is(ThreadIdField);
 const isPullRequestUrl = Schema.is(PullRequestUrl);
 const isGitHubLink = Schema.is(GitHubLink);
-const isTitle = Schema.is(PlainLine(80));
+const isTitle = Schema.is(PlainLine(L.stat.title));
 const isGitHubPullLink = Schema.is(GitHubPullLink);
 const isReviewedHead = Schema.is(ReviewedHead);
 const isReleaseSteps = Schema.is(ReleaseSteps);
-const isAgentName = Schema.is(PlainLine(60));
+const isAgentName = Schema.is(PlainLine(L.update.agent));
+const isTask = Schema.is(PlainLine(L.update.task));
 const isExtraOption = Schema.is(ExtraOption);
+const isOption = Schema.is(PlainLine(L.needs_you.option));
 const isReleaseChange = Schema.is(ReleaseChange);
 
 /** Each card type's optional fields and the check each must pass to stay on the card. */
@@ -222,7 +251,7 @@ const OPTIONAL_FIELDS: Readonly<
     // All or none: a card missing its failed step would look further along than it is.
     steps: isReleaseSteps,
   },
-  update: { agent: isAgentName, task: isTitle, threadId: isThreadId, pr: isGitHubPullLink },
+  update: { agent: isAgentName, task: isTask, threadId: isThreadId, pr: isGitHubPullLink },
   // Not threadId: without it the card would show another checkout's files under the same names.
   screenshots: { title: isTitle },
 };
@@ -263,17 +292,20 @@ function dropInvalidOptionalFields(value: unknown): unknown {
   if (fields === undefined) return value;
   const out = withoutInvalid(value, fields);
   if (value.type === "release" && Array.isArray(out.changes)) {
-    out.changes = out.changes.filter(isReleaseChange).slice(0, MAX_RELEASE_CHANGES);
+    out.changes = out.changes.filter(isReleaseChange).slice(0, L.release.changes);
   }
   if (value.type === "needs_you") {
     delete out.moreOptions;
-    if (Array.isArray(out.options) && out.options.length > MAX_DECISION_OPTIONS) {
+    if (Array.isArray(out.options)) {
+      const fits = out.options.filter((option) => isOption(option)).slice(0, L.needs_you.options);
+      const rest = [...out.options];
+      for (const option of fits) rest.splice(rest.indexOf(option), 1);
+      out.options = fits;
       // Only text, so a bad one is left out instead of costing the card its buttons.
-      out.moreOptions = out.options
-        .slice(MAX_DECISION_OPTIONS)
+      const extra = rest
         .flatMap((option) => (typeof option === "string" ? [option.trim()] : []))
         .filter(isExtraOption);
-      out.options = out.options.slice(0, MAX_DECISION_OPTIONS);
+      if (extra.length > 0) out.moreOptions = extra;
     }
   }
   if (
@@ -294,39 +326,6 @@ export function decodeLeadCard(value: unknown): LeadCard | null {
     if (Object.keys(value).some((key) => !Object.hasOwn(ReviewCard.fields, key))) return null;
   }
   return Option.getOrNull(decodeCard(dropInvalidOptionalFields(value)));
-}
-
-/** Matches `LEAD_CARD_FENCE` in the server's lead instructions. */
-const CARD_FENCE = "vzn-card";
-const MAX_CARDS = 6;
-
-const CARD_BLOCKS = new RegExp(
-  "^[ \\t]*```[ \\t]*" + CARD_FENCE + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n[ \\t]*```[ \\t]*$",
-  "gm",
-);
-
-/** Every valid `vzn-card` block in a reply, in order, and the reply without them. */
-export function extractLeadCards(text: string): {
-  readonly cards: ReadonlyArray<LeadCard>;
-  readonly text: string;
-} {
-  const cards: LeadCard[] = [];
-  const rest = text.replace(CARD_BLOCKS, (block, body: string) => {
-    if (cards.length >= MAX_CARDS) return unreadableUpdateMarkdown(body) ?? block;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      return unreadableUpdateMarkdown(body) ?? block;
-    }
-    const card = decodeLeadCard(parsed);
-    if (card === null) return unreadableUpdateMarkdown(body) ?? block;
-    cards.push(card);
-    return "";
-  });
-  return cards.length === 0
-    ? { cards, text: rest }
-    : { cards, text: rest.replace(/\n{3,}/g, "\n\n").trim() };
 }
 
 export type GitHubLinkKind =

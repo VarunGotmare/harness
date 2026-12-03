@@ -89,6 +89,7 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import { PROJECT_TRACKED_FOLDERS_MAX } from "./project.ts";
+import { PullRequestMergeMethod } from "./pullRequest.ts";
 import {
   TurnTokenUsage,
   ToolActivitySurface,
@@ -1814,7 +1815,13 @@ export type OrchestrationV2UserMessageInputIntent =
 const OrchestrationV2SystemNoticeLevel = Schema.Literals(["info", "warning", "error"]);
 
 /** A notice about an MCP server that a sign-in from the thread would fix. */
-const OrchestrationV2McpSignIn = Schema.Struct({ server: Schema.String });
+const OrchestrationV2McpSignIn = Schema.Struct({
+  server: Schema.String,
+  /** The server's name for people; `server` when absent. */
+  label: Schema.optional(Schema.String),
+  /** Dismissed by the user, or taken back by the agent; clients leave the notice out. */
+  hidden: Schema.optional(Schema.Boolean),
+});
 
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
@@ -1889,6 +1896,31 @@ export const OrchestrationV2SecretRequestField = Schema.Struct({
 });
 export type OrchestrationV2SecretRequestField = typeof OrchestrationV2SecretRequestField.Type;
 
+/** What the user is asked to allow: one merge, of exactly these commits. */
+export const OrchestrationV2MergeApproval = Schema.Struct({
+  type: Schema.Literal("merge"),
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  number: PositiveInt,
+  title: Schema.String,
+  baseBranch: Schema.String,
+  headSha: TrimmedNonEmptyString,
+  method: PullRequestMergeMethod,
+  /** Failed checks the merge would go past. */
+  acceptedFailedChecks: Schema.optional(Schema.Array(Schema.String)),
+  /** A stack's layers, bottom first, the named PR last. */
+  layers: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        number: PositiveInt,
+        title: Schema.optional(Schema.String),
+        headSha: TrimmedNonEmptyString,
+      }),
+    ),
+  ),
+});
+export type OrchestrationV2MergeApproval = typeof OrchestrationV2MergeApproval.Type;
+
 const OrchestrationV2SecretRequestFields = {
   type: Schema.Literal("secret_request"),
   label: TrimmedNonEmptyString,
@@ -1897,6 +1929,8 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+  /** Set when the card asks for a yes or no instead of a value; `saved` then means approved. */
+  approval: Schema.optional(OrchestrationV2MergeApproval),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
@@ -4121,6 +4155,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+    approval: Schema.optional(OrchestrationV2MergeApproval),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */

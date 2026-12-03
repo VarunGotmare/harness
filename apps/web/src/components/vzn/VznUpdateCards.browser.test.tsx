@@ -61,6 +61,7 @@ interface Reply {
   readonly id: string;
   readonly cards: ReadonlyArray<LeadCard>;
   readonly line?: LineMention;
+  readonly more?: ReadonlyArray<ReadonlyArray<string>>;
 }
 
 const onSendAppMessage = vi.fn(async (_message: string) => undefined);
@@ -82,7 +83,7 @@ function Chat(props: {
     findActive: false,
   } as unknown as Parameters<typeof TimelineRowCtx.Provider>[0]["value"];
   const mentions: Mention[] = props.replies.flatMap((reply, index) =>
-    mentionCards(reply.cards, reply.line ?? null).map((mention) => ({
+    mentionCards(reply.cards, reply.line ?? null, reply.more).map((mention) => ({
       messageId: reply.id,
       at: `2026-12-01T10:0${index}:00.000Z`,
       ...mention,
@@ -108,6 +109,7 @@ function Chat(props: {
                 createdAt="2026-12-01T10:00:00.000Z"
                 cards={reply.cards}
                 line={reply.line ?? null}
+                {...(reply.more === undefined ? {} : { more: reply.more })}
               />
             </div>
           ))}
@@ -448,4 +450,27 @@ it("keeps a card's place in its reply when others fold", async () => {
     expect.any(String),
     expect.stringMatching(/^card-choice:1:0:.+:m1$/),
   );
+});
+
+it("keeps the words a card had no room for, also once it folds", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat
+      replies={[
+        { id: "m1", cards: [update("Opened it")], more: [["The whole of a long text"]] },
+        { id: "m2", cards: [update("Fixed it")], more: [["Another long text"]] },
+      ]}
+    />,
+  );
+  const words = [...document.querySelectorAll("[data-lead-card-more]")].map((e) => e.textContent);
+  expect(words).toEqual(["The whole of a long text", "Another long text"]);
+});
+
+it("offers no Review for an update that doesn't name its pull request", async () => {
+  freshWorld();
+  world.lead = null;
+  await using screen = await render(
+    <Chat replies={one([update("Opened it"), { type: "update", kind: "fix", text: "No link" }])} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
 });

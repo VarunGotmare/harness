@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderThreadId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -22,6 +22,10 @@ export interface McpSignInTarget {
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
   readonly server: string;
+  /** The server's name for people. */
+  readonly label: string;
+  /** The notice that opened the sheet. */
+  readonly itemId: TurnItemId;
 }
 
 /**
@@ -37,7 +41,7 @@ export function McpSignInSheet(props: {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const { server } = props.target;
+  const { threadId, providerThreadId, server, label, itemId } = props.target;
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, {
     label: "start MCP sign-in",
     reportFailure: false,
@@ -45,6 +49,11 @@ export function McpSignInSheet(props: {
   });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, {
     label: "finish MCP sign-in",
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const dismiss = useAtomCommand(threadEnvironment.mcpSignInDismiss, {
+    label: "dismiss MCP sign-in notice",
     reportFailure: false,
     reportDefect: false,
   });
@@ -76,7 +85,10 @@ export function McpSignInSheet(props: {
     setError(null);
     let page = url;
     if (page === null) {
-      const result = await start({ environmentId: props.environmentId, input: props.target });
+      const result = await start({
+        environmentId: props.environmentId,
+        input: { threadId, providerThreadId, server },
+      });
       if (closed.current) return;
       if (result._tag === "Failure") {
         setBusy(false);
@@ -103,7 +115,7 @@ export function McpSignInSheet(props: {
     setError(null);
     const result = await complete({
       environmentId: props.environmentId,
-      input: { ...props.target, callbackUrl: pasted },
+      input: { threadId, providerThreadId, server, callbackUrl: pasted },
     });
     if (closed.current) return;
     setBusy(false);
@@ -111,8 +123,21 @@ export function McpSignInSheet(props: {
     else failed(result);
   };
 
+  const hide = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await dismiss({
+      environmentId: props.environmentId,
+      input: { threadId, itemId, server },
+    });
+    if (closed.current) return;
+    setBusy(false);
+    if (result._tag === "Success") close();
+    else failed(result);
+  };
+
   return (
-    <Sheet title={gt("Sign in to {server}", { server })} onClose={close}>
+    <Sheet title={gt("Sign in to {server}", { server: label })} onClose={close}>
       <ScrollView
         className="flex-1 bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
@@ -168,6 +193,13 @@ export function McpSignInSheet(props: {
             fullWidth
           />
         ) : null}
+        <Button
+          label={gt("Dismiss notice")}
+          tone="secondary"
+          disabled={busy}
+          onPress={() => void hide()}
+          fullWidth
+        />
         <Button label={gt("Cancel")} tone="secondary" onPress={close} fullWidth />
       </ScrollView>
     </Sheet>

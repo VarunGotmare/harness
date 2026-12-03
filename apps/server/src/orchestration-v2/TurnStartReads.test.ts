@@ -12,6 +12,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -288,6 +289,33 @@ it.effect.each(["sqlite"] as const)(
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, [oldRunId]), [item]);
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, [runId]), []);
       assert.deepEqual(yield* store.getTurnStartHistory(threadId, []), []);
+      if (storage === "sqlite") {
+        const sql = yield* SqlClient.SqlClient;
+        const sent: OrchestrationV2TurnItem = {
+          ...item,
+          id: TurnItemId.make("sent-to-user"),
+          ordinal: item.ordinal + 1,
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__send_to_user",
+          input: {},
+          output: { content: [], structuredContent: { sentMessage: "Hello" } },
+        };
+        yield* store.apply({
+          id: EventId.make("sent-to-user"),
+          type: "turn-item.updated",
+          threadId,
+          runId: oldRunId,
+          occurredAt: sent.updatedAt,
+          payload: sent,
+        });
+        const ids = (options?: { readonly sentMessages?: boolean }) =>
+          store
+            .getTurnStartHistory(threadId, [oldRunId], options)
+            .pipe(Effect.map((items) => items.map(({ id }) => id)));
+        assert.deepEqual(yield* ids(), [item.id]);
+        assert.deepEqual(yield* ids({ sentMessages: true }), [item.id, sent.id]);
+        yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${sent.id}`;
+      }
       const resultId = TurnItemId.make("interrupt-result");
       assert.isTrue(yield* store.hasUnpairedRunInterruptRequest(threadId, item.id, resultId));
       assert.isFalse(yield* store.hasUnpairedRunInterruptRequest(threadId, resultId, item.id));

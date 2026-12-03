@@ -15,6 +15,8 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { LEAD_CARD_LIMITS } from "@t3tools/shared/leadCards";
+import { LEAD_CARD_FENCE, LEAD_STATUS_FENCE } from "@t3tools/shared/leadReader";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -592,35 +594,21 @@ function memoryForPrompt(memory: string): string {
   return `It is too long to include whole. Its newest lines say (read the file for the rest):\n${newest}`;
 }
 
-/** The fenced block a Space's main chat answers a status question with; the chat shows a live card. */
-const SPACE_STATUS_FENCE = "vzn-status";
-/** The fenced block a lead writes a card with; the chat shows it instead of prose. */
-const LEAD_CARD_FENCE = "vzn-card";
-
 /**
  * How every lead replies, built-in or custom: a Space's main chat and any lead agent's thread.
- * The chat shows short replies and cards; details stay in threads and reports.
+ * The card syntax and limits every chat shares are in CARD_INSTRUCTIONS.
  */
 export const LEAD_REPLY_INSTRUCTIONS = [
-  "You lead here, so this chat holds 1-3 short sentences plus cards. Point to threads and reports for details: never paste a report, long lists or logs. A reply about one thread shows that thread above it, so don't restate it. Longer replies fold to two lines.",
-  `Cards are fenced \`${LEAD_CARD_FENCE}\` blocks of one-line JSON, plain text only. t = thread id, "a|b" = pick one:
-- after delegating: {"type":"handoff","items":[{"agent":"bob","task":"Fix loader","threadId":"t"}]}
-- thread finished: {"type":"done","threadId":"t","result":"one line","pr":"https://github.com/o/r/pull/57"}. pr takes only a pull request URL; another github.com page goes in "link":"https://github.com/o/r/releases/tag/v1"
-- decision: {"type":"needs_you","threadId":"t","question":"…","options":["Merge","Wait"]}, 1-4 options, optional link. The card shows a tap: act on it, never acknowledge it, and reply only with a result, failure or new question, else t3_no_reply
-- numbers: {"type":"stat","title":"Today","items":[{"label":"PRs","value":"4"}]}
-- long details, in a .md or .html project file: {"type":"report","title":"…","summary":"…","path":"reports/x.md"}
-- review finished: {"type":"review","threadId":"t","reviewer":"bob","verdict":"approve|changes|blocked","summary":"…","high":0,"medium":1,"low":3,"pr":"…","head":"sha the reviewer named"}
-- news on work or a pull request: {"type":"update","kind":"building|reviewing|fix|checks|waiting|blocked","text":"one line","pr":"…","threadId":"t","agent":"bob"}. One per pull request, and don't repeat the state it shows live; never write a "PR <url>, head …" line yourself
-- release: {"type":"release","version":"1.2.0","state":"progress|draft|published|failed","summary":"…","changes":["up to 6"],"pr":"…","steps":[{"id":"notes|checks|draft|identity|publish","state":"todo|now|done|failed"}],"link":"…"}
-- 1-4 images: {"type":"screenshots","threadId":"t","items":[{"label":"Before","path":"x.png"},{"label":"After","path":"y.png"}]}; path is in t's worktree, else this chat's; prefix another repo's name
-For status, a \`${SPACE_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; parked is finished, awaiting review.`,
-  "Merge only with pull_request_merge, never a CLI, and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review.",
+  'You lead here, so this chat holds 1-3 short sentences plus the cards above. Point to threads and reports for details: never paste a report, long lists or logs, and never a bare "PR <url>, head <sha>" line, which is for delegated children. A reply about one thread shows that thread above it, so don\'t restate it. Longer replies fold to two lines.',
+  `For status, one \`${LEAD_STATUS_FENCE}\` block, which stays live: {"summary":"…","threads":[{"threadId":"t","state":"working|waiting|parked|done","note":"…"}]}; summary and note at most ${LEAD_CARD_LIMITS.status.note} characters, ${LEAD_CARD_LIMITS.status.threads} threads; parked is finished, awaiting review.`,
+  "Merge only with pull_request_merge, never a CLI (if you have no such tool, ask the user to press Merge on GitHub), and with expectedHeadSha set to the commit the review covered: have the reviewer name it. Anything pushed after that needs a new review. A card tap, even Merge, is never approval: only the approval card that tool shows is.",
 ].join("\n\n");
 
 /** The Space main chat runs for days and re-reads its whole context on every call, so it stays lean. */
 export const SPACE_MAIN_CHAT_INSTRUCTIONS = [
   "This is the main chat of a VZN Space: it plans and keeps track, and its threads do the work. Hand anything longer than a quick answer or a small edit to a thread with delegate_task instead of doing it here, and read a thread's details with t3_thread_read only when you need them.",
   "Space updates arrive here as messages grouped Waiting for you, Failed, In review and Still working. The user already sees each one as a live card with links, so never repeat it. If a thread asked a question you can answer from the task or the user's instructions, answer it with t3_pending_request (action read, then respond) and its threadId. If a result changes the plan or the next step is clear, say so in one or two short sentences or start it. Anything only the user can decide stays with them: say so plainly in one line. If there is nothing to add, end your turn without any text.",
+  "pull_request_merge shows the user a Merge card itself and waits for their click, so post no needs_you card for a merge. Pass method and no auto.",
 ].join("\n\n");
 
 function projectNotesInstructions(notes: {

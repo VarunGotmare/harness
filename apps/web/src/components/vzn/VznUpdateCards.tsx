@@ -63,6 +63,8 @@ export function VznReplyCards(props: {
   readonly createdAt: string;
   readonly cards: ReadonlyArray<LeadCard>;
   readonly line: LineMention | null;
+  /** Words each card had no room for, by card. */
+  readonly more?: ReadonlyArray<ReadonlyArray<string>>;
   /** Only the update cards, for a reply that folds into one row. */
   readonly updatesOnly?: boolean;
 }) {
@@ -74,7 +76,7 @@ export function VznReplyCards(props: {
     context !== null && own !== undefined
       ? context.index
       : buildUpdateIndex(
-          mentionCards(props.cards, props.line).map((mention) => ({
+          mentionCards(props.cards, props.line, props.more).map((mention) => ({
             messageId: props.messageId,
             at: props.createdAt,
             ...mention,
@@ -92,18 +94,39 @@ export function VznReplyCards(props: {
       {groups.length === 0 ? null : (
         <div className="mt-2 grid gap-2" data-update-cards="">
           {groups.map((entry) => (
-            <GroupCard key={entry.group.key} entry={entry} />
+            <div key={entry.group.key} className="grid min-w-0 gap-1">
+              <GroupCard entry={entry} />
+              <MoreWords entry={entry} />
+            </div>
           ))}
         </div>
       )}
       {rest.length === 0 ? null : (
         <VznLeadCards
           cards={rest.map(([, card]) => card)}
+          {...(props.more === undefined ? {} : { more: props.more })}
           indexes={rest.map(([position]) => position)}
           sourceId={props.messageId}
         />
       )}
     </>
+  );
+}
+
+/** What this reply's cards about the group had no room for, so folding one never loses its words. */
+function MoreWords({ entry }: { readonly entry: MessageGroup }) {
+  const lines = entry.group.mentions.flatMap((mention) =>
+    mention.messageId === entry.mention.messageId ? mention.more : [],
+  );
+  return lines.length === 0 ? null : (
+    <ul className="grid gap-0.5 px-2.5 text-muted-foreground text-xs" data-lead-card-more="">
+      {lines.map((line, at) => (
+        // oxlint-disable-next-line react/no-array-index-key -- lines never move, and two may read alike
+        <li key={at} className="wrap-anywhere">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -170,10 +193,11 @@ function useMentionText() {
         return `${card.version}: ${card.summary}`;
       case "review": {
         const verdict = {
+          none: gt("No clear verdict"),
           approve: gt("Looks good", { $context: "an agent's review verdict" }),
           changes: gt("Needs changes", { $context: "an agent's review verdict" }),
           blocked: gt("Blocked", { $context: "an agent's review verdict" }),
-        }[card.verdict];
+        }[card.verdict ?? "none"];
         return gt("{name}: {verdict}. Agent review, not a GitHub approval. {summary}", {
           name: agentName(card.reviewer),
           verdict,
@@ -337,7 +361,9 @@ function CardHeader(props: {
 }
 
 const reviewWeight = (card: ReviewCard) =>
-  (card.high ?? 0) > 0 ? 3 : card.verdict === "blocked" ? 2 : card.verdict === "changes" ? 1 : 0;
+  (card.high ?? 0) > 0
+    ? 4
+    : { blocked: 3, changes: 2, none: 1, approve: 0 }[card.verdict ?? "none"];
 
 /** Each reviewer's newest review, and of those the most serious: an approval replaces only its own. */
 function standingReview(group: UpdateGroup): ReviewCard | null {
@@ -416,6 +442,11 @@ function UnlinkedCard(props: {
       <CardNext text={said}>
         <OpenButton url={props.url} label={gt("Open on GitHub")} />
       </CardNext>
+      {props.group.mentions
+        .filter((each) => each.messageId === props.mention.messageId)
+        .map((each) => (
+          <TapLines key={each.cardIndex} mention={each} />
+        ))}
       <Updates group={props.group} />
     </article>
   );
@@ -515,6 +546,8 @@ function LinkedCard(props: {
       ? gt("This chat")
       : (/^\[([^\]]{1,40})\]/.exec(props.anchorTitle)?.[1] ?? props.anchorTitle.trim()));
   const reviewer = review === null ? "" : agentName(review.reviewer);
+  // The server takes a Review tap only for words that name the pull request themselves.
+  const namesPullRequest = "pr" in mention.card && mention.card.pr !== undefined;
   const reviewMessage = pullRequestAction("review", link.url);
   const final = state.phase === "merged" || state.phase === "closed";
   const spoken =
@@ -610,7 +643,7 @@ function LinkedCard(props: {
           />
           <CardNext text={nextText(gt, state, reviewer)}>
             <OpenButton url={link.url} />
-            {state.canAskReview && ctx.onSendAppMessage !== undefined ? (
+            {state.canAskReview && ctx.onSendAppMessage !== undefined && namesPullRequest ? (
               <Button
                 size="xs"
                 variant={ask.chosen === null ? "outline" : "default"}
@@ -678,6 +711,8 @@ function reviewText(gt: GT, state: LiveCardState, name: string, delegated: boole
       return gt("{name} asked for changes", { name });
     case "blocked":
       return gt("{name}: blocked", { name });
+    case "no-verdict":
+      return gt("{name}: no clear verdict", { name });
     case "same-version":
       return gt("{name} says this version looks good", { name });
     case "old-version":

@@ -818,8 +818,13 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       const queued = ThreadId.make("thread:queued");
       const stopped = ThreadId.make("thread:stopped");
       const recovered = ThreadId.make("thread:recovered");
+      const elsewhere = ThreadId.make("thread:elsewhere");
       const restarted = ThreadId.make("thread:restarted");
-      const run = (owner: ThreadId, status: "rolled_back" | "cancelled", started = true) =>
+      const run = (
+        owner: ThreadId,
+        status: "rolled_back" | "cancelled" | "completed",
+        started = true,
+      ) =>
         ({
           id: EventId.make(`run:${owner}`),
           type: "run.created",
@@ -846,7 +851,14 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
             contextHandoffId: null,
           },
         }) satisfies OrchestrationV2DomainEvent;
-      const shown = (owner: ThreadId, id: string, as: "turn_start" | "queued_turn" | "reply") =>
+      const CARD_REPLY =
+        '```vzn-card\n{"type":"needs_you","question":"Which drive?","options":["This","That"]}\n```';
+      const shown = (
+        owner: ThreadId,
+        id: string,
+        as: "turn_start" | "queued_turn" | "reply",
+        text = "",
+      ) =>
         ({
           id: EventId.make(`item:${id}`),
           type: "turn-item.updated",
@@ -868,7 +880,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
             completedAt: at(1),
             updatedAt: at(1),
             messageId: MessageId.make(id),
-            text: "",
+            text,
             ...(as === "reply"
               ? { type: "assistant_message", streaming: false }
               : {
@@ -885,7 +897,18 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
         [
           thread(asked, project),
           message(asked, "async-answer:request-1", "user", "use the albatross drive"),
+          run(asked, "completed"),
           message(asked, "card-choice:0:0:n:reply", "user", "I tapped the albatross drive"),
+          shown(asked, "card-choice:0:0:n:reply", "turn_start"),
+          shown(asked, "reply", "reply", CARD_REPLY),
+          // The card with that id is in another thread, so it does not hide this one.
+          thread(elsewhere, project),
+          run(elsewhere, "completed"),
+          message(elsewhere, "card-choice:0:0:m:reply", "user", "I tapped the albatross door"),
+          shown(elsewhere, "card-choice:0:0:m:reply", "turn_start"),
+          // No card shows this one's choice, so it stays a message.
+          message(asked, "card-choice:0:9:n:reply", "user", "I tapped the albatross deploy"),
+          shown(asked, "card-choice:0:9:n:reply", "turn_start"),
           thread(rewound, project),
           run(rewound, "rolled_back"),
           message(rewound, "rewound-reply", "assistant", "the albatross drive is ready", {
@@ -930,6 +953,8 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           .map((match) => match.messageId)
           .sort(),
         [
+          MessageId.make("card-choice:0:0:m:reply"),
+          MessageId.make("card-choice:0:9:n:reply"),
           MessageId.make("delivered-prompt"),
           MessageId.make("recovered-reply"),
           MessageId.make("stopped-prompt"),

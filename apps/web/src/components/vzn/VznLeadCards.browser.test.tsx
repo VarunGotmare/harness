@@ -3,6 +3,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId, type OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { decodeLeadCard, type LeadCard } from "@t3tools/shared/leadCards";
+import { readLeadReply } from "@t3tools/shared/leadReader";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -13,7 +14,9 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { environmentThreadDetails } from "../../state/threads";
 import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { VznActionCardRow } from "./VznActionCard";
+import { VznDelegateResultGate } from "./VznDelegateResultCard";
 import { VznLeadCards } from "./VznLeadCards";
+import { VznLeadFallbackCards } from "./VznLeadFallbackCard";
 
 vi.mock("../../assets/assetUrls", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../assets/assetUrls")>()),
@@ -146,8 +149,81 @@ it("shows the exact message sent, and offers a visible resend once its run faile
   await view.screen.getByRole("button", { name: "Send again" }).click();
   // No id, so it shows as an ordinary message.
   expect(send).toHaveBeenCalledExactlyOnceWith("The exact text");
+  // Locked until the saved thread shows the new run, so a second click cannot send it twice.
+  await expect.element(view.screen.getByRole("button", { name: "Send again" })).toBeDisabled();
   view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: null }], tap);
   await expect.element(view.screen.getByRole("button", { name: "Merge" })).toBeEnabled();
+});
+
+it("offers the resend again when it was not sent", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("Offline"));
+  await using view = await renderDecisions([question], send);
+  const tap = "card-choice:0:0:n:reply";
+  view.save([{ id: "run", userMessageId: tap, status: "failed", startedAt: "now" }], tap);
+  const again = view.screen.getByRole("button", { name: "Send again" });
+  await again.click();
+  await expect.element(again).toBeEnabled();
+});
+
+it("shows a delegate's offer as answered, and closes it when a newer one came", async () => {
+  const offer = (id: string) => ({
+    id,
+    role: "user",
+    runId: null,
+    text: `Delegated task ${id} [completed]:\nPick one.\n\n\`\`\`vzn-choices\n{"question":"Which way?","options":[{"label":"Left"},{"label":"Right"}]}\n\`\`\``,
+    delegatedCompletion: { taskIds: [id] },
+  });
+  const thread = Atom.make<unknown>(null);
+  const spies = [
+    vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(thread as never),
+    vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(thread as never),
+  ];
+  using _spies = { [Symbol.dispose]: () => spies.forEach((spy) => spy.mockRestore()) };
+  const registry = AtomRegistry.make();
+  const save = (...messages: ReadonlyArray<object>) =>
+    registry.set(thread, {
+      projection: { messages, runs: [], visibleTurnItems: [], subagents: [] },
+    });
+  save(offer("one"));
+  const send = vi.fn(async (_text: string, _messageId?: string) => undefined);
+  const ctx = { ...leadCtx(), onSendAppMessage: send };
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <TimelineRowCtx.Provider value={ctx}>
+        <VznDelegateResultGate
+          threadRef={ctx.threadRef!}
+          messageId="one"
+          text={offer("one").text}
+          createdAt="2026-12-02T10:00:00.000Z"
+          fallback={null}
+        />
+      </TimelineRowCtx.Provider>
+    </RegistryContext.Provider>,
+  );
+  const right = screen.getByRole("button", { name: /Right/ });
+  await right.click();
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/"Right" on your card "Which way\?"/),
+    expect.stringMatching(/^card-choice:0:1:[\w-]+:one$/),
+  );
+  save(offer("one"), {
+    id: send.mock.calls[0]![1]!,
+    role: "user",
+    runId: null,
+    text: send.mock.calls[0]![0],
+  });
+  await expect.element(screen.getByText("You chose: Right")).toBeVisible();
+  await screen.getByRole("button", { name: "Show message" }).click();
+  await expect.element(screen.getByText(/I tapped "Right"/)).toBeVisible();
+
+  save(offer("one"), offer("two"));
+  await vi.waitFor(() => {
+    const open = [
+      ...document.querySelectorAll<HTMLButtonElement>("[data-delegate-choices] button"),
+    ];
+    expect(open.filter((button) => !button.disabled)).toHaveLength(0);
+  });
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a pull request's choice after its buttons are gone", async () => {
@@ -272,7 +348,7 @@ it("opens an HTML report in the artifact viewer and Markdown in the files viewer
   }
 });
 
-it("keeps a report outside the project as plain text", async () => {
+it("says a report outside the project cannot be shown", async () => {
   await using screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
@@ -281,7 +357,7 @@ it("keeps a report outside the project as plain text", async () => {
       />
     </TimelineRowCtx.Provider>,
   );
-  await expect.element(screen.getByText("Notes: Elsewhere. (/etc/notes.md)")).toBeVisible();
+  await expect.element(screen.getByText("Can't show this file")).toBeVisible();
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
@@ -353,21 +429,32 @@ it("shows an agent's review as its own word, with no merge button", async () => 
   expect(screen.getByRole("button").elements()).toHaveLength(0);
 });
 
-it("never shows a review with a high finding in green", async () => {
+it("shows a review in green only when it counted no high or medium finding", async () => {
   const review = { type: "review", reviewer: "a", summary: "s", verdict: "approve" } as const;
   await using _screen = await render(
     <TimelineRowCtx.Provider value={leadCtx()}>
       <VznLeadCards
         sourceId="reply"
         cards={[
-          { ...review, high: 1 },
+          review,
           { ...review, high: 0 },
+          { ...review, medium: 0 },
+          { ...review, high: 1, medium: 0 },
+          { ...review, high: 0, medium: 1 },
+          { ...review, high: 0, medium: 0 },
         ]}
       />
     </TimelineRowCtx.Provider>,
   );
   const badges = [...document.querySelectorAll('[data-lead-card="review"] [data-slot="badge"]')];
-  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([false, true]);
+  expect(badges.map((badge) => badge.className.includes("success"))).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+  ]);
 });
 
 it("folds a release's changes", async () => {
@@ -444,4 +531,40 @@ it("shows a quiet placeholder for screenshots the server will not serve", async 
     [...document.querySelectorAll("figcaption")].map((caption) => caption.textContent),
   ).toEqual(["Before", "After"]);
   expect(document.querySelectorAll("img")).toHaveLength(0);
+});
+
+it("shows the words of a card it cannot read, and never its code", async () => {
+  const text = [
+    "```vzn-card",
+    '{"type":"needs_you","ask":"Ship it today?","options":[',
+    "```",
+    "```vzn-card",
+    '{"type":"poll","title":"Pick a name"}',
+    "```",
+    "```vzn-card",
+    '{"type":"handoff"',
+  ].join("\n");
+  await using screen = await render(
+    <VznLeadFallbackCards reply={readLeadReply(text, { streaming: true })} />,
+  );
+  await expect.element(screen.getByText(/Ship it today\?/)).toBeVisible();
+  await expect.element(screen.getByText(/Pick a name/)).toBeVisible();
+  await expect.element(screen.getByText("Writing a card…")).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/[{}]|vzn-card/);
+  expect(screen.getByRole("button").elements()).toHaveLength(0);
+});
+
+it("shows a review with no clear verdict neutrally, with the extra words inside its card", async () => {
+  await using screen = await render(
+    <TimelineRowCtx.Provider value={leadCtx()}>
+      <VznLeadCards
+        cards={[{ type: "review", reviewer: "thanos", summary: "Safe to ship.", low: 3 }]}
+        more={[["Verdict: approved"]]}
+        sourceId="reply"
+      />
+    </TimelineRowCtx.Provider>,
+  );
+  await expect.element(screen.getByText("No clear verdict")).toBeVisible();
+  await expect.element(screen.getByText("Verdict: approved")).toBeVisible();
+  expect(document.querySelector('[data-slot="badge"]')?.className).not.toContain("success");
 });

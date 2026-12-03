@@ -20,31 +20,42 @@ export function hasHiddenCharacters(text: string): boolean {
   return stripHiddenCharacters(text) !== text;
 }
 
-/**
- * A report card's file: a .md or .html path, relative to the project or Space folder or absolute
- * inside it. No `..` segment, no scheme (`file:`, `javascript:`), no `~`, backslash or backtick.
- * Whether an absolute path is inside the folder is checked where the folder is known.
- */
-export function isSafeReportPath(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 400) return false;
-  if (value !== value.trim() || /[\\`<>~]/.test(value)) return false;
-  if (hasHiddenCharacters(value)) return false;
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) || value.startsWith("//")) return false;
-  if (value.split("/").some((segment) => segment === "..")) return false;
-  return /\.(?:md|html?)$/i.test(value);
-}
+const CARD_PATH_MAX = 400;
 
 /**
- * A screenshots card's image: a png, jpg, webp or gif path relative to a thread's checkout. No
- * absolute path, `..` segment, scheme, `~`, backslash or backtick. The server checks containment.
+ * The file a card's path names, or null when it must not be looked for: a path relative to a chat's
+ * folders, an absolute one, `~/…` or `file://…`. Never `..`, a network path, another scheme, or
+ * characters that hide or mark up text. The server decides which folders it may be in.
  */
+export function cardFilePath(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > CARD_PATH_MAX * 3) return null;
+  let path = value;
+  const local = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(value);
+  if (local !== null) {
+    try {
+      path = decodeURIComponent(local[1] ?? "");
+    } catch {
+      return null;
+    }
+  }
+  const drive = /^[A-Za-z]:[\\/]/.test(path);
+  if (drive) path = path.replaceAll("\\", "/");
+  if (path.length === 0 || path.length > CARD_PATH_MAX || path !== path.trim()) return null;
+  if (/[\\`<>\r\n]/.test(path) || hasHiddenCharacters(path)) return null;
+  if (!drive && /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) return null;
+  if (path.startsWith("//") || /^~[^/]/.test(path) || path === "~") return null;
+  if (path.split("/").some((segment) => segment === "..")) return null;
+  return path;
+}
+
+/** A report card's file: .md or .html; see cardFilePath. */
+export function isSafeReportPath(value: unknown): value is string {
+  return /\.(?:md|html?)$/i.test(cardFilePath(value) ?? "");
+}
+
+/** A screenshots card's image: png, jpg, webp or gif; see cardFilePath. */
 export function isSafeScreenshotPath(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 400) return false;
-  if (value !== value.trim() || /[\\`<>~]|^\/|\/\//.test(value)) return false;
-  if (hasHiddenCharacters(value)) return false;
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) return false;
-  if (value.split("/").some((segment) => segment === "..")) return false;
-  return isScreenshotFile(value);
+  return isScreenshotFile(cardFilePath(value) ?? "");
 }
 
 /** The image types a screenshots card shows; never SVG, which can carry script. */
