@@ -234,3 +234,43 @@ it("asks for a review again when one gave no clear verdict", () => {
   });
   expect(state.status.review).toBe("warn");
 });
+
+describe("a review with medium findings", () => {
+  const found = { ...approve, high: 0, medium: 3 } as const;
+
+  it("is never ready, even when GitHub approved the pull request", () => {
+    for (const reviewDecision of [null, "approved", "review-required"] as const) {
+      const state = read(linkFixture({ reviewDecision }), found);
+      expect(state).toMatchObject({
+        review: { kind: "medium", count: 3 },
+        merge: "findings",
+        next: "fix-review",
+        tone: "caution",
+      });
+      expect(state.status.review).toBe("warn");
+    }
+  });
+
+  it("asks for a new review once the pull request moved on", () => {
+    const state = read(linkFixture(), { ...found, head: "bbbbbbb1" });
+    expect(state).toMatchObject({
+      review: { kind: "medium" },
+      merge: "findings",
+      next: "review-again",
+      canAskReview: true,
+    });
+  });
+
+  it("does not hide anything more serious", () => {
+    expect(read(linkFixture(), { ...found, high: 1 }).review.kind).toBe("high");
+    expect(read(linkFixture(), { ...found, verdict: "blocked" }).review.kind).toBe("blocked");
+    expect(read(linkFixture({ checksState: "failing" }), found).merge).toBe("blocked");
+    expect(read(linkFixture({ reviewDecision: "changes-requested" }), found).review.kind).toBe(
+      "github-changes",
+    );
+  });
+
+  it("leaves low findings ready", () => {
+    expect(read(linkFixture(), { ...approve, high: 0, medium: 0 }).merge).toBe("ready");
+  });
+});

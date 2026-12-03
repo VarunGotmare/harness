@@ -23,6 +23,7 @@ export type ReviewState =
   | { readonly kind: "github-approved" }
   | { readonly kind: "github-changes" }
   | { readonly kind: "high"; readonly count: number }
+  | { readonly kind: "medium"; readonly count: number; readonly oldVersion: boolean }
   | { readonly kind: "changes" }
   | { readonly kind: "blocked" }
   | { readonly kind: "no-verdict" }
@@ -50,6 +51,7 @@ export type MergeState =
   | "unknown"
   | "not-yet"
   | "needs-review"
+  | "findings"
   | "ready"
   | "lead-decides";
 
@@ -91,7 +93,7 @@ export interface LiveCardState {
   readonly canAskReview: boolean;
 }
 
-type ReviewClaim = Pick<ReviewCard, "verdict" | "high" | "head">;
+type ReviewClaim = Pick<ReviewCard, "verdict" | "high" | "medium" | "head">;
 
 const sameCommit = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -117,6 +119,14 @@ function reviewState(
   if (decision === "changes-requested") return { kind: "github-changes" };
   if (claim?.verdict === "blocked") return { kind: "blocked" };
   if (claim?.verdict === "changes") return { kind: "changes" };
+  if (claim !== null && (claim.medium ?? 0) > 0) {
+    const oldVersion =
+      head !== null &&
+      claim.head !== undefined &&
+      claim.head.length >= 7 &&
+      !head.toLowerCase().startsWith(claim.head);
+    return { kind: "medium", count: claim.medium ?? 0, oldVersion };
+  }
   if (claim !== null && claim.verdict === undefined) return { kind: "no-verdict" };
   if (headsDiffer(link)) {
     return { kind: "unknown-version" };
@@ -162,6 +172,7 @@ const REVIEW_STATUS: Record<ReviewState["kind"], StepStatus> = {
   "github-approved": "done",
   "github-changes": "bad",
   high: "bad",
+  medium: "warn",
   changes: "warn",
   blocked: "bad",
   // An agent's word never counts as done.
@@ -221,6 +232,7 @@ export function liveCardState(input: {
   else if (phase === "draft") merge = "draft";
   else if (checks.kind === "running") merge = "not-yet";
   else if (checks.kind === "unknown" || snapshot.mergeability !== "mergeable") merge = "unknown";
+  else if (review.kind === "medium") merge = "findings";
   else if (reviewRequired || staleReview) merge = "needs-review";
   else merge = "ready";
 
@@ -234,6 +246,7 @@ export function liveCardState(input: {
   else if (rebase) next = "rebase";
   else if (phase === "draft") next = "finish-draft";
   else if (delegated) next = "lead";
+  else if (review.kind === "medium") next = review.oldVersion ? "review-again" : "fix-review";
   else if (review.kind === "old-version") next = "review-again";
   else if (review.kind === "unknown-version") next = "confirm-version";
   else if (checks.kind === "running") next = "checks-running";
@@ -275,7 +288,7 @@ export function liveCardState(input: {
       !delegated &&
       phase === "open" &&
       !reviewBad &&
-      (review.kind === "none" || staleReview),
+      (review.kind === "none" || staleReview || (review.kind === "medium" && review.oldVersion)),
   };
 }
 

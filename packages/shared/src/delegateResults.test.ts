@@ -44,7 +44,7 @@ describe("parseDelegatedCompletion", () => {
       status: "completed",
       prUrl: "https://github.com/o/r/pull/38",
       headSha: "1a2b3c4d",
-      hasMore: false,
+      hasMore: true,
       choices: null,
     });
     // The report line is the card's pull request link instead.
@@ -217,12 +217,12 @@ describe("summaryLines", () => {
 describe("delegateCardView", () => {
   const parse = (text: string) => parseDelegatedCompletion(text, ["a"])![0]!;
 
-  it("shows links and no expander for a brief result", () => {
+  it("shows links, and an expander for the words of the report line", () => {
     const result = parse(
       "Delegated task a [completed]:\nDone.\nPR https://github.com/o/r/pull/38, head 0123456789abcdef, checks and reviews pending",
     );
     expect(delegateCardView(result)).toEqual({
-      expandable: false,
+      expandable: true,
       resultInThread: false,
       prNumber: "38",
       shortSha: "0123456",
@@ -265,4 +265,13 @@ it("reads a long result in steps that grow with its length", () => {
     });
     expect(steps[1]! / steps[0]!, part).toBeLessThan(2.6);
   }
+});
+
+it("can always open a result whose report line became its link", () => {
+  const body =
+    "Done.\n\nPR https://github.com/o/r/pull/7, head abc1234, checks failing, review blocked";
+  const [result] = parseDelegatedCompletion(`Delegated task t [completed]:\n${body}`, ["t"]) ?? [];
+  expect(result?.summary.join()).toBe("Done.");
+  expect(result?.hasMore).toBe(true);
+  expect(result?.body).toContain("review blocked");
 });

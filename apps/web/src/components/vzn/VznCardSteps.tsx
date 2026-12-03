@@ -53,7 +53,7 @@ export interface CardStep {
   readonly detail: string;
   /** The state in words for a screen reader, when the detail doesn't say it. */
   readonly spoken?: string | undefined;
-  readonly note?: string | undefined;
+  readonly notes?: ReadonlyArray<string>;
   readonly counts?: CheckCounts | null;
   readonly current?: boolean;
 }
@@ -111,9 +111,11 @@ export function CardSteps(props: {
                 )}
                 {step.detail}
               </span>
-              {step.note === undefined ? null : (
-                <span className="block break-words text-muted-foreground">{step.note}</span>
-              )}
+              {step.notes?.map((note) => (
+                <span key={note} className="block break-words text-muted-foreground">
+                  {note}
+                </span>
+              ))}
             </span>
           </li>
         );

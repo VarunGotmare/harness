@@ -474,3 +474,65 @@ it("offers no Review for an update that doesn't name its pull request", async ()
   );
   await expect.element(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
 });
+
+it.each([
+  ["medium only", { medium: 3 }, "3 medium"],
+  ["every count", { high: 0, medium: 3, low: 2 }, "0 high · 3 medium · 2 low"],
+  ["high", { high: 1, medium: 2, low: 0 }, "1 high · 2 medium · 0 low"],
+] as const)(
+  "shows a review's findings and never calls it ready: %s",
+  async (_name, counts, text) => {
+    freshWorld();
+    world.link = linkFixture({ reviewDecision: "approved" });
+    await using screen = await render(
+      <Chat
+        replies={[
+          { id: "m1", cards: [review(counts)] },
+          { id: "m2", cards: [update("Reviewed")] },
+        ]}
+      />,
+    );
+    expect(step("review")?.textContent).toContain(text);
+    // The folded line and the update row both say it, before any long summary.
+    expect(document.querySelector("[data-update-mention]")?.textContent).toContain(text);
+    await screen.getByRole("button", { name: "2 updates" }).click();
+    expect(live()?.querySelector("li time")?.parentElement?.textContent).toContain(text);
+    for (const card of document.querySelectorAll("[data-live-card], [data-update-mention]")) {
+      expect(card.textContent).not.toMatch(
+        /looks good|open it to merge|open to merge|approved on github/i,
+      );
+    }
+  },
+);
+
+it("keeps every reviewer's counts on the card", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat
+      replies={[
+        { id: "m1", cards: [review({ medium: 3 })] },
+        { id: "m2", cards: [review({ reviewer: "Walter", low: 4 })] },
+      ]}
+    />,
+  );
+  expect(step("review")?.textContent).toContain("Thanos: 3 medium");
+  expect(step("review")?.textContent).toContain("Walter: 4 low");
+  expect(step("merge")?.textContent).toContain("Findings to fix");
+  expect(live()?.textContent).toContain("Next: fix what Thanos found");
+});
+
+it("still shows the counts once merged", async () => {
+  freshWorld();
+  world.link = linkFixture({ state: "merged", mergedAt: "2026-12-01T10:42:00.000Z" });
+  await using _screen = await render(<Chat replies={one([review({ medium: 3 })])} />);
+  expect(live()?.textContent).toContain("Thanos: 3 medium");
+});
+
+it("calls a review with only low findings good, with its count", async () => {
+  freshWorld();
+  await using _screen = await render(
+    <Chat replies={one([review({ high: 0, medium: 0, low: 2 })])} />,
+  );
+  expect(step("review")?.textContent).toContain("looks good");
+  expect(step("review")?.textContent).toContain("0 high · 0 medium · 2 low");
+});

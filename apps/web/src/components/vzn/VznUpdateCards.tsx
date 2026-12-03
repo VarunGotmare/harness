@@ -177,10 +177,26 @@ const MENTION_ICON = {
 
 const mentionIconKey = (card: MentionCard) => (card.type === "update" ? card.kind : card.type);
 
+/** Every count a review gives, in words, or null when it gives none. */
+function useReviewCounts() {
+  const gt = useGT();
+  return ({ high, medium, low }: ReviewCard): string | null => {
+    const counts = [
+      ...(high === undefined ? [] : [gt("{count} high", { count: high })]),
+      ...(medium === undefined ? [] : [gt("{count} medium", { count: medium })]),
+      ...(low === undefined ? [] : [gt("{count} low", { count: low })]),
+    ];
+    return counts.length === 0 ? null : counts.join(" · ");
+  };
+}
+
+const hasFindings = (card: ReviewCard) => (card.high ?? 0) > 0 || (card.medium ?? 0) > 0;
+
 /** A mention in words. An agent's verdict always says it is only that. */
 function useMentionText() {
   const gt = useGT();
   const agentName = useAgentName();
+  const reviewCounts = useReviewCounts();
   return (card: MentionCard): string => {
     switch (card.type) {
       case "update":
@@ -200,7 +216,13 @@ function useMentionText() {
         }[card.verdict ?? "none"];
         return gt("{name}: {verdict}. Agent review, not a GitHub approval. {summary}", {
           name: agentName(card.reviewer),
-          verdict,
+          // The counts come first, so a cut line still shows them. With findings, "Looks good" goes.
+          verdict: [
+            card.verdict === "approve" && hasFindings(card) ? null : verdict,
+            reviewCounts(card),
+          ]
+            .filter((part) => part !== null)
+            .join(" · "),
           summary: card.summary,
         });
       }
@@ -362,11 +384,14 @@ function CardHeader(props: {
 
 const reviewWeight = (card: ReviewCard) =>
   (card.high ?? 0) > 0
-    ? 4
-    : { blocked: 3, changes: 2, none: 1, approve: 0 }[card.verdict ?? "none"];
+    ? 5
+    : Math.max(
+        { blocked: 4, changes: 3, none: 1, approve: 0 }[card.verdict ?? "none"],
+        hasFindings(card) ? 2 : 0,
+      );
 
-/** Each reviewer's newest review, and of those the most serious: an approval replaces only its own. */
-function standingReview(group: UpdateGroup): ReviewCard | null {
+/** Each reviewer's newest review, oldest first. */
+function reviewsOf(group: UpdateGroup): ReadonlyArray<ReviewCard> {
   const byReviewer = new Map<string, ReviewCard>();
   for (const { card } of group.mentions) {
     if (card.type !== "review") continue;
@@ -375,8 +400,13 @@ function standingReview(group: UpdateGroup): ReviewCard | null {
     byReviewer.delete(reviewer);
     byReviewer.set(reviewer, card);
   }
+  return [...byReviewer.values()];
+}
+
+/** The most serious of those: an approval replaces only its own reviewer's word. */
+function standingReview(reviews: ReadonlyArray<ReviewCard>): ReviewCard | null {
   let standing: ReviewCard | null = null;
-  for (const card of byReviewer.values()) {
+  for (const card of reviews) {
     if (standing === null || reviewWeight(card) >= reviewWeight(standing)) standing = card;
   }
   return standing;
@@ -512,7 +542,13 @@ function LinkedCard(props: {
   const delegated = useReportsToLead() !== null;
   const { presentation } = useEnvironmentPresentation(ctx.activeThreadEnvironmentId);
   const { group, link } = props;
-  const review = standingReview(group);
+  const reviews = reviewsOf(group);
+  const review = standingReview(reviews);
+  const reviewCounts = useReviewCounts();
+  const findings = reviews.flatMap((card) => {
+    const counts = reviewCounts(card);
+    return counts === null ? [] : [`${agentName(card.reviewer)}: ${counts}`];
+  });
   const { snapshot } = link;
   const state = liveCardState({
     link,
@@ -572,7 +608,10 @@ function LinkedCard(props: {
       label: gt("Review", { $context: "a step of a pull request" }),
       status: state.status.review,
       detail: reviewText(gt, state, reviewer, delegated),
-      note: review !== null && isAgentReview(state) ? gt("Not a GitHub approval") : undefined,
+      notes: [
+        ...findings,
+        ...(review !== null && isAgentReview(state) ? [gt("Not a GitHub approval")] : []),
+      ],
     },
     {
       id: "checks",
@@ -635,7 +674,13 @@ function LinkedCard(props: {
           </>
         )}
       </CardHeader>
-      {final ? null : (
+      {final ? (
+        findings.map((line) => (
+          <p key={line} className="mt-2 break-words text-muted-foreground text-xs">
+            {line}
+          </p>
+        ))
+      ) : (
         <>
           <CardSteps
             steps={steps.map((step) => (step === currentStep ? { ...step, current: true } : step))}
@@ -707,6 +752,10 @@ function reviewText(gt: GT, state: LiveCardState, name: string, delegated: boole
       return gt("Changes requested on GitHub");
     case "high":
       return gt("{name}: {count} high", { name, count: state.review.count });
+    case "medium":
+      return state.review.oldVersion
+        ? gt("New version since review")
+        : gt("{name}: {count} medium", { name, count: state.review.count });
     case "changes":
       return gt("{name} asked for changes", { name });
     case "blocked":
@@ -746,6 +795,8 @@ function mergeText(gt: GT, state: LiveCardState, base: string): string {
       return gt("Not yet", { $context: "a step that has not started" });
     case "needs-review":
       return gt("Needs a review");
+    case "findings":
+      return gt("Findings to fix");
     case "ready":
       return gt("Open to merge");
     case "lead-decides":

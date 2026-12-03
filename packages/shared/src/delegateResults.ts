@@ -207,7 +207,8 @@ function resultFromBlock(
     status: isStatus(status) ? status : null,
     body: inlined ? text : null,
     summary,
-    hasMore: inlined && meaningfulLineCount(shown) > summary.length,
+    // A report line moved into the link keeps its words behind the expander.
+    hasMore: inlined && (shown !== text || meaningfulLineCount(shown) > summary.length),
     prUrl: inlined ? lastMatch(/(https?:\/\/[^\s<>()]{1,400}\/pull\/\d{1,20})/g, text) : null,
     headSha: inlined ? lastMatch(/\bhead\s{1,20}`?([0-9a-f]{7,40})\b/gi, text) : null,
     choices,
