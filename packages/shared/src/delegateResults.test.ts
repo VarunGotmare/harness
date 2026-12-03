@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import * as leadBlocks from "./leadBlocks.ts";
 import {
   delegateCardView,
   delegateChoiceMessage,
@@ -9,6 +13,7 @@ import {
   validateDelegateChoices,
   type DelegatedTaskRecord,
 } from "./delegateResults.ts";
+import { operationCounter } from "./operationCounter.ts";
 
 const choicesBlock = (value: unknown) => `\`\`\`vzn-choices\n${JSON.stringify(value)}\n\`\`\``;
 
@@ -235,4 +240,28 @@ describe("delegateCardView", () => {
     );
     expect(delegateCardView(result)).toMatchObject({ expandable: false, resultInThread: true });
   });
+});
+
+it("reads a long result in steps that grow with its length", () => {
+  const counter = operationCounter({
+    "@t3tools/shared/leadBlocks": leadBlocks,
+    "effect/Option": Option,
+    "effect/Schema": Schema,
+  });
+  const { parseDelegatedCompletion: parse } = counter.load("./delegateResults.ts");
+  for (const part of [
+    "https://",
+    "```vzn-choices\n",
+    "```vzn-choices\n ",
+    "\n ",
+    "**",
+    "- ",
+    "Delegated task a (",
+  ]) {
+    const steps = [10_000, 20_000].map((size) => {
+      const body = part.repeat(size / part.length);
+      return counter.count(() => parse!(`Delegated task t [completed]:\n${body}`, ["t"]));
+    });
+    expect(steps[1]! / steps[0]!, part).toBeLessThan(2.6);
+  }
 });

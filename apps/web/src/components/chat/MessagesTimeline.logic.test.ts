@@ -5133,6 +5133,15 @@ describe("live subagents after their parent turn settles", () => {
     },
   );
 
+  it("adds the handoff card a finished turn forgot to its last reply only", () => {
+    const rows = rowsFor([child("child", 3, "running")]);
+    expect(rows.find((row) => row.id === "assistant")).toMatchObject({
+      handoff: { type: "handoff", items: [{ agent: "Agent", threadId: "child-thread" }] },
+    });
+    const without = rowsFor([child("child", 3, "running", "provider_native")]);
+    expect(without.find((row) => row.id === "assistant")).not.toHaveProperty("handoff");
+  });
+
   it("keeps a launch batch visible while any member is still running", () => {
     const rows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);
     expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "done", "assistant"]);

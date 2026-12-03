@@ -1,8 +1,8 @@
 {
-  "claudeSystemAppendBytes": 7532,
-  "codexAdditionalContextBytes": 8922,
+  "claudeSystemAppendBytes": 7650,
+  "codexAdditionalContextBytes": 11003,
   "mcpToolListJsonBytes": 66236,
-  "vznPlainChatAppendBytes": 10128,
-  "vznSpaceMainChatAppendBytes": 16865,
-  "vznCrewThreadAppendBytes": 13109
+  "vznPlainChatAppendBytes": 12093,
+  "vznSpaceMainChatAppendBytes": 17696,
+  "vznCrewThreadAppendBytes": 13227
 }

@@ -3,6 +3,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
@@ -292,6 +293,109 @@ it.layer(layerTest)("card taps", (it) => {
       assert.lengthOf(yield* runs, 1);
       yield* orchestrator.dispatch(tap(0, 1, "real"));
       assert.lengthOf(yield* runs, 2);
+    }),
+  );
+
+  it.effect("takes a tap on the card a repaired one comes before", () =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, now, busy, sourceId, tap, runs, refusal } =
+        yield* setup("repaired");
+      const { turnItems } = yield* projections.getThreadProjection(threadId);
+      const reply = turnItems.find((item) => item.id === `item:${sourceId}`)!;
+      const repaired = (question: string) =>
+        `\`\`\`vzn-card\n{"type": "needs_you", "question": "${question}", "options": ["A", "B"],}\n\`\`\``;
+      yield* projections.apply({
+        id: EventId.make("event:repaired"),
+        type: "turn-item.updated",
+        threadId,
+        runId: busy.id,
+        driver,
+        occurredAt: now,
+        payload: {
+          ...reply,
+          text: [repaired("Before?"), card("Merge?"), repaired("After?")].join("\n\n"),
+        } as OrchestrationV2TurnItem,
+      });
+      yield* orchestrator.dispatch(tap(1, 1, "middle"));
+      yield* orchestrator.dispatch(tap(0, 1, "before"));
+      yield* orchestrator.dispatch(tap(2, 0, "after"));
+      assert.lengthOf(yield* runs, 4);
+      assert.equal(yield* refusal(tap(1, 0, "again")), "This card was already answered.");
+      assert.equal(yield* refusal(tap(3, 0, "none")), "No card here has that button.");
+    }),
+  );
+
+  it.effect("refuses a delegate's offer once it is out of date", () =>
+    Effect.gen(function* () {
+      const { orchestrator, projections, threadId, now, send, refusal } = yield* setup("offer");
+      const childId = ThreadId.make("thread:offer-child");
+      const { messages } = yield* projections.getThreadProjection(threadId);
+      const offer = (id: string, taskId: string, text: string) =>
+        projections.apply({
+          id: EventId.make(`event:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...messages[0]!,
+            id: MessageId.make(id),
+            runId: null,
+            createdBy: "agent",
+            text: `Delegated task ${taskId} in child thread ${childId} [completed]:\n${text}`,
+            delegatedCompletion: {
+              parentRunId: messages[0]!.runId!,
+              generation: 1,
+              taskIds: [NodeId.make(taskId)],
+            },
+          },
+        });
+      const choices =
+        '```vzn-choices\n{"question":"Which?","options":[{"label":"A"},{"label":"B"}]}\n```';
+      yield* offer("offer-1", "task-1", choices);
+      const tapOffer = (source: string, cardOption: number) =>
+        send(
+          cardTapMessageId({ sourceId: source, cardIndex: 0, optionIndex: cardOption }, "n"),
+          `${source}-${cardOption}`,
+        );
+      // A later result without an offer leaves it open; its options are still checked.
+      yield* offer("plain", "task-2", "All done.");
+      assert.equal(yield* refusal(tapOffer("offer-1", 2)), "No card here has that button.");
+      yield* orchestrator.dispatch(tapOffer("offer-1", 0));
+
+      yield* offer("offer-2", "task-3", choices);
+      yield* offer("offer-3", "task-4", choices);
+      assert.equal(yield* refusal(tapOffer("offer-2", 0)), "This offer is out of date.");
+
+      // Its own thread took a newer turn.
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:offer-child"),
+        threadId: childId,
+        projectId: ProjectId.make("project:card-tap"),
+        title: "Child",
+        modelSelection: { instanceId, model: "gpt-5" },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        ...send("message:child", "child", "start_immediately"),
+        threadId: childId,
+      });
+      const [childRun] = (yield* projections.getThreadProjection(childId)).runs;
+      yield* projections.apply({
+        id: EventId.make("event:child-run"),
+        type: "run.updated",
+        threadId: childId,
+        runId: childRun!.id,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        payload: { ...childRun!, requestedAt: DateTime.add(now, { minutes: 5 }) },
+      });
+      assert.equal(yield* refusal(tapOffer("offer-3", 0)), "This offer is out of date.");
     }),
   );
 

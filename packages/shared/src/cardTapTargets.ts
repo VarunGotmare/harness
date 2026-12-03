@@ -3,13 +3,26 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { actionCardFor } from "./actionCards.ts";
 import { CARD_REVIEW_OFFSET, isCardTapMessageId, parseCardTapMessageId } from "./cardTaps.ts";
 import type { CardTap } from "./cardTaps.ts";
-import { parseDelegatedCompletion } from "./delegateResults.ts";
-import { extractLeadCards } from "./leadCards.ts";
+import {
+  extractDelegateChoices,
+  parseDelegatedCompletion,
+  type DelegatedTaskRecord,
+} from "./delegateResults.ts";
+import { leadReplyCards } from "./leadReader.ts";
+import { sentMessageFromToolItem } from "./toolOutput.ts";
+
+/** The agent's words a client draws lead cards for: a reply, or text sent with `send_to_user`. */
+function leadText(item: OrchestrationV2TurnItem): string | undefined {
+  if (item.type === "assistant_message") return item.text;
+  return item.type === "dynamic_tool" && item.status === "completed"
+    ? sentMessageFromToolItem(item)
+    : undefined;
+}
 
 /** The button a tap on a lead's reply pressed, or null when that reply has no such button. */
 function leadCardTapLabel(text: string, { cardIndex, optionIndex }: CardTap): string | null {
   const isReview = cardIndex >= CARD_REVIEW_OFFSET;
-  const card = extractLeadCards(text).cards[cardIndex - (isReview ? CARD_REVIEW_OFFSET : 0)];
+  const card = leadReplyCards(text)[cardIndex - (isReview ? CARD_REVIEW_OFFSET : 0)];
   if (card?.type === "needs_you") return isReview ? null : (card.options[optionIndex] ?? null);
   if (card?.type !== "done" || card.pr === undefined || optionIndex !== 0) return null;
   return isReview ? "Review" : "Merge";
@@ -35,21 +48,57 @@ interface TapTargetThread {
     readonly delegatedCompletion?: { readonly taskIds: ReadonlyArray<string> } | undefined;
   }>;
   readonly visibleTurnItems: ReadonlyArray<{ readonly item: OrchestrationV2TurnItem }>;
+  readonly subagents?: ReadonlyArray<DelegatedTaskRecord>;
+}
+
+/** The delegated result whose offered choice a tap answers, or null for any other card. */
+export function delegateTapTarget(
+  tap: CardTap,
+  thread: TapTargetThread,
+): { readonly messageId: string; readonly childThreadId: string | null } | null {
+  const message = thread.messages.find((candidate) => candidate.id === tap.sourceId);
+  if (message?.delegatedCompletion === undefined) return null;
+  const { taskIds } = message.delegatedCompletion;
+  const result = parseDelegatedCompletion(message.text, taskIds, thread.subagents)?.[tap.cardIndex];
+  return result?.choices?.options[tap.optionIndex] === undefined
+    ? null
+    : { messageId: message.id, childThreadId: result.childThreadId };
+}
+
+/** Whether a later delegated result brought a newer offer, which replaces this message's. */
+export function delegateOfferReplaced(
+  messageId: string,
+  messages: TapTargetThread["messages"],
+): boolean {
+  const index = messages.findIndex((message) => message.id === messageId);
+  return (
+    index !== -1 &&
+    messages
+      .slice(index + 1)
+      .some(
+        (message) =>
+          message.delegatedCompletion !== undefined &&
+          extractDelegateChoices(message.text).choices !== null,
+      )
+  );
 }
 
 /** Whether a tap names a button some card in the thread really offers. */
 export function isRealCardTap(tap: CardTap, thread: TapTargetThread): boolean {
   const message = thread.messages.find((candidate) => candidate.id === tap.sourceId);
-  if (message?.delegatedCompletion !== undefined) {
-    const results = parseDelegatedCompletion(message.text, message.delegatedCompletion.taskIds);
-    return results?.[tap.cardIndex]?.choices?.options[tap.optionIndex] !== undefined;
-  }
-  return thread.visibleTurnItems.some(({ item }) =>
-    item.type === "assistant_message"
-      ? item.messageId === tap.sourceId && leadCardTapLabel(item.text, tap) !== null
-      : item.id === tap.sourceId && actionTapLabel(item, tap, true) !== null,
-  );
+  if (message?.delegatedCompletion !== undefined) return delegateTapTarget(tap, thread) !== null;
+  return thread.visibleTurnItems.some(({ item }) => {
+    if (tapSourceId(item) !== tap.sourceId) return false;
+    const text = leadText(item);
+    return text === undefined
+      ? actionTapLabel(item, tap, true) !== null
+      : leadCardTapLabel(text, tap) !== null;
+  });
 }
+
+/** The id a tap on one of an item's cards names. */
+const tapSourceId = (item: OrchestrationV2TurnItem): string =>
+  item.type === "assistant_message" || item.type === "user_message" ? item.messageId : item.id;
 
 interface TapRow {
   readonly visibility: string;
@@ -79,11 +128,13 @@ export function hiddenCardTapIds(
   if (taps.size === 0) return NONE;
   const hidden = new Set<string>();
   for (const { item, visibility } of rows) {
-    const isMessage = item.type === "assistant_message" || item.type === "user_message";
-    for (const { id, tap } of taps.get(isMessage ? item.messageId : item.id) ?? []) {
+    const ofItem = taps.get(tapSourceId(item));
+    if (ofItem === undefined) continue;
+    const text = leadText(item);
+    for (const { id, tap } of ofItem) {
       const shown =
-        item.type === "assistant_message"
-          ? leadCardTapLabel(item.text, tap) !== null
+        text !== undefined && (client === "web" || item.type === "assistant_message")
+          ? leadCardTapLabel(text, tap) !== null
           : client === "web" &&
             (item.type === "user_message"
               ? visibility === "local" &&

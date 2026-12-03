@@ -92,7 +92,11 @@ import {
   isCardTapMessageId,
   parseCardTapMessageId,
 } from "@t3tools/shared/cardTaps";
-import { isRealCardTap } from "@t3tools/shared/cardTapTargets";
+import {
+  delegateOfferReplaced,
+  delegateTapTarget,
+  isRealCardTap,
+} from "@t3tools/shared/cardTapTargets";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -7421,6 +7425,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     if (answered !== null) return yield* refuse("This card was already answered.");
     if (!isRealCardTap(tap, thread)) return yield* refuse("No card here has that button.");
+    const offer = delegateTapTarget(tap, thread);
+    if (offer === null) return;
+    const outdated = "This offer is out of date.";
+    if (delegateOfferReplaced(offer.messageId, thread.messages)) return yield* refuse(outdated);
+    const offeredAt = thread.messages.find((message) => message.id === offer.messageId)?.createdAt;
+    if (offer.childThreadId === null || offeredAt === undefined) return;
+    // The child may have been deleted; its offer still stands then, as on screen.
+    const childRuns = yield* projectionStore
+      .getThreadRecords(ThreadId.make(offer.childThreadId), ["runs"])
+      .pipe(
+        Effect.map(({ runs }) => runs),
+        Effect.orElseSucceed(() => []),
+      );
+    if (
+      childRuns.some(
+        (run) => DateTime.toEpochMillis(run.requestedAt) > DateTime.toEpochMillis(offeredAt),
+      )
+    ) {
+      return yield* refuse(outdated);
+    }
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (

@@ -195,6 +195,14 @@
       "types": "./src/leadCards.ts",
       "import": "./src/leadCards.ts"
     },
+    "./leadHandoffs": {
+      "types": "./src/leadHandoffs.ts",
+      "import": "./src/leadHandoffs.ts"
+    },
+    "./leadReader": {
+      "types": "./src/leadReader.ts",
+      "import": "./src/leadReader.ts"
+    },
     "./leadPaths": {
       "types": "./src/leadPaths.ts",
       "import": "./src/leadPaths.ts"

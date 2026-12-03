@@ -1,16 +1,23 @@
-import { extractLeadCards } from "@t3tools/shared/leadCards";
 import { decodeLeadCard, gitHubLinkTarget } from "@t3tools/shared/leadCards";
+import { leadReplyText, readLeadReply } from "@t3tools/shared/leadReader";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   beforeAfterPair,
-  leadReplyForCopy,
   pullRequestAction,
   pullRequestActionable,
   pullRequestLabel,
   reportViewer,
 } from "./leadCards";
 
+const extractLeadCards = (text: string) => {
+  const reply = readLeadReply(text);
+  return {
+    cards: reply.parts.flatMap((part) => (part.kind === "card" ? [part.card] : [])),
+    kinds: reply.parts.map((part) => part.kind),
+    text: leadReplyText(reply),
+  };
+};
 const fence = (body: unknown) => `\`\`\`vzn-card\n${JSON.stringify(body)}\n\`\`\``;
 
 describe("lead cards", () => {
@@ -40,15 +47,18 @@ describe("lead cards", () => {
     expect(cards.map((card) => card.type)).toEqual(["handoff", "done", "needs_you", "stat"]);
   });
 
-  it("leaves malformed, marked-up or unknown cards as text", () => {
+  it("shows malformed or unknown cards as plain words", () => {
     for (const body of [
       { type: "done" },
-      { type: "done", result: "<script>x</script>" },
       { type: "needs_you", question: "Pick", options: [] },
       { type: "party" },
     ]) {
       const reply = `Hi\n\n${fence(body)}`;
-      expect(extractLeadCards(reply)).toEqual({ cards: [], text: reply });
+      expect(extractLeadCards(reply)).toEqual({
+        cards: [],
+        kinds: ["text", "fallback"],
+        text: "Hi",
+      });
     }
     const broken = "Hi\n\n```vzn-card\nnot json\n```";
     expect(extractLeadCards(broken).cards).toEqual([]);
@@ -85,7 +95,7 @@ describe("lead cards", () => {
       ],
       [
         { type: "stat", title: "x".repeat(200), items: [{ label: "A", value: "1" }] },
-        { type: "stat", items: [{ label: "A", value: "1" }] },
+        { type: "stat", title: `${"x".repeat(79)}…`, items: [{ label: "A", value: "1" }] },
       ],
       [
         { type: "handoff", items: [{ agent: "bob", task: "Fix", threadId: "" }] },
@@ -96,7 +106,7 @@ describe("lead cards", () => {
     }
   });
 
-  it("still leaves a card with a missing or bad required field as text", () => {
+  it("shows a card with a missing or bad required field as plain words", () => {
     for (const body of [
       { type: "done", pr: "https://github.com/o/r/pull/5" },
       { type: "done", result: "", link: "https://github.com/o/r/commit/abc" },
@@ -104,7 +114,11 @@ describe("lead cards", () => {
       { type: "handoff", items: [{ agent: "bob", threadId: "t1" }] },
     ]) {
       const reply = `Hi\n\n${fence(body)}`;
-      expect(extractLeadCards(reply), JSON.stringify(body)).toEqual({ cards: [], text: reply });
+      expect(extractLeadCards(reply), JSON.stringify(body)).toEqual({
+        cards: [],
+        kinds: ["text", "fallback"],
+        text: "Hi",
+      });
     }
     expect(decodeLeadCard("x")).toBeNull();
     expect(decodeLeadCard({ type: "party", pr: 1 })).toBeNull();
@@ -246,13 +260,11 @@ describe("report cards", () => {
     expect(cards).toEqual([card]);
   });
 
-  it("leaves a report with a bad path or bad JSON as text", () => {
-    for (const path of ["../a.md", "file:///a.md", "https://e.com/a.html", "a.exe", "~/a.md"]) {
-      const reply = `Hi\n\n${fence({ type: "report", title: "T", summary: "S", path })}`;
-      expect(extractLeadCards(reply), path).toEqual({ cards: [], text: reply });
+  it("keeps a report whose file it cannot use, without the path", () => {
+    for (const path of ["../a.md", "https://e.com/a.html", "//host/a.md", ""]) {
+      const card = { type: "report", title: "T", summary: "S", path };
+      expect(extractLeadCards(fence(card)).cards, path).toEqual([{ ...card, path: "" }]);
     }
-    const broken = '```vzn-card\n{"type":"report","title":"T",\n```';
-    expect(extractLeadCards(broken).cards).toEqual([]);
   });
 
   it("opens a page in the artifact viewer and Markdown in the files viewer", () => {
@@ -292,66 +304,66 @@ describe("review, release and screenshots cards", () => {
     expect(read({ ...review, pr: "https://github.com/o/r/releases" })).toEqual([review]);
     expect(
       read({ ...release, changes: ["ok", "<b>", 4], link: "https://evil.example/releases" }),
-    ).toEqual([{ ...release, changes: ["ok"] }]);
+    ).toEqual([{ ...release, changes: ["ok", "‹b›", "4"] }]);
     expect(read({ ...release, changes: "lots" })).toEqual([release]);
     const many = Array.from({ length: 9 }, (_, i) => `Change ${i}`);
     expect(read({ ...release, changes: many })).toEqual([
       { ...release, changes: many.slice(0, 6) },
     ]);
-    expect(read({ ...shots, title: "x".repeat(99) })).toEqual([shots]);
+    expect(read({ ...shots, title: "x".repeat(99) })).toEqual([
+      { ...shots, title: `${"x".repeat(79)}…` },
+    ]);
   });
 
-  it("keeps a card with a bad required field as text", () => {
-    const item = (path: string) => ({ ...shots, items: [{ label: "A", path }] });
+  it("shows a card with a bad required field as plain words", () => {
     for (const body of [
-      { ...review, verdict: "approved" },
-      { ...review, summary: "a\nb" },
       { ...review, reviewer: undefined },
       { ...release, state: "shipped" },
       { ...release, version: "latest" },
       { ...shots, items: [] },
-      { ...shots, items: Array.from({ length: 5 }, () => shots.items[0]) },
-      // A bad thread would otherwise show another checkout's file of the same name.
-      { ...shots, threadId: "<b>" },
-      { ...shots, items: [{ path: "x.png" }] },
-      ...[
-        "/etc/x.png",
-        "../x.png",
-        "a/../../x.png",
-        "https://e.com/x.png",
-        "file:///x.png",
-        "data:image/png;base64,x.png",
-        "//host/x.png",
-        "~/x.png",
-        "C:\\x.png",
-        "x.svg",
-        "x.html",
-        "x.png.html",
-        "x",
-      ].map(item),
     ]) {
-      expect(read(body), JSON.stringify(body)).toEqual([]);
+      expect(extractLeadCards(fence(body)).kinds, JSON.stringify(body)).toEqual(["fallback"]);
     }
   });
 
-  it("keeps a review with any count it cannot read as text", () => {
+  it("keeps a screenshot whose path it cannot use, as a placeholder", () => {
+    for (const path of [
+      "../x.png",
+      "a/../../x.png",
+      "https://e.com/x.png",
+      "data:image/png;base64,x.png",
+      "//host/x.png",
+    ]) {
+      const items = [{ label: "A", path }, shots.items[0]];
+      expect(read({ ...shots, items }), path).toEqual([
+        { ...shots, items: [{ label: "A", path: "" }, shots.items[0]] },
+      ]);
+    }
+    // A bad thread would otherwise show another checkout's file of the same name.
+    expect(read({ ...shots, threadId: "<b>" })).toEqual([
+      { type: "screenshots", items: [{ label: "Home", path: "" }] },
+    ]);
+  });
+
+  it("shows no verdict on a review it cannot fully read", () => {
+    const { verdict: _, ...neutral } = review;
+    expect(read({ ...review, verdict: "approved" })).toEqual([neutral]);
     for (const key of ["high", "medium", "low"]) {
-      for (const count of [-1, 1.5, "3", null, 1e9]) {
-        expect(read({ ...review, high: 1, [key]: count }), `${key}: ${count}`).toEqual([]);
+      for (const count of [-1, 1.5, 1e9, "many"]) {
+        expect(read({ ...review, [key]: count }), `${key}: ${count}`).toEqual([neutral]);
       }
+      expect(read({ ...review, [key]: "3" })).toEqual([{ ...review, [key]: 3 }]);
     }
-  });
-
-  it("keeps a review with a field it does not know as text", () => {
     for (const extra of [{ High: 2 }, { critical: 1 }, { toString: 1 }, { findings: [] }]) {
-      expect(read({ ...review, ...extra }), JSON.stringify(extra)).toEqual([]);
+      for (const card of read({ ...review, ...extra })) expect(card).not.toHaveProperty("verdict");
     }
   });
 
   it("refuses characters that hide or reorder text, but not joined emoji", () => {
-    for (const hidden of ["\u202E", "\u2066", "\u200B", "\u200D", "\u2028", "\u0007", "\u0085"]) {
-      expect(read({ ...review, summary: `One${hidden}issue` }), JSON.stringify(hidden)).toEqual([]);
-      expect(read({ ...shots, items: [{ label: "A", path: `x${hidden}y.png` }] })).toEqual([]);
+    for (const hidden of ["\u202E", "\u2066", "\u200B", "\u200D", "\u0007", "\u0085"]) {
+      const body = { ...review, summary: `One${hidden}issue` };
+      expect(decodeLeadCard(body), JSON.stringify(hidden)).toBeNull();
+      expect(read(body), JSON.stringify(hidden)).toEqual([{ ...review, summary: "Oneissue" }]);
     }
     const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
     for (const summary of [
@@ -370,7 +382,7 @@ describe("review, release and screenshots cards", () => {
       "می\u200F\u200Cخواهم",
       "می\u202Eخواهم",
     ]) {
-      expect(read({ ...review, summary }), JSON.stringify(summary)).toEqual([]);
+      expect(decodeLeadCard({ ...review, summary }), JSON.stringify(summary)).toBeNull();
     }
     for (const summary of ["می\u200Cخواهم", `For ${england} fans`]) {
       expect(read({ ...review, summary })).toEqual([{ ...review, summary }]);
@@ -384,30 +396,5 @@ describe("review, release and screenshots cards", () => {
     expect(beforeAfterPair([after!, before!])).toEqual([before, after]);
     expect(beforeAfterPair([before!, other!])).toBeNull();
     expect(beforeAfterPair([before!, after!, other!])).toBeNull();
-  });
-});
-
-describe("leadReplyForCopy", () => {
-  it("rewrites only the blocks that were drawn", () => {
-    const stat = (n: number) =>
-      fence({ type: "stat", items: [{ label: "Threads", value: String(n) }] });
-    const invalid = fence({ type: "review", reviewer: "a", verdict: "approve", high: -1 });
-    const status = (note: string) =>
-      `\`\`\`vzn-status\n${JSON.stringify({ threads: [{ threadId: "t", note }] })}\n\`\`\``;
-    const numbers = [1, 2, 3, 4, 5, 6];
-    expect(
-      leadReplyForCopy(
-        ["Hi", invalid, ...numbers.map(stat), stat(7), status("a"), status("b")].join("\n\n"),
-      ),
-    ).toBe(
-      [
-        "Hi",
-        invalid,
-        ...numbers.map((n) => `Threads **${n}**`),
-        stat(7),
-        "**1 thread**\n\n**Parked**\n- a",
-        status("b"),
-      ].join("\n\n"),
-    );
   });
 });

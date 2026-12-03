@@ -4,6 +4,7 @@ import type {
   SpaceThreadUpdate,
 } from "@t3tools/contracts";
 import { isListedThreadLineage } from "@t3tools/contracts";
+import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
 
 /** The tag VZN puts on a Space's orchestrator chat (apps/web/src/components/vzn/agents.ts). */
 export const SPACE_ORCHESTRATOR_TAG = "vzn:coordinator";
@@ -80,7 +81,7 @@ export function spaceThreadUpdate(shell: ShellFields): SpaceThreadUpdate | null 
     case "idle": {
       const reply =
         shell.latestVisibleMessage?.role === "assistant" ? shell.latestVisibleMessage.text : null;
-      const detail = oneLine(reply);
+      const detail = oneLine(reply === null ? null : leadBlocksToMarkdown(reply));
       return { ...base, state: "done", ...(detail === undefined ? {} : { detail }) };
     }
     default:

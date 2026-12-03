@@ -59,18 +59,17 @@ describe("leadBlocksToMarkdown", () => {
     ).toBe("**Today:** PRs **3**");
   });
 
-  it("escapes markup and leaves unreadable blocks alone", () => {
+  it("escapes markup and reads unreadable blocks as words", () => {
     expect(
       leadBlocksToMarkdown(fence("vzn-card", { type: "done", result: "[x](javascript:1) <b>" })),
-    ).toBe("✓ \\[x\\](javascript:1) b");
+    ).toBe("✓ \\[x\\](javascript:1) ‹b›");
     expect(
       leadBlocksToMarkdown(
         fence("vzn-card", { type: "done", result: "ok", pr: "https://e.com/a)/pull/1" }),
       ),
     ).toBe("✓ ok");
-    for (const block of [fence("vzn-card", "not json"), fence("vzn-card", { type: "party" })]) {
-      expect(leadBlocksToMarkdown(block)).toBe(block);
-    }
+    expect(leadBlocksToMarkdown(fence("vzn-card", "not json"))).toBe("not json");
+    expect(leadBlocksToMarkdown(fence("vzn-card", { type: "party" }))).toBe("party");
     expect(leadBlocksToMarkdown("plain reply")).toBe("plain reply");
   });
 });
@@ -110,20 +109,18 @@ describe("decision cards", () => {
       pr: "https://github.com/o/r/pull/5",
     }).replace("```vzn", "``` vzn");
     expect(
-      leadBlocksToMarkdown(
-        done,
-        undefined,
-        new Map([
+      leadBlocksToMarkdown(done, {
+        choices: new Map([
           [0, 0],
           [100, 0],
         ]),
-      ),
+      }),
     ).toMatch(/Fixed\..*\n✓ You chose: Review\n✓ You chose: Merge$/);
   });
 
   it("shows the choice on the card it was made on", () => {
     const text = [fence("vzn-card", card), fence("vzn-card", card)].join("\n\n");
-    expect(leadBlocksToMarkdown(text, undefined, new Map([[1, 2]]))).toBe(
+    expect(leadBlocksToMarkdown(text, { choices: new Map([[1, 2]]) })).toBe(
       "**Needs you:** Which?\nA · B · C · D · E · F\n\n**Needs you:** Which?\n✓ You chose: C",
     );
   });
@@ -144,18 +141,22 @@ describe("report cards", () => {
   });
 
   it("accepts only .md or .html paths inside the folder", () => {
-    for (const path of ["reports/a.md", "./a.html", "a.HTM", "/work/space/r/b.md"]) {
+    for (const path of [
+      "reports/a.md",
+      "./a.html",
+      "a.HTM",
+      "/work/space/r/b.md",
+      "~/n.md",
+      "file:///w/a.md",
+    ]) {
       expect(isSafeReportPath(path)).toBe(true);
     }
     for (const path of [
       "../secrets.md",
       "reports/../../etc/x.md",
-      "file:///etc/passwd.md",
       "javascript:alert(1).html",
       "https://evil.example/x.html",
       "//evil.example/x.md",
-      "~/notes.md",
-      "C:\\x.md",
       "a\\..\\b.md",
       "report.pdf",
       "a`b.md",
@@ -166,7 +167,7 @@ describe("report cards", () => {
       expect(isSafeReportPath(path), path).toBe(false);
     }
     const bad = fence("vzn-card", { type: "report", title: "T", summary: "S", path: "../x.md" });
-    expect(leadBlocksToMarkdown(bad)).toBe(bad);
+    expect(leadBlocksToMarkdown(bad)).toBe("**📄 T:** S\ncan't show this file\n- ../x.md");
   });
 
   it("resolves a path against the project folder", () => {
@@ -224,21 +225,20 @@ describe("review, release and screenshots cards", () => {
     const review = { type: "review", reviewer: "a", verdict: "approve", summary: "Ok." };
     expect(
       read({ ...review, threadId: "<b>", pr: "https://github.com/o/../pull/7" }),
-    ).not.toContain("github.com");
+    ).not.toContain("https://github.com");
     expect(read({ type: "done", result: "a\u202Eb\u200Bc" })).toBe("✓ abc");
     const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
     const result = `می\u200Cخواهم ${flag}`;
     expect(read({ type: "done", result })).toBe(`✓ ${result}`);
-    // Cut inside the flag: none of its hidden parts stay.
-    expect(read({ type: "done", result: `${"a".repeat(236)}${flag}` })).toBe(
-      `✓ ${"a".repeat(236)}\u{1F3F4}`,
-    );
+    // Cut inside the flag: none of its hidden parts stay in the cut line.
+    const [cut] = read({ type: "done", result: `${"a".repeat(236)}${flag}` }).split("\n");
+    expect(cut).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
   });
 
-  it("leave out links to anywhere but github.com, and keep unsafe cards as they were", () => {
+  it("leave out links to anywhere but github.com, and show unsafe cards as words", () => {
     const review = { type: "review", reviewer: "a", verdict: "blocked", summary: "No." };
     expect(read({ ...review, pr: "https://evil.example/o/r/pull/7" })).toBe(
-      "Agent review, not a GitHub approval\n**a: Blocked**\nNo.",
+      "Agent review, not a GitHub approval\n**a: Blocked**\nNo.\n- Pr: https:// evil.example/o/r/pull/7",
     );
     expect(
       read({
@@ -248,17 +248,18 @@ describe("review, release and screenshots cards", () => {
         summary: "No.",
         link: "https://github.com.evil.example/o/r/releases/tag/v1",
       }),
-    ).toBe("Reported by the agent\n**Release 1: Failed**\nNo.");
+    ).toBe(
+      "Reported by the agent\n**Release 1: Failed**\nNo.\n- Link: https:// github.com.evil.example/o/r/releases/tag/v1",
+    );
     for (const bad of [
       { ...review, verdict: "toString" },
       { ...review, high: -1 },
       { ...review, High: 2 },
       { ...review, critical: 1 },
-      { ...review, summary: "a\u202Eb" },
       { type: "release", version: "latest", state: "draft", summary: "x" },
-      { type: "screenshots", items: [{ label: "A", path: "../x.png" }] },
     ]) {
-      expect(read(bad)).toBe(fence("vzn-card", bad));
+      expect(read(bad)).not.toMatch(/[{}"`]|Looks good|Blocked/);
+      expect(read(bad)).toContain("- ");
     }
   });
 });

@@ -2,7 +2,14 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cardTapMessageId } from "./cardTaps.ts";
-import { hiddenCardTapIds, isRealCardTap } from "./cardTapTargets.ts";
+import {
+  delegateOfferReplaced,
+  delegateTapTarget,
+  hiddenCardTapIds,
+  isRealCardTap,
+} from "./cardTapTargets.ts";
+import { leadBlocksToMarkdown } from "./leadBlocks.ts";
+import { readLeadReply } from "./leadReader.ts";
 
 const fence = (name: string, body: unknown) =>
   ["```" + name, JSON.stringify(body), "```"].join("\n");
@@ -91,6 +98,86 @@ describe("card tap targets", () => {
 
   it("keeps showing the choice after a deploy is no longer failed", () => {
     expect(hidden("web", deploy("completed"), tapRow(tapId("deploy")))).toEqual([tapId("deploy")]);
+  });
+
+  it("numbers repaired cards the way every client does", () => {
+    const needsYou = (question: string, options: ReadonlyArray<string>) =>
+      fence("vzn-card", { type: "needs_you", question, options });
+    const broken =
+      '```vzn-card\n{"type":"needs_you","question":"First?","options":["A","B"],}\n```';
+    const unreadable = fence("vzn-card", { type: "party", note: "Not a card" });
+    const last = fence("vzn-card", {
+      type: "needs_you",
+      question: "Last?",
+      options: ["1", "2", "3", "4", "5"],
+    });
+    const text = [broken, unreadable, needsYou("Middle?", ["Yes", "No"]), last].join("\n\n");
+    const drawn = readLeadReply(text).parts.flatMap((part) =>
+      part.kind === "card" && part.card.type === "needs_you" ? [part.card.options] : [],
+    );
+    expect(drawn).toEqual([
+      ["A", "B"],
+      ["Yes", "No"],
+      ["1", "2", "3", "4"],
+    ]);
+    const item = row({ id: "i", type: "assistant_message", messageId: "reply", text });
+    const real = (cardIndex: number, optionIndex: number) =>
+      isRealCardTap(
+        { sourceId: "reply", cardIndex, optionIndex },
+        { messages: [], visibleTurnItems: [item] },
+      );
+    drawn.forEach((options, card) => {
+      expect(options.map((_, option) => real(card, option))).toEqual(options.map(() => true));
+      expect(real(card, options.length)).toBe(false);
+      expect(hidden("web", item, tapRow(tapId("reply", card, 1)))).toHaveLength(1);
+    });
+    expect(real(3, 0)).toBe(false);
+    for (const [card, chosen] of [
+      [0, "B"],
+      [1, "No"],
+      [2, "2"],
+    ] as const) {
+      const shown = leadBlocksToMarkdown(text, { choices: new Map([[card, 1]]) });
+      expect(shown.match(/You chose: .*/g)).toEqual([`You chose: ${chosen}`]);
+    }
+  });
+
+  it("takes a tap on a card in text sent mid-turn, whose choice only the web shows", () => {
+    const sent = row({
+      id: "sent",
+      type: "dynamic_tool",
+      status: "completed",
+      toolName: "mcp__t3-code__send_to_user",
+      output: {
+        content: [],
+        structuredContent: { sentMessage: (reply.item as { text: string }).text },
+      },
+    });
+    const tap = { sourceId: "sent", cardIndex: 0, optionIndex: 1 };
+    expect(isRealCardTap(tap, { messages: [], visibleTurnItems: [sent] })).toBe(true);
+    expect(
+      isRealCardTap({ ...tap, optionIndex: 2 }, { messages: [], visibleTurnItems: [sent] }),
+    ).toBe(false);
+    expect(hidden("web", sent, tapRow(tapId("sent", 0, 1)))).toHaveLength(1);
+    expect(hidden("phone", sent, tapRow(tapId("sent", 0, 1)))).toHaveLength(0);
+  });
+
+  it("knows when a newer offer replaced a delegate's", () => {
+    const newer = { ...delegated, id: "newer" };
+    const plain = { id: "plain", text: delegated.text };
+    expect(delegateOfferReplaced("delegated", [delegated, plain])).toBe(false);
+    expect(delegateOfferReplaced("delegated", [delegated, plain, newer])).toBe(true);
+    expect(delegateOfferReplaced("newer", [delegated, newer])).toBe(false);
+    expect(
+      delegateTapTarget(
+        { sourceId: "delegated", cardIndex: 0, optionIndex: 0 },
+        {
+          messages: [delegated],
+          visibleTurnItems: [],
+          subagents: [{ id: "task-1", title: null, childThreadId: "child", status: "completed" }],
+        },
+      ),
+    ).toEqual({ messageId: "delegated", childThreadId: "child" });
   });
 
   it("knows which buttons the cards in a thread offer", () => {

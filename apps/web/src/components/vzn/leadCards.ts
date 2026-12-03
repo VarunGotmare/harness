@@ -1,24 +1,3 @@
-import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
-import { extractLeadCards } from "@t3tools/shared/leadCards";
-
-import { extractStatusBlock } from "./statusList";
-
-/**
- * What the copy button gives for a reply whose blocks were drawn: readable lines for each block
- * shown as a card, and every other block as it was written.
- */
-export function leadReplyForCopy(text: string): string {
-  const { status, text: withoutStatus } = extractStatusBlock(text);
-  let statusLeft = status === null ? 0 : 1;
-  let cardsLeft = extractLeadCards(withoutStatus).cards.length;
-  return leadBlocksToMarkdown(text, (block) => {
-    if (/^[ \t]*```[ \t]*vzn-status/.test(block)) return statusLeft-- > 0;
-    if (cardsLeft === 0 || extractLeadCards(block).cards.length === 0) return false;
-    cardsLeft -= 1;
-    return true;
-  });
-}
-
 /** "owner/repo#57" for a pull request link, so the card always says which repository it means. */
 export function pullRequestLabel(url: string): string | null {
   const match = /^https:\/\/[^/]+\/(.+)\/pull\/(\d+)\/?$/.exec(url);

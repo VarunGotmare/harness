@@ -1,6 +1,9 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { CardTapMessages } from "./CardTapMessages";
 import { useLeadCardChoices } from "./useLeadCardChoices";
 import { leadBlocksToMarkdown } from "@t3tools/shared/leadBlocks";
+import type { HandoffCard } from "@t3tools/shared/leadHandoffs";
+import { threadFeedHandoffs } from "../../lib/threadFeedHandoffs";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -1310,6 +1313,8 @@ function ArtifactTemplateCard(props: {
 
 const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
+  readonly streaming?: boolean;
+  readonly handoff?: HandoffCard | undefined;
   readonly environmentId: EnvironmentId;
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
@@ -1327,8 +1332,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     props.environmentId,
     props.citationSource,
   );
-  const [showSent, setShowSent] = useState(false);
-  const markdown = leadBlocksToMarkdown(props.markdown, undefined, choices);
+  const markdown = leadBlocksToMarkdown(props.markdown, {
+    streaming: props.streaming === true,
+    handoff: props.handoff,
+    choices,
+  });
   const liveMarkdown = useLiveThreadLinkLabels(
     markdown,
     props.environmentId,
@@ -1404,25 +1412,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         skills={props.skills}
         models={models}
       />
-      {sent.length === 0 ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: showSent }}
-          className="min-h-[44px] justify-center"
-          onPress={() => setShowSent((shown) => !shown)}
-        >
-          <Text className="text-xs text-foreground-muted">
-            {showSent ? gt("Hide message") : gt("Show message")}
-          </Text>
-        </Pressable>
-      )}
-      {showSent
-        ? sent.map((text) => (
-            <Text key={text} selectable className="text-xs text-foreground-muted">
-              {text}
-            </Text>
-          ))
-        : null}
+      <CardTapMessages sent={sent} />
       {quoteChoices.length > 0 && props.onCiteAssistantText ? (
         <Sheet title={gt("Choose quote source")} onClose={() => setQuoteSelection(null)}>
           <ScrollView
@@ -2016,6 +2006,7 @@ function renderFeedEntry(
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly terminalAssistantMessageIds: ReadonlySet<string>;
+    readonly handoffs: ReadonlyMap<string, HandoffCard>;
     readonly unsettledTurnId: RunId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
@@ -2713,6 +2704,8 @@ function renderFeedEntry(
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
               markdown={renderedText}
+              streaming={Boolean(message.streaming)}
+              handoff={showAssistantMeta ? props.handoffs.get(message.id) : undefined}
               environmentId={props.environmentId}
               citationSource={{ threadId: props.threadId, messageId: message.id }}
               onCiteAssistantText={props.onCiteAssistantText}
@@ -2735,7 +2728,9 @@ function renderFeedEntry(
           <View className="mt-1 flex-row items-center gap-1">
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
-              text={leadBlocksToMarkdown(renderedText)}
+              text={leadBlocksToMarkdown(renderedText, {
+                handoff: props.handoffs.get(message.id),
+              })}
               tintColor={iconSubtleColor}
               buttonSize={props.replyActionSize.button}
               iconSize={props.replyActionSize.icon}
@@ -3968,6 +3963,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     return new Set(terminalIdsByTurn.values());
   })();
+  const handoffs = threadFeedHandoffs(props.feed);
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
@@ -4275,6 +4271,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             workRowSizing,
             workGroupScrollPositions,
             terminalAssistantMessageIds,
+            handoffs,
             unsettledTurnId,
             compactionLabelsByEntryId,
             failedRunIds,

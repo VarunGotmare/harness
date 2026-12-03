@@ -1,3 +1,4 @@
+import type { SavedCardTap } from "@t3tools/shared/cardTaps";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { use, useId, useState } from "react";
@@ -18,22 +19,23 @@ export function ChoiceLine(props: {
   const gt = useGT();
   const { onSendAppMessage: send } = use(TimelineRowCtx);
   const [open, setOpen] = useState(false);
-  const [sending, setSending] = useState(false);
+  // Stays set after a success: the saved thread takes a moment to show the new run.
+  const [resent, setResent] = useState<string | null>(null);
   const textId = useId();
   const { failed, saved } = props.choice;
-  const resend = async (text: string) => {
+  const resend = async ({ messageId, text }: SavedCardTap) => {
     if (send === undefined) return;
-    setSending(true);
+    setResent(messageId);
     try {
       await send(text);
     } catch (error) {
+      setResent(null);
       toastManager.add({
         type: "error",
         title: gt("Could not send your choice"),
         description: error instanceof Error ? error.message : undefined,
       });
     }
-    setSending(false);
   };
   return (
     <div className="empty:hidden">
@@ -65,8 +67,8 @@ export function ChoiceLine(props: {
             <Button
               size="xs"
               variant="outline"
-              disabled={sending}
-              onClick={() => void resend(saved.text)}
+              disabled={resent === saved.messageId}
+              onClick={() => void resend(saved)}
             >
               {gt("Send again")}
             </Button>

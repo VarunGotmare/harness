@@ -86,6 +86,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { cardIssueNote, cardIssueSource } from "./CardIssueNote.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -1315,11 +1316,26 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      const cardSource =
+        slashCommand || goalCommand || isProviderCommand(providerMessage)
+          ? undefined
+          : cardIssueSource(run, projection.attempts, projection.runs, compactionMessageIds);
+      const cardNote =
+        cardSource === undefined
+          ? ""
+          : yield* projectionStore
+              .getTurnStartHistory(input.threadId, [cardSource], { sentMessages: true })
+              .pipe(
+                Effect.map(cardIssueNote),
+                // The note is a courtesy; a failed read must not cost the turn.
+                Effect.orElseSucceed(() => ""),
+              );
       const restartNote = [
         restartCancelledWork.length === 0
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
+        cardNote,
       ]
         .filter((part) => part !== "")
         .join("\n\n");
