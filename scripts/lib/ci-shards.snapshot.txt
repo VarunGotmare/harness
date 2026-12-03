@@ -1,14 +1,19 @@
 name: CI
 
-# Checks every pull request into main, and main itself after a merge. Jobs a change cannot
-# affect are skipped; .github/scripts/ci-changes.cjs decides which (vp run check:changed uses
-# the same rules locally).
+# Daily pull requests go into dev and run only the light set: "Format, lint, knip, typecheck" and
+# "Test packages". Jobs a change cannot affect are skipped; .github/scripts/ci-changes.cjs decides
+# which (vp run check:changed uses the same rules locally). Pushes to dev run the light set in
+# full, which also saves the caches dev's pull requests read.
+#
+# Everything else runs the full set with nothing skipped: pull requests into main (a release or a
+# hotfix), main after a merge, and runs started by hand on other branches. Server and web tests
+# run nowhere else.
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -31,8 +36,6 @@ concurrency:
       typecheck: ${{ steps.changes.outputs.typecheck }}
       test: ${{ steps.changes.outputs.test }}
       test_packages: ${{ steps.changes.outputs.test_packages }}
-      test_web: ${{ steps.changes.outputs.test_web }}
-      test_server: ${{ steps.changes.outputs.test_server }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -96,7 +99,7 @@ concurrency:
   test-server-shard:
     name: Test server (${{ matrix.shard }}/6)
     needs: changes
-    if: needs.changes.outputs.test_server == 'true'
+    if: (github.base_ref || github.ref_name) != 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -128,10 +131,10 @@ concurrency:
         run: vp test run --shard="$SHARD/6"
 
 
-  test-web:
-    name: Test web
+  test-web-browser:
+    name: Test web (browser)
     needs: changes
-    if: needs.changes.outputs.test_web == 'true'
+    if: (github.base_ref || github.ref_name) != 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -155,7 +158,7 @@ concurrency:
       - name: Test
         run: vp run --filter @t3tools/web test
 
-  # One result per split suite. Branch protection requires "Test packages" by name, so
+  # One result per suite. Branch protection requires "Test packages" and "Test web" by name, so
   # these names must not change with the number of parts.
 
   test-packages:
@@ -175,20 +178,41 @@ concurrency:
           [[ "$CHANGES" == success ]] || exit 1
           [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]
 
+  # GitHub counts a skipped job as passed, and a result belongs to the commit, not to the pull
+  # request. So a light run must not report the names "Test web" and "Test server" at all: the
+  # same commit in a pull request into main would look tested. GitHub shows a skipped job's name
+  # with the ${{ }} unresolved, so on dev the name is never exactly one of those two.
+  #
+  # "Test web" also waits for main's other required checks, so a light result left on the commit
+  # cannot stand in for one of them while this run is going.
 
-  test-server:
-    name: Test server
-    needs: [changes, test-server-shard]
-    if: always()
+  test-web:
+    name: Test web${{ (github.base_ref || github.ref_name) == 'dev' && ' (main only)' || '' }}
+    needs: [checks, test-packages, test-web-browser]
+    if: always() && (github.base_ref || github.ref_name) != 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every part to pass
         env:
-          CHANGES: ${{ needs.changes.result }}
-          NEEDED: ${{ needs.changes.outputs.test_server }}
+          CHECKS: ${{ needs.checks.result }}
+          PACKAGES: ${{ needs.test-packages.result }}
+          TESTS: ${{ needs.test-web-browser.result }}
+        run: |
+          echo "checks=$CHECKS packages=$PACKAGES tests=$TESTS"
+          [[ "$CHECKS" == success && "$PACKAGES" == success && "$TESTS" == success ]]
+
+
+  test-server:
+    name: Test server${{ (github.base_ref || github.ref_name) == 'dev' && ' (main only)' || '' }}
+    needs: test-server-shard
+    if: always() && (github.base_ref || github.ref_name) != 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to pass
+        env:
           TESTS: ${{ needs.test-server-shard.result }}
         run: |
-          echo "changes=$CHANGES needed=$NEEDED tests=$TESTS"
-          [[ "$CHANGES" == success ]] || exit 1
-          [[ "$TESTS" == success ]] || [[ "$NEEDED" == false && "$TESTS" == skipped ]]
+          echo "tests=$TESTS"
+          [[ "$TESTS" == success ]]

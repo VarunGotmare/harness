@@ -57,6 +57,7 @@ function runStep(
     readonly publishDuringUpload?: boolean;
     readonly macSigned?: boolean;
     readonly sourceRepo?: string;
+    readonly ref?: string;
   } = {},
 ) {
   const dir = NodeFS.mkdtempSync(NodePath.join(root, "run-"));
@@ -81,6 +82,7 @@ function runStep(
       FAKE_STATE: state,
       FAKE_TAG_SHA: options.tagSha ?? "",
       FAKE_PUBLISH_DURING_UPLOAD: options.publishDuringUpload ? "1" : "",
+      REF: options.ref ?? "refs/heads/main",
       RELEASE_REPO: "owner/vzn",
       VERSION: "1.2.3",
       SOURCE_SHA: "abcdef0123456789",
@@ -161,6 +163,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       );
     });
 
+    it("refuses to build from anything but main", () => {
+      expect(runStep("Require main").status).toBe(0);
+      for (const ref of ["refs/heads/dev", "refs/tags/main", "refs/heads/main-2"]) {
+        expect(runStep("Require main", { ref }).status, ref).not.toBe(0);
+      }
+    });
+
     it("refuses to upload unless the Mac build was signed", () => {
       const unsigned = runStep("Require a signed Mac build");
       expect(unsigned.status).not.toBe(0);
@@ -188,13 +197,18 @@ describe("release-desktop workflow expressions", () => {
   });
 });
 
-describe("release-desktop workflow permissions", () => {
+describe("release-desktop workflow jobs", () => {
   const workflow = NodeFS.readFileSync(workflowPath, "utf8");
   const jobBlock = (name: string) => {
     const start = workflow.indexOf(`\n  ${name}:\n`);
     const next = workflow.slice(start + 1).search(/\n {2}[a-z_-]+:\n/u);
     return next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
   };
+
+  it("builds only after the main and CI checks", () => {
+    expect(jobBlock("version")).toMatch(/Require main[\s\S]*Require green CI/u);
+    expect(jobBlock("build")).toMatch(/^ {4}needs: version$/mu);
+  });
 
   it("grants write access only to the publish job", () => {
     expect(workflow).toMatch(/^permissions:\n {2}contents: read$/mu);
