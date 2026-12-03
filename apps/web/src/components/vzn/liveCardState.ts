@@ -95,6 +95,52 @@ export interface LiveCardState {
 
 type ReviewClaim = Pick<ReviewCard, "verdict" | "high" | "medium" | "head">;
 
+const MIN_HEAD = 7;
+
+/** Both name a commit, and not the same one. Too short to tell counts as the same. */
+function otherCommit(a: string | undefined, b: string | undefined): boolean {
+  if (a === undefined || b === undefined || a.length < MIN_HEAD || b.length < MIN_HEAD)
+    return false;
+  const [one, two] = [a.toLowerCase(), b.toLowerCase()];
+  return !one.startsWith(two) && !two.startsWith(one);
+}
+
+const COUNTS = ["high", "medium", "low"] as const;
+
+/**
+ * Each reviewer's newest review, oldest first. A count it leaves out is the one the reviewer last
+ * gave for that commit: only a given number, or a review of another commit, replaces a finding.
+ */
+export function standingReviews(cards: ReadonlyArray<ReviewCard>): ReadonlyArray<ReviewCard> {
+  const byReviewer = new Map<string, ReviewCard[]>();
+  for (const card of cards) {
+    const reviewer = card.reviewer.trim().toLowerCase();
+    const earlier = byReviewer.get(reviewer) ?? [];
+    byReviewer.delete(reviewer);
+    byReviewer.set(reviewer, [...earlier, card]);
+  }
+  return [...byReviewer.values()].flatMap((own) => {
+    const newest = own.at(-1);
+    if (newest === undefined) return [];
+    // A review that names no commit is about the last one its reviewer named.
+    const head = own.findLast((card) => card.head !== undefined)?.head;
+    const counts: Partial<Record<(typeof COUNTS)[number], number>> = {};
+    for (const key of COUNTS) {
+      let answeredElsewhere = false;
+      for (const card of own.toReversed()) {
+        const value = card[key];
+        if (value === undefined) continue;
+        if (otherCommit(card.head, head)) answeredElsewhere = true;
+        else if (card.head !== undefined || !answeredElsewhere) {
+          counts[key] = value;
+          break;
+        }
+      }
+    }
+    return [{ ...newest, ...counts }];
+  });
+}
+
 const sameCommit = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The snapshot and the watch read different commits, and nothing says which is newer. */

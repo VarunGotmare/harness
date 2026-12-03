@@ -30,7 +30,7 @@ import { AgentFace } from "./AgentFace";
 import { crewHandoffFor } from "./agents";
 import { threadLane } from "./lanes";
 import { pullRequestAction } from "./leadCards";
-import { liveCardState, type LiveCardState } from "./liveCardState";
+import { liveCardState, standingReviews, type LiveCardState } from "./liveCardState";
 import { shipBurst } from "./ShipMoment";
 import { ChoiceLine } from "./ChoiceLine";
 import { useAgentName, VznLeadCards } from "./VznLeadCards";
@@ -192,11 +192,31 @@ function useReviewCounts() {
 
 const hasFindings = (card: ReviewCard) => (card.high ?? 0) > 0 || (card.medium ?? 0) > 0;
 
+/** A review's verdict and counts. While anyone's findings stand, nobody's says "Looks good". */
+function useReviewWords() {
+  const gt = useGT();
+  const reviewCounts = useReviewCounts();
+  return (card: ReviewCard, findingsStand: boolean): string => {
+    const counts = reviewCounts(card);
+    if (card.verdict === "approve" && (findingsStand || hasFindings(card))) {
+      return counts ?? gt("Reviewed", { $context: "an agent's review, with no verdict shown" });
+    }
+    const verdict = {
+      none: gt("No clear verdict"),
+      approve: gt("Looks good", { $context: "an agent's review verdict" }),
+      changes: gt("Needs changes", { $context: "an agent's review verdict" }),
+      blocked: gt("Blocked", { $context: "an agent's review verdict" }),
+    }[card.verdict ?? "none"];
+    return counts === null ? verdict : `${verdict} · ${counts}`;
+  };
+}
+
 /** A mention in words. An agent's verdict always says it is only that. */
-function useMentionText() {
+function useMentionText(group: UpdateGroup) {
   const gt = useGT();
   const agentName = useAgentName();
-  const reviewCounts = useReviewCounts();
+  const reviewWords = useReviewWords();
+  const findingsStand = reviewsOf(group).some(hasFindings);
   return (card: MentionCard): string => {
     switch (card.type) {
       case "update":
@@ -207,27 +227,35 @@ function useMentionText() {
         return gt('Agent said: "{text}"', { text: card.text });
       case "release":
         return `${card.version}: ${card.summary}`;
-      case "review": {
-        const verdict = {
-          none: gt("No clear verdict"),
-          approve: gt("Looks good", { $context: "an agent's review verdict" }),
-          changes: gt("Needs changes", { $context: "an agent's review verdict" }),
-          blocked: gt("Blocked", { $context: "an agent's review verdict" }),
-        }[card.verdict ?? "none"];
+      case "review":
         return gt("{name}: {verdict}. Agent review, not a GitHub approval. {summary}", {
           name: agentName(card.reviewer),
-          // The counts come first, so a cut line still shows them. With findings, "Looks good" goes.
-          verdict: [
-            card.verdict === "approve" && hasFindings(card) ? null : verdict,
-            reviewCounts(card),
-          ]
-            .filter((part) => part !== null)
-            .join(" · "),
+          // The counts come first, so a cut line still shows them.
+          verdict: reviewWords(card, findingsStand),
           summary: card.summary,
         });
-      }
     }
   };
+}
+
+/** Every reviewer's word, on a card whose pull request state is not known. */
+function ReviewLines({ group }: { readonly group: UpdateGroup }) {
+  const gt = useGT();
+  const agentName = useAgentName();
+  const reviewWords = useReviewWords();
+  const reviews = reviewsOf(group);
+  const findingsStand = reviews.some(hasFindings);
+  if (reviews.length === 0) return null;
+  return (
+    <ul className="mt-2 grid gap-0.5 text-xs" data-review-lines="">
+      {reviews.map((card) => (
+        <li key={card.reviewer} className="break-words">
+          {`${agentName(card.reviewer)}: ${reviewWords(card, findingsStand)}`}
+        </li>
+      ))}
+      <li className="text-muted-foreground">{gt("Not a GitHub approval")}</li>
+    </ul>
+  );
 }
 
 /** Owner and repository always, and the host too unless it is GitHub. */
@@ -281,7 +309,7 @@ function MentionRow({
 }) {
   const gt = useGT();
   const context = useUpdateIndex();
-  const text = useMentionText()(mention.card);
+  const text = useMentionText(group)(mention.card);
   const Icon = MENTION_ICON[mentionIconKey(mention.card)];
   return (
     <button
@@ -390,18 +418,8 @@ const reviewWeight = (card: ReviewCard) =>
         hasFindings(card) ? 2 : 0,
       );
 
-/** Each reviewer's newest review, oldest first. */
-function reviewsOf(group: UpdateGroup): ReadonlyArray<ReviewCard> {
-  const byReviewer = new Map<string, ReviewCard>();
-  for (const { card } of group.mentions) {
-    if (card.type !== "review") continue;
-    const reviewer = card.reviewer.trim().toLowerCase();
-    // Set again at the end, so the newest wins between equals.
-    byReviewer.delete(reviewer);
-    byReviewer.set(reviewer, card);
-  }
-  return [...byReviewer.values()];
-}
+const reviewsOf = (group: UpdateGroup): ReadonlyArray<ReviewCard> =>
+  standingReviews(group.mentions.flatMap(({ card }) => (card.type === "review" ? [card] : [])));
 
 /** The most serious of those: an approval replaces only its own reviewer's word. */
 function standingReview(reviews: ReadonlyArray<ReviewCard>): ReviewCard | null {
@@ -437,7 +455,7 @@ function PullRequestCard({
   if (link === null || anchor === null) {
     return <UnlinkedCard group={group} mention={mention} url={url} />;
   }
-  if (link.snapshot === null) return <LoadingCard group={group} link={link} />;
+  if (link.snapshot === null) return <LoadingCard group={group} mention={mention} link={link} />;
   return (
     <LinkedCard
       group={group}
@@ -456,7 +474,7 @@ function UnlinkedCard(props: {
   readonly url: string;
 }) {
   const gt = useGT();
-  const text = useMentionText()(props.mention.card);
+  const text = useMentionText(props.group)(props.mention.card);
   const said = props.mention.card.type === "update" ? gt('Agent said: "{text}"', { text }) : text;
   return (
     <article
@@ -469,6 +487,7 @@ function UnlinkedCard(props: {
       <CardHeader icon={PullRequestGlyph.pullRequest} title={shortName(props.url)}>
         {gt("Not linked to this chat, so its state is not shown")}
       </CardHeader>
+      <ReviewLines group={props.group} />
       <CardNext text={said}>
         <OpenButton url={props.url} label={gt("Open on GitHub")} />
       </CardNext>
@@ -484,7 +503,11 @@ function UnlinkedCard(props: {
 
 const READ_WAIT_MS = 60_000;
 
-function LoadingCard(props: { readonly group: UpdateGroup; readonly link: ThreadPullRequestLink }) {
+function LoadingCard(props: {
+  readonly group: UpdateGroup;
+  readonly mention: Mention;
+  readonly link: ThreadPullRequestLink;
+}) {
   const gt = useGT();
   const { link } = props;
   const readBy = Date.parse(link.linkedAt) + READ_WAIT_MS;
@@ -500,7 +523,7 @@ function LoadingCard(props: { readonly group: UpdateGroup; readonly link: Thread
   }, [late, readBy]);
   return (
     <article
-      className={LIVE_CARD}
+      className={cn(LIVE_CARD, reviewsOf(props.group).some(hasFindings) && "border-warning/50")}
       tabIndex={-1}
       data-live-card={props.group.key}
       data-live-state={late ? "not-read" : "loading"}
@@ -517,9 +540,16 @@ function LoadingCard(props: { readonly group: UpdateGroup; readonly link: Thread
           <span className="h-2 w-1/2 rounded bg-muted" />
         </div>
       )}
+      <ReviewLines group={props.group} />
       <CardNext text={late ? gt("VZN has not read this pull request yet") : gt("First read")}>
         <OpenButton url={link.url} />
       </CardNext>
+      {props.group.mentions
+        .filter((each) => each.messageId === props.mention.messageId)
+        .map((each) => (
+          <TapLines key={each.cardIndex} mention={each} />
+        ))}
+      <Updates group={props.group} />
     </article>
   );
 }
@@ -997,6 +1027,7 @@ function Updates(props: {
             <UpdateRow
               // oxlint-disable-next-line react/no-array-index-key -- rows only append
               key={index}
+              group={props.group}
               mention={mention}
               time={formatShortTimestamp(mention.at, timestampFormat)}
             />
@@ -1007,9 +1038,17 @@ function Updates(props: {
   );
 }
 
-function UpdateRow({ mention, time }: { readonly mention: Mention; readonly time: string }) {
+function UpdateRow({
+  group,
+  mention,
+  time,
+}: {
+  readonly group: UpdateGroup;
+  readonly mention: Mention;
+  readonly time: string;
+}) {
   const { agents } = useVznAgents();
-  const text = useMentionText()(mention.card);
+  const text = useMentionText(group)(mention.card);
   const { card } = mention;
   const who =
     card.type === "review" ? card.reviewer : card.type === "update" ? card.agent : undefined;

@@ -536,3 +536,92 @@ it("calls a review with only low findings good, with its count", async () => {
   expect(step("review")?.textContent).toContain("looks good");
   expect(step("review")?.textContent).toContain("0 high · 0 medium · 2 low");
 });
+
+/** Every state the live card can be in. */
+const CARD_STATES: ReadonlyArray<readonly [string, object]> = [
+  ["not read or read failed", { link: linkFixture(null) }],
+  ["reading", { link: { ...linkFixture(null), linkedAt: "2999-01-01T00:00:00.000Z" } }],
+  ["open", {}],
+  ["draft", { link: linkFixture({ isDraft: true }) }],
+  ["checks unknown", { link: linkFixture({ checksState: null }) }],
+  ["checks running", { link: linkFixture({ checksState: "pending" }) }],
+  ["checks failing", { link: linkFixture({ checksState: "failing" }) }],
+  ["merge unknown", { link: linkFixture({ mergeability: "unknown" }) }],
+  ["conflicts", { link: linkFixture({ mergeability: "conflicting" }) }],
+  ["rebase needed", { link: linkFixture({ rebaseRequired: true }) }],
+  ["review required", { link: linkFixture({ reviewDecision: "review-required" }) }],
+  ["changes asked", { link: linkFixture({ reviewDecision: "changes-requested" }) }],
+  ["approved", { link: linkFixture({ reviewDecision: "approved" }) }],
+  ["new commit", { link: linkFixture({ headSha: "f".repeat(40) }) }],
+  ["reads differ", { link: linkFixture({}, { headSha: "f".repeat(40) }) }],
+  ["run awaits approval", { link: linkFixture({}, { awaitingApproval: ["ci"] }) }],
+  ["merged", { link: linkFixture({ state: "merged", mergedAt: "2026-12-01T10:42:00.000Z" }) }],
+  ["closed", { link: linkFixture({ state: "closed" }) }],
+  ["disconnected", { phase: "connecting" }],
+  ["delegated", { lead: { id: "lead" } }],
+  ["unlinked since", { link: { ...linkFixture(), number: 99 } }],
+];
+const FINDINGS: ReadonlyArray<readonly [string, ReadonlyArray<LeadCard>, ReadonlyArray<string>]> = [
+  ["medium only", [review({ medium: 3 })], ["3 medium"]],
+  ["every count", [review({ high: 0, medium: 3, low: 2 })], ["0 high", "3 medium", "2 low"]],
+  ["high", [review({ high: 1, medium: 2, low: 0 })], ["1 high", "2 medium", "0 low"]],
+  ["asked for changes", [review({ verdict: "changes", medium: 3 })], ["3 medium"]],
+  ["blocked", [review({ verdict: "blocked", medium: 3 })], ["3 medium"]],
+  ["approved again without counts", [review({ medium: 3 }), review()], ["3 medium"]],
+  ["approved again, no commit", [review({ high: 1 }), review({ head: undefined })], ["1 high"]],
+  ["another approves", [review({ medium: 3 }), review({ reviewer: "Walter" })], ["3 medium"]],
+];
+it.each(
+  CARD_STATES.flatMap(([state, set]) =>
+    FINDINGS.map(([name, cards, counts]) => ({ state, set, name, cards, counts })),
+  ),
+)("never hides findings or says ready: $state, $name", async ({ set, cards, counts }) => {
+  for (const last of [[], [update("Pushed")]]) {
+    freshWorld();
+    Object.assign(world, set);
+    const replies = [...cards, ...last].map((card, at) => ({ id: `m${at}`, cards: [card] }));
+    await using screen = await render(<Chat replies={replies} />);
+    // Before the updates are opened: what the user sees at once.
+    for (const count of counts) expect(live()?.innerText).toContain(count);
+    await screen.getByRole("button", { name: /\d updates?$/ }).click();
+    expect(live()?.querySelectorAll("li time")).toHaveLength(replies.length);
+    const all = document.querySelectorAll("[data-live-card], [data-update-mention]");
+    for (const { textContent } of all) {
+      expect(textContent).not.toMatch(
+        /looks good|to merge|ready|approved on github|nothing blocks/i,
+      );
+    }
+  }
+});
+
+it("shows every verdict before the pull request is first read", async () => {
+  freshWorld();
+  world.link = linkFixture(null);
+  await using _screen = await render(
+    <Chat
+      replies={one([
+        review({ verdict: "blocked" }),
+        review({ reviewer: "Walter", verdict: "changes", low: 1 }),
+      ])}
+    />,
+  );
+  expect(live()?.textContent).toContain("Thanos: Blocked");
+  expect(live()?.textContent).toContain("Walter: Needs changes · 1 low");
+  expect(live()?.textContent).toContain("Not a GitHub approval");
+  expect(document.querySelector("[data-step]")).toBeNull();
+});
+
+it("lets only given zeros or a newer commit's review clear findings", async () => {
+  for (const clean of [review({ high: 0, medium: 0 }), review({ head: "bbbbbbb1" })]) {
+    freshWorld();
+    await using _screen = await render(
+      <Chat
+        replies={[
+          { id: "m1", cards: [review({ medium: 3 })] },
+          { id: "m2", cards: [clean] },
+        ]}
+      />,
+    );
+    expect(step("merge")?.textContent).not.toContain("Findings to fix");
+  }
+});

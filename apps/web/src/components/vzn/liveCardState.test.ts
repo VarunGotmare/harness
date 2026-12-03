@@ -1,7 +1,7 @@
 import { RELEASE_STEP_IDS } from "@t3tools/shared/leadCards";
 import { describe, expect, it } from "vite-plus/test";
 
-import { liveCardState, releaseSteps } from "./liveCardState";
+import { liveCardState, standingReviews, releaseSteps } from "./liveCardState";
 import { HEAD, linkFixture } from "./updateCards.test-fixtures";
 
 const read = (
@@ -272,5 +272,60 @@ describe("a review with medium findings", () => {
 
   it("leaves low findings ready", () => {
     expect(read(linkFixture(), { ...approve, high: 0, medium: 0 }).merge).toBe("ready");
+  });
+});
+
+describe("standingReviews", () => {
+  const card = (more: object) => ({
+    type: "review" as const,
+    reviewer: "Thanos",
+    verdict: "approve" as const,
+    summary: "Read it.",
+    ...more,
+  });
+  const one = "aaaaaaa1";
+  const two = "bbbbbbb2";
+  it.each([
+    ["no counts, same commit", [{ medium: 3, head: one }, { head: one }], 3],
+    ["no counts, longer id of the commit", [{ medium: 3, head: one }, { head: `${one}99` }], 3],
+    ["no counts, no commit", [{ medium: 3, head: one }, {}], 3],
+    ["no counts, earlier without a commit", [{ medium: 3 }, { head: one }], 3],
+    [
+      "other counts only",
+      [
+        { medium: 3, head: one },
+        { low: 0, head: one },
+      ],
+      3,
+    ],
+    ["said twice without counts", [{ medium: 3, head: one }, {}, { head: one }], 3],
+    [
+      "zero given",
+      [
+        { medium: 3, head: one },
+        { medium: 0, head: one },
+      ],
+      0,
+    ],
+    ["zero given, no commit", [{ medium: 3, head: one }, { medium: 0 }], 0],
+    ["another commit", [{ medium: 3, head: one }, { head: two }], undefined],
+    ["back to the first commit", [{ medium: 3, head: one }, { head: two }, { head: one }], 3],
+    [
+      "cleared by number, then another commit",
+      [{ medium: 3 }, { medium: 0, head: one }, { head: two }],
+      undefined,
+    ],
+  ])("%s", (_name, given, medium) => {
+    const reviews = standingReviews(given.map(card));
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]?.medium).toBe(medium);
+  });
+
+  it("never lets one reviewer clear another's findings", () => {
+    const reviews = standingReviews([
+      card({ medium: 3, head: one }),
+      card({ reviewer: "Walter", medium: 0, head: one }),
+    ]);
+    expect(reviews.map((review) => review.medium)).toEqual([3, 0]);
   });
 });
