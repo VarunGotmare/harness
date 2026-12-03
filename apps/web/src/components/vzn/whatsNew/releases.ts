@@ -70,7 +70,7 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         icon: LayersIcon,
         title: msg("Live pull request cards"),
         body: msg(
-          "On web and desktop, the newest message about a pull request shows one live card with its current state. Older mentions shrink to one line. Phones show update cards as text.",
+          "On web and desktop, the newest agent card about a linked pull request becomes one live card with its current state. Most older ones shrink to one line. Phones show update cards as text.",
         ),
       },
       {
@@ -94,7 +94,7 @@ export const WHATS_NEW_RELEASES: ReadonlyArray<WhatsNewRelease> = [
         icon: ShieldCheckIcon,
         title: msg("Merge from a Space's main chat"),
         body: msg(
-          "A Space's main chat can now merge pull requests in repositories you added. Every merge there waits for your click. Workflows can no longer merge.",
+          "A Space's main chat can now merge pull requests in repositories you added. VZN's merge tool waits for your click there every time. VZN's workflow actions can no longer merge.",
         ),
       },
       {
