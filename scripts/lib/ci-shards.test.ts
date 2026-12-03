@@ -203,7 +203,9 @@ describe("CI shards", () => {
     const full = "(github.base_ref || github.ref_name) != 'dev'";
     for (const id of ["test-web", "test-server"]) {
       expect(job(id)).toContain(`    if: always() && ${full}\n`);
-      expect(job(id)).toMatch(/^ {4}name: \$\{\{ .* && 'Test (web|server)' \|\| '(?!Test )/m);
+      expect(job(id)).toMatch(
+        /^ {4}name: Test (web|server)\$\{\{ .* == 'dev' && ' \(main only\)' \|\| '' \}\}$/m,
+      );
     }
     for (const id of ["test-web-browser", "test-server-shard"]) {
       expect(job(id)).toContain(`    if: ${full}\n`);

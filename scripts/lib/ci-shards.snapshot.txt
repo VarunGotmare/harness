@@ -180,14 +180,14 @@ concurrency:
 
   # GitHub counts a skipped job as passed, and a result belongs to the commit, not to the pull
   # request. So a light run must not report the names "Test web" and "Test server" at all: the
-  # same commit in a pull request into main would look tested. It shows them skipped under
-  # another name instead.
+  # same commit in a pull request into main would look tested. GitHub shows a skipped job's name
+  # with the ${{ }} unresolved, so on dev the name is never exactly one of those two.
   #
   # "Test web" also waits for main's other required checks, so a light result left on the commit
   # cannot stand in for one of them while this run is going.
 
   test-web:
-    name: ${{ (github.base_ref || github.ref_name) != 'dev' && 'Test web' || 'Web tests run on main' }}
+    name: Test web${{ (github.base_ref || github.ref_name) == 'dev' && ' (main only)' || '' }}
     needs: [checks, test-packages, test-web-browser]
     if: always() && (github.base_ref || github.ref_name) != 'dev'
     runs-on: ubuntu-latest
@@ -204,7 +204,7 @@ concurrency:
 
 
   test-server:
-    name: ${{ (github.base_ref || github.ref_name) != 'dev' && 'Test server' || 'Server tests run on main' }}
+    name: Test server${{ (github.base_ref || github.ref_name) == 'dev' && ' (main only)' || '' }}
     needs: test-server-shard
     if: always() && (github.base_ref || github.ref_name) != 'dev'
     runs-on: ubuntu-latest
