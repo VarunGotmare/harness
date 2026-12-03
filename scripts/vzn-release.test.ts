@@ -16,7 +16,7 @@ const fakeGh = `#!/bin/bash
 query="&\${2#*\\?}&"
 for filter in "event=$RUN_EVENT" "branch=$RUN_BRANCH" "head_sha=abc123"; do
   key="&\${filter%%=*}="
-  [[ "$query" == *"$key"* && "$query" != *"&$filter&"* ]] && { echo null; exit 0; }
+  [[ "$query" == *"$key"* && "$query" != *"&$filter&"* ]] && exit 0
 done
 echo "{\\"status\\":\\"completed\\",\\"conclusion\\":\\"$RUN_CONCLUSION\\",\\"url\\":\\"u\\"}"
 `;

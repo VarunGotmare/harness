@@ -93,7 +93,7 @@ function requireGreenCi() {
       "api",
       `repos/${sourceRepo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&branch=main&per_page=1`,
       "--jq",
-      ".workflow_runs[0] // null | {status, conclusion, url: .html_url}",
+      ".workflow_runs[0] // empty | {status, conclusion, url: .html_url}",
     ],
     { allowFailure: true },
   );
